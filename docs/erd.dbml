@@ -156,13 +156,31 @@ Table datasets_patentrecord {
   applicant_name varchar(150)
   application_date date
   legal_status varchar(30)
-  query_keyword varchar(100) [not null]
   detail_url varchar(500)
+  updated_at datetime [not null]
+}
+
+Table datasets_patentsearchcache {
+  id bigint [pk, increment]
+  query_keyword varchar(100) [not null, unique]
+  total_count int [not null, default: 0]
   cached_at datetime [not null]
+  expires_at datetime [not null]
 
   indexes {
-    query_keyword
     cached_at
+    expires_at
+  }
+}
+
+Table datasets_patentsearchcache_patents {
+  id bigint [pk, increment]
+  cache_id bigint [not null, ref: > datasets_patentsearchcache.id]
+  patent_id bigint [not null, ref: > datasets_patentrecord.id]
+  rank_order int [not null, default: 1]
+
+  indexes {
+    (cache_id, patent_id) [unique]
   }
 }
 

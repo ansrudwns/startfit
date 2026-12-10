@@ -44,7 +44,7 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (총 36개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 총 39개)
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -64,7 +64,7 @@
 | | 14 | `POST` | `/api/v1/ideas/{idea_id}/structure/` | AI 기반 아이디어 구조화 및 누락 항목 진단 | 필요(소유자) |
 | | 15 | `POST` | `/api/v1/ideas/{idea_id}/versions/` | 아이디어 개선 버전(`v2+`) 등록 | 필요(소유자) |
 | | 16 | `GET` | `/api/v1/ideas/{idea_id}/compare/` | 두 버전(`v1` vs `v2`) 전후 비교 분석 조회 | 필요(소유자) |
-| **Analyses** | 17 | `POST` | `/api/v1/ideas/{idea_id}/analyze/` | 종합 분석 실행(유사기업+리스크+추천+보고서 생성) | 필요(소유자) |
+| **Analyses** | 17 | `POST` | `/api/v1/ideas/{idea_id}/analyze/` | 종합 분석 실행 (`201` 신규 / `200` 캐시 재사용) | 필요(소유자) |
 | | 18 | `GET` | `/api/v1/ideas/{idea_id}/reports/` | 아이디어별 생성 보고서 이력 조회 | 필요(소유자) |
 | | 19 | `GET` | `/api/v1/reports/{report_id}/` | 종합 분석 보고서 전체 상세 조회 | 필요(소유자) |
 | | 20 | `GET` | `/api/v1/reports/{report_id}/companies/` | 유사 스타트업 4단 사례 비교 목록 조회 | 필요(소유자) |
@@ -75,15 +75,18 @@
 | | 25 | `GET` | `/api/v1/datasets/startups/{company_id}/` | 스타트업 상세 및 Fact 시그널 조회 | 불필요 |
 | | 26 | `GET` | `/api/v1/datasets/programs/` | 정부 창업·R&D 지원사업 목록 검색/필터 | 불필요 |
 | | 27 | `GET` | `/api/v1/datasets/programs/{program_id}/` | 지원사업 공고 상세 조회 | 불필요 |
-| | 28 | `GET` | `/api/v1/datasets/patents/search/` | 선행 특허 검색 (로컬 캐시 + KIPRIS Proxy) | 필요 |
-| **Community** | 29 | `GET` | `/api/v1/community/posts/` | 창업 커뮤니티 게시판 목록 조회 (카테고리/태그/검색) | 불필요 |
+| | 28 | `GET` | `/api/v1/datasets/patents/search/` | 선행 특허 검색 (검색어별 캐시 + KIPRIS Proxy) | 필요 |
+| **Community** | 29 | `GET` | `/api/v1/community/posts/` | 창업 커뮤니티 게시판 목록 조회 | 불필요 |
 | | 30 | `POST` | `/api/v1/community/posts/` | 창업 커뮤니티 게시글 작성 | 필요 |
 | | 31 | `GET` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 상세 조회 | 불필요 |
-| | 32 | `PATCH` / `DELETE` | `/api/v1/community/posts/{post_id}/` | 게시글 수정 또는 삭제 | 필요(작성자) |
-| | 33 | `POST` | `/api/v1/community/posts/{post_id}/like/` | 게시글 좋아요 토글 | 필요 |
-| | 34 | `POST` | `/api/v1/community/posts/{post_id}/bookmark/` | 게시글 북마크 토글 | 필요 |
-| | 35 | `GET` / `POST` | `/api/v1/community/posts/{post_id}/comments/` | 댓글 목록 조회 / 댓글 작성 | 조회 불필요 / 작성 필요 |
-| | 36 | `PATCH` / `DELETE` | `/api/v1/community/comments/{comment_id}/` | 댓글 수정 / 삭제 | 필요(작성자) |
+| | 32 | `PATCH` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 수정 | 필요(작성자) |
+| | 33 | `DELETE` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 삭제 | 필요(작성자) |
+| | 34 | `POST` | `/api/v1/community/posts/{post_id}/like/` | 게시글 좋아요 토글 | 필요 |
+| | 35 | `POST` | `/api/v1/community/posts/{post_id}/bookmark/` | 게시글 북마크 토글 | 필요 |
+| | 36 | `GET` | `/api/v1/community/posts/{post_id}/comments/` | 게시글 댓글 목록 조회 | 불필요 |
+| | 37 | `POST` | `/api/v1/community/posts/{post_id}/comments/` | 게시글 댓글/대댓글 작성 | 필요 |
+| | 38 | `PATCH` | `/api/v1/community/comments/{comment_id}/` | 댓글 수정 | 필요(작성자) |
+| | 39 | `DELETE` | `/api/v1/community/comments/{comment_id}/` | 댓글 삭제 | 필요(작성자) |
 
 ---
 
@@ -304,18 +307,19 @@ Response 예시 (`GET /compare/`, `200 OK`):
 | --- | --- |
 | **Method** | `POST` |
 | **Endpoint** | `/api/v1/ideas/{idea_id}/analyze/` |
-| **설명** | 지정 버전(`version_no`)에 대해 `.npz` 고속 코사인 유사 기업 추천, `ThreadPoolExecutor` 병렬 외부 API(네이버 트렌드·뉴스·KIPRIS) 조회(타임아웃 시 부분 Fallback), 5대 리스크 진단, 맞춤 지원사업/특허 추천 및 종합 보고서를 생성한다. |
+| **설명** | 지정 버전(`version_no`)에 대해 `.npz` 고속 코사인 유사 기업 추천, `ThreadPoolExecutor` 병렬 외부 API(네이버 트렌드·뉴스·KIPRIS) 조회(타임아웃 시 부분 Fallback), 5대 리스크 진단, 맞춤 지원사업/특허 추천 및 종합 보고서를 생성한다. 동일 버전의 완료 보고서가 이미 있고 `force_refresh=false`이면 AI 재호출 없이 기존 보고서를 반환한다. |
 | **Request** | JSON Body (`{ "version_no": 1, "force_refresh": false }`) |
-| **Response** | `201 Created` (`report_id`, `status`, `overall_score`, `external_api_status`, `is_fallback`) |
-| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` Throttle 적용) |
+| **Response** | **신규 분석 생성: `201 Created`** (`cached: false`) / **기존 보고서 캐시 재사용: `200 OK`** (`cached: true`) |
+| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` Throttle 적용 — 단, `200 OK` 캐시 재사용은 Throttle 차감 제외 가능) |
 
-Response 예시 (`201 Created`):
+Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"cached": true`):
 ```json
 {
   "report_id": 45,
   "idea_id": 12,
   "version_no": 1,
   "status": "COMPLETED",
+  "cached": false,
   "overall_score": 68,
   "external_api_status": {
     "naver_trend": "ok",

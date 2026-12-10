@@ -49,6 +49,8 @@ erDiagram
     analyses_ideariskgap ||--o{ analyses_actionrecommendation : "triggers"
     datasets_supportprogram ||--o{ analyses_actionrecommendation : "target_program"
     datasets_patentrecord ||--o{ analyses_actionrecommendation : "target_patent"
+    datasets_patentsearchcache ||--o{ datasets_patentsearchcache_patents : "caches"
+    datasets_patentrecord ||--o{ datasets_patentsearchcache_patents : "cached_in"
 
     community_post ||--o{ community_comment : "has_comments"
     community_post ||--o{ community_post_likes : "liked_by"
@@ -171,9 +173,23 @@ erDiagram
         varchar applicant_name
         date application_date
         varchar legal_status
-        varchar query_keyword
         varchar detail_url
+        datetime updated_at
+    }
+
+    datasets_patentsearchcache {
+        bigint id PK
+        varchar query_keyword UK
+        int total_count
         datetime cached_at
+        datetime expires_at
+    }
+
+    datasets_patentsearchcache_patents {
+        bigint id PK
+        bigint cache_id FK
+        bigint patent_id FK
+        int rank_order
     }
 
     analyses_analysisreport {
@@ -289,12 +305,13 @@ erDiagram
 | **1:N** | `AnalysisReport` | `IdeaRiskGap` | 보고서에서 진단된 5대 리스크·공백 목록 (`CASCADE`) |
 | **1:N** | `AnalysisReport` / `IdeaRiskGap` | `ActionRecommendation` | 보고서 및 각 리스크에 연결된 맞춤 실행 과제 (`CASCADE` / `SET_NULL`) |
 | **1:N** | `SupportProgram` / `PatentRecord` | `ActionRecommendation` | 추천된 실행 과제에 실제 지원사업 공고 또는 선행 특허 연결 (`SET_NULL`) |
+| **M:N (연결)** | `PatentSearchCache` ↔ `PatentRecord` | `PatentSearchCacheItem` (`datasets_patentsearchcache_patents`) | 검색어별 캐시 TTL 관리 및 동일 특허 다중 검색어 재사용 (`UNIQUE(cache_id, patent_id)`, `CASCADE`) |
 | **1:N** | `User` | `CommunityPost`, `Comment` | 창업 커뮤니티 게시글(자유·Q&A·팁·팀모집) 및 댓글 작성자 (`CASCADE`) |
 | **M:N** | `User` ↔ `CommunityPost` | `community_post_likes`, `community_post_bookmarks` | 게시글 좋아요 및 북마크 토글 (`UNIQUE(post_id, user_id)`) |
 
 ---
 
-## 4. 테이블별 상세 명세 (14개 핵심 테이블 + M:N 연결 테이블)
+## 4. 테이블별 상세 명세 (15개 핵심 테이블 + 3개 M:N 연결 테이블 = 총 18개)
 
 ### 4.1 `accounts` 앱
 
@@ -423,10 +440,10 @@ erDiagram
 | `embedding_vector` | `JSONField` / `JSON` | `NULL` | 추천 매칭용 임베딩 벡터 |
 | `collected_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수집 일시 |
 
-#### ⑧ `datasets_patentrecord` (`PatentRecord`)
+#### ⑧ `datasets_patentrecord` (`PatentRecord` — 특허 본문 고유 엔티티)
 | 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
 | --- | --- | --- | --- |
-| `id` | `BigAutoField` / `BIGINT` | `PK` | 특허 캐시 레코드 ID |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 특허 고유 레코드 ID |
 | `source_name` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'KIPRIS_PLUS'` | 출처 (`KIPRIS_PLUS`) |
 | `application_no` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL`, `UNIQUE` | 특허 출원번호 |
 | `title` | `CharField(300)` / `VARCHAR(300)` | `NOT NULL` | 발명의 명칭 |
@@ -435,9 +452,25 @@ erDiagram
 | `applicant_name` | `CharField(150)` / `VARCHAR(150)` | `NULL`, `BLANK` | 출원인 명칭 |
 | `application_date` | `DateField` / `DATE` | `NULL` | 출원일자 |
 | `legal_status` | `CharField(30)` / `VARCHAR(30)` | `NULL`, `BLANK` | 법적 상태 (등록, 공개, 거절, 소멸 등) |
-| `query_keyword` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL`, `INDEX` | 검색 캐시 히트용 정규화 키워드 |
 | `detail_url` | `URLField(500)` / `VARCHAR(500)` | `NULL`, `BLANK` | KIPRIS 상세 조회 URL |
-| `cached_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | KIPRIS 캐싱 일시 (TTL 14일 기준) |
+| `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 특허 메타데이터 최종 갱신 일시 |
+
+#### ⑧-1 `datasets_patentsearchcache` (`PatentSearchCache` — 검색어별 캐시 헤더)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 검색 캐시 ID |
+| `query_keyword` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL`, `UNIQUE` | 정규화된 특허 검색어 (예: `"리뷰 감성분석"`) |
+| `total_count` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 해당 검색어 총 조회 건수 |
+| `cached_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | KIPRIS 검색 실행 일시 |
+| `expires_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | 캐시 만료 일시 (`cached_at + 14일`) |
+
+#### ⑧-2 `datasets_patentsearchcache_patents` (`PatentSearchCacheItem` — 검색어-특허 M:N 매핑)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 매핑 레코드 ID |
+| `cache_id` | `ForeignKey(PatentSearchCache)` / `BIGINT` | `FK -> datasets_patentsearchcache.id`, `NOT NULL` | 검색어 캐시 ID (`UNIQUE(cache_id, patent_id)`) |
+| `patent_id` | `ForeignKey(PatentRecord)` / `BIGINT` | `FK -> datasets_patentrecord.id`, `NOT NULL` | 연결된 특허 본문 ID |
+| `rank_order` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 1` | 해당 검색어 결과 내 정렬 순위 |
 
 ---
 
