@@ -1,0 +1,540 @@
+# ERD 설계서 (F1205)
+
+- **프로젝트명**: StartFit (스타트핏) (`AI 기반 IT 스타트업 아이디어 분석 및 사업화 지원 통합 솔루션 서비스`)
+- **관련 요구사항**: `F1205` (ERD — 각 모델의 필드명, 자료형, 제약 조건 및 1:N / M:N 관계 정의, User 모델과의 관계 및 추천·커뮤니티 데이터 포함)
+- **연계 파일**: [erd.dbml](./erd.dbml) (`dbdiagram.io` 바로 붙여넣기용 DBML) · [02_프로젝트_구조_설계서.md](./02_프로젝트_구조_설계서.md) · [04_API_명세서.md](./04_API_명세서.md)
+
+---
+
+## 1. 데이터베이스 설계 원칙
+
+1. **버전 기반 아이디어 개선 추적 (Step 01, 02, 08)**:
+   - `StartupIdea`는 아이디어의 메타데이터(소유자, 제목, 최신 버전 번호)를 관리하고, 실제 수정 내용과 AI 구조화 결과는 `IdeaVersion`에 스냅샷(`version_no`)으로 누적 저장하여 개선 전후(`v1` vs `v2`) 비교가 가능하다.
+2. **확인된 사실(Fact) vs 해석·가설(Hypothesis) 구조적 분리**:
+   - 외부 공공·특허·뉴스 API에서 수집한 원천 사실은 `datasets_*` (`StartupCompany`, `CompanySignal`, `SupportProgram`, `PatentRecord`)에 저장하고, AI가 도출한 비교·진단·가설은 `analyses_*` (`SimilarCompanyMatch.hypothesis_json`, `IdeaRiskGap`, `AnalysisReport`)에 분리 저장한다.
+3. **아이디어·보고서 100% 비공개 및 독립 창업 커뮤니티 분리**:
+   - `StartupIdea`와 `AnalysisReport`는 커뮤니티와 연동하지 않고 항상 작성자 본인만 열람하는 비공개 자산으로 관리한다.
+   - `CommunityPost`는 IT 창업자 간의 자유 소통, Q&A, 지원사업/개발 팁 공유, 팀원 모집을 다루는 독립 게시판으로 설계한다.
+4. **User 모델 중심 관계 포함**:
+   - 작성자(1:N: 아이디어, 게시글, 댓글), 좋아요(M:N), 북마크(M:N), 팔로우(자기참조 M:N) 관계를 모두 포함한다.
+
+---
+
+## 2. 전체 ERD 다이어그램
+
+> 렌더링된 ERD 이미지는 [erd.png](./assets/erd.png) ([erd.svg](./assets/erd.svg))에서 확인할 수 있으며, `dbdiagram.io`에서 직접 편집하려면 [erd.dbml](./erd.dbml) 내용을 붙여넣으세요.
+
+```mermaid
+%%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
+erDiagram
+    accounts_user ||--o{ accounts_user_following : "follows (from_user)"
+    accounts_user ||--o{ accounts_user_following : "followed_by (to_user)"
+    accounts_user ||--o{ ideas_startupidea : "owns"
+    accounts_user ||--o{ community_post : "authors"
+    accounts_user ||--o{ community_comment : "writes"
+    accounts_user ||--o{ community_post_likes : "likes"
+    accounts_user ||--o{ community_post_bookmarks : "bookmarks"
+
+    ideas_startupidea ||--o{ ideas_ideaversion : "has_versions"
+
+    ideas_ideaversion ||--o{ analyses_analysisreport : "analyzed_by"
+
+    datasets_startupcompany ||--o{ datasets_companysignal : "has_signals"
+    datasets_startupcompany ||--o{ analyses_similarcompanymatch : "matched_in"
+
+    analyses_analysisreport ||--o{ analyses_similarcompanymatch : "contains_companies"
+    analyses_analysisreport ||--o{ analyses_ideariskgap : "identifies_risks"
+    analyses_analysisreport ||--o{ analyses_actionrecommendation : "recommends_actions"
+
+    analyses_ideariskgap ||--o{ analyses_actionrecommendation : "triggers"
+    datasets_supportprogram ||--o{ analyses_actionrecommendation : "target_program"
+    datasets_patentrecord ||--o{ analyses_actionrecommendation : "target_patent"
+
+    community_post ||--o{ community_comment : "has_comments"
+    community_post ||--o{ community_post_likes : "liked_by"
+    community_post ||--o{ community_post_bookmarks : "bookmarked_by"
+    community_comment ||--o{ community_comment : "parent_reply"
+
+    accounts_user {
+        bigint id PK
+        varchar username UK
+        varchar email UK
+        varchar password
+        varchar startup_stage
+        json interest_fields
+        text bio
+        datetime created_at
+    }
+
+    accounts_user_following {
+        bigint id PK
+        bigint from_user_id FK
+        bigint to_user_id FK
+        datetime created_at
+    }
+
+    ideas_startupidea {
+        bigint id PK
+        bigint user_id FK
+        varchar title
+        int latest_version_no
+        datetime created_at
+        datetime updated_at
+    }
+
+    ideas_ideaversion {
+        bigint id PK
+        bigint idea_id FK
+        int version_no
+        text problem_statement
+        text solution_summary
+        varchar target_customer
+        varchar core_technology
+        varchar revenue_model
+        varchar preparation_stage
+        boolean has_funding_need
+        boolean has_mvp
+        json structured_keywords
+        json search_queries
+        json missing_fields
+        json embedding_vector
+        datetime created_at
+    }
+
+    datasets_startupcompany {
+        bigint id PK
+        varchar source_name
+        varchar external_id
+        varchar business_reg_no
+        varchar company_name
+        varchar one_liner
+        text summary_ko
+        text description
+        varchar homepage_url
+        varchar country
+        int founded_year
+        varchar operating_status
+        datetime status_verified_at
+        json industry_tags
+        varchar target_customer_type
+        varchar revenue_model
+        varchar structured_customer
+        text structured_problem
+        varchar structured_tech
+        varchar structured_bm
+        json extracted_keywords
+        int embedding_index
+        json embedding_vector
+        boolean is_ai_augmented
+        varchar source_url
+        datetime collected_at
+    }
+
+    datasets_companysignal {
+        bigint id PK
+        bigint company_id FK
+        varchar signal_type
+        varchar title
+        text summary
+        json raw_payload
+        varchar source_name
+        varchar source_url
+        date published_at
+        datetime collected_at
+    }
+
+    datasets_supportprogram {
+        bigint id PK
+        varchar source_name
+        varchar external_id
+        varchar title
+        varchar organization_name
+        varchar program_category
+        varchar target_stage
+        text eligibility_summary
+        date apply_start_date
+        date apply_end_date
+        boolean is_always_open
+        varchar detail_url
+        json hashtags
+        json embedding_vector
+        datetime collected_at
+    }
+
+    datasets_patentrecord {
+        bigint id PK
+        varchar source_name
+        varchar application_no UK
+        varchar title
+        text abstract
+        varchar ipc_code
+        varchar applicant_name
+        date application_date
+        varchar legal_status
+        varchar query_keyword
+        varchar detail_url
+        datetime cached_at
+    }
+
+    analyses_analysisreport {
+        bigint id PK
+        bigint idea_version_id FK
+        varchar status
+        int overall_score
+        json score_breakdown
+        text executive_summary
+        json market_tech_analysis
+        json evaluation_rationale
+        json trend_snapshot
+        json external_api_status
+        json roadmap_summary
+        json data_sources_used
+        text analysis_limitations
+        varchar ai_model_used
+        boolean is_fallback
+        datetime created_at
+    }
+
+    analyses_similarcompanymatch {
+        bigint id PK
+        bigint report_id FK
+        bigint company_id FK
+        float similarity_score
+        json score_breakdown
+        varchar case_category
+        text recommendation_reason
+        json fact_summary_json
+        json comparison_json
+        json hypothesis_json
+        int rank_order
+    }
+
+    analyses_ideariskgap {
+        bigint id PK
+        bigint report_id FK
+        varchar risk_type
+        varchar severity
+        varchar title
+        text evidence_fact
+        text hypothesis_detail
+        int priority_rank
+    }
+
+    analyses_actionrecommendation {
+        bigint id PK
+        bigint report_id FK
+        bigint risk_gap_id FK
+        bigint support_program_id FK
+        bigint patent_id FK
+        varchar action_type
+        varchar title
+        text description
+        text match_reason
+        float relevance_score
+        int priority_rank
+        boolean is_completed
+        datetime completed_at
+    }
+
+    community_post {
+        bigint id PK
+        bigint author_id FK
+        varchar category
+        varchar title
+        text content
+        json tags
+        int view_count
+        datetime created_at
+        datetime updated_at
+    }
+
+    community_post_likes {
+        bigint id PK
+        bigint post_id FK
+        bigint user_id FK
+        datetime created_at
+    }
+
+    community_post_bookmarks {
+        bigint id PK
+        bigint post_id FK
+        bigint user_id FK
+        datetime created_at
+    }
+
+    community_comment {
+        bigint id PK
+        bigint post_id FK
+        bigint author_id FK
+        bigint parent_id FK
+        text content
+        datetime created_at
+        datetime updated_at
+    }
+```
+
+---
+
+## 3. 모델 간 관계 요약 (1:N / 1:1 / M:N)
+
+| 관계 유형 | 부모 모델 | 자식 / 연결 모델 | 설명 및 삭제 정책 (`on_delete`) |
+| --- | --- | --- | --- |
+| **M:N (자기참조)** | `User` | `UserFollowing` (`from_user`, `to_user`) | 사용자 간 팔로우 관계 (`UNIQUE(from_user_id, to_user_id)`, `CASCADE`) |
+| **1:N** | `User` | `StartupIdea` | 한 사용자가 여러 창업 아이디어를 등록·관리 (`CASCADE`) |
+| **1:N** | `StartupIdea` | `IdeaVersion` | 하나의 아이디어에 대해 개선 버전(`v1, v2, ...`) 누적 관리 (`CASCADE`) |
+| **1:N** | `IdeaVersion` | `AnalysisReport` | 특정 아이디어 버전에 대해 생성된 종합 분석 보고서 (`CASCADE`) |
+| **1:N** | `StartupCompany` | `CompanySignal` | 한 스타트업에 연결된 국세청 상태·OpenDART 공시·네이버 뉴스 Fact (`CASCADE`) |
+| **1:N** | `AnalysisReport` | `SimilarCompanyMatch` | 보고서 1건에 매칭된 유사 기업 Top-5 사례 및 비교 분석 (`CASCADE`) |
+| **1:N** | `StartupCompany` | `SimilarCompanyMatch` | 수집된 실데이터 기업이 여러 분석 보고서에서 유사 기업으로 참조 (`PROTECT` 또는 `CASCADE`) |
+| **1:N** | `AnalysisReport` | `IdeaRiskGap` | 보고서에서 진단된 5대 리스크·공백 목록 (`CASCADE`) |
+| **1:N** | `AnalysisReport` / `IdeaRiskGap` | `ActionRecommendation` | 보고서 및 각 리스크에 연결된 맞춤 실행 과제 (`CASCADE` / `SET_NULL`) |
+| **1:N** | `SupportProgram` / `PatentRecord` | `ActionRecommendation` | 추천된 실행 과제에 실제 지원사업 공고 또는 선행 특허 연결 (`SET_NULL`) |
+| **1:N** | `User` | `CommunityPost`, `Comment` | 창업 커뮤니티 게시글(자유·Q&A·팁·팀모집) 및 댓글 작성자 (`CASCADE`) |
+| **M:N** | `User` ↔ `CommunityPost` | `community_post_likes`, `community_post_bookmarks` | 게시글 좋아요 및 북마크 토글 (`UNIQUE(post_id, user_id)`) |
+
+---
+
+## 4. 테이블별 상세 명세 (14개 핵심 테이블 + M:N 연결 테이블)
+
+### 4.1 `accounts` 앱
+
+#### ① `accounts_user` (`User` — `AbstractUser` 확장)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK`, `AUTO_INCREMENT` | 사용자 고유 ID |
+| `username` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL`, `UNIQUE` | 로그인 아이디 |
+| `email` | `EmailField(254)` / `VARCHAR(254)` | `NOT NULL`, `UNIQUE` | 이메일 주소 |
+| `password` | `CharField(128)` / `VARCHAR(128)` | `NOT NULL` | PBKDF2 해시 비밀번호 |
+| `nickname` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL` | 서비스 내 표시 닉네임 |
+| `startup_stage` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'PRE_STARTUP'` | 창업 준비 단계 (`PRE_STARTUP`, `EARLY`, `GROWTH`, `ETC`) |
+| `interest_fields` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 관심 IT 산업 태그 목록 (예: `["AI/ML", "SaaS/Cloud"]`) |
+| `bio` | `TextField` / `TEXT` | `NULL`, `BLANK` | 한 줄 소개 및 창업 경력 |
+| `is_active` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT TRUE` | 계정 활성 여부 |
+| `is_staff` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 관리자 권한 여부 |
+| `date_joined` | `DateTimeField` / `DATETIME` | `NOT NULL` | 가입 일시 |
+
+#### ② `accounts_user_following` (`UserFollowing`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 팔로우 관계 ID |
+| `from_user_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL` | 팔로우를 요청한 사용자 |
+| `to_user_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL` | 팔로우 대상 사용자 |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 팔로우 일시 (`UNIQUE(from_user_id, to_user_id)`) |
+
+---
+
+### 4.2 `ideas` 앱
+
+#### ③ `ideas_startupidea` (`StartupIdea`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 아이디어 고유 ID |
+| `user_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL`, `INDEX` | 아이디어 작성자 |
+| `title` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL` | 창업 아이디어 제목 |
+| `latest_version_no` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 1` | 최신 버전 번호 (`1, 2, ...`) |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최초 등록 일시 |
+| `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최종 수정 일시 |
+
+#### ④ `ideas_ideaversion` (`IdeaVersion`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 버전 고유 ID |
+| `idea_id` | `ForeignKey(StartupIdea)` / `BIGINT` | `FK -> ideas_startupidea.id`, `NOT NULL` | 상위 아이디어 (`UNIQUE(idea_id, version_no)`) |
+| `version_no` | `PositiveIntegerField` / `INT` | `NOT NULL` | 버전 번호 (`v1`, `v2`, ...) |
+| `problem_statement` | `TextField` / `TEXT` | `NOT NULL` | 해결하려는 고객 문제 및 배경 |
+| `solution_summary` | `TextField` / `TEXT` | `NOT NULL` | 제안 솔루션 및 핵심 기능 |
+| `target_customer` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 목표 고객 및 세그먼트 (예: B2B 초기 스타트업) |
+| `core_technology` | `CharField(200)` / `VARCHAR(200)` | `NULL`, `BLANK` | 핵심 기술 스택 / 특허성 기술 |
+| `revenue_model` | `CharField(100)` / `VARCHAR(100)` | `NULL`, `BLANK` | 수익 모델 (예: 구독형 SaaS, 수수료) |
+| `preparation_stage` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'IDEA'` | 준비 현황 (`IDEA`, `PROTOTYPE`, `MVP`, `REVENUE`) |
+| `has_funding_need` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT TRUE` | 자금 조달/지원사업 필요 여부 |
+| `has_mvp` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 시제품/MVP 보유 여부 |
+| `structured_keywords` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | AI 구조화 결과 (핵심 키워드, 산업 태그, 고객유형) |
+| `search_queries` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | LLM 추출 외부 API 질의용 핵심 명사 키워드 (`{"patent_queries": [...], "trend_queries": [...]}`) |
+| `missing_fields` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | AI가 탐지한 누락·보완 필요 항목 목록 |
+| `embedding_vector` | `JSONField` / `JSON` | `NULL` | `text-embedding-3-small` 임베딩 벡터(512차원) |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 버전 생성 일시 |
+
+---
+
+### 4.3 `datasets` 앱
+
+#### ⑤ `datasets_startupcompany` (`StartupCompany`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 스타트업 레코드 ID |
+| `source_name` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `INDEX` | 데이터 출처 (`KDB_NEXTROUND`, `YC_OSS`, `KSTARTUP_CERT`, `VENTURE_API`, `FSC_CORP`) |
+| `external_id` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL` | 원천 데이터셋 고유 ID (`UNIQUE(source_name, external_id)`) |
+| `business_reg_no` | `CharField(20)` / `VARCHAR(20)` | `NULL`, `INDEX` | 국내 사업자등록번호 (10자리 숫자, 하이픈 제거) |
+| `company_name` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL`, `INDEX` | 기업명 (`대표자명` 등 개인정보는 적재 제외) |
+| `one_liner` | `CharField(300)` / `VARCHAR(300)` | `NULL`, `BLANK` | 원문 한 줄 소개 |
+| `summary_ko` | `TextField` / `TEXT` | `NULL`, `BLANK` | 한국어 정제 요약문 (영문 데이터의 경우 AI 보조 요약) |
+| `description` | `TextField` / `TEXT` | `NOT NULL` | 원천 기업·서비스 상세 설명 |
+| `homepage_url` | `URLField(500)` / `VARCHAR(500)` | `NULL`, `BLANK` | 정제된 공식 홈페이지 URL (`https://` 보정, 결측 시 `NULL`) |
+| `country` | `CharField(10)` / `VARCHAR(10)` | `NOT NULL`, `DEFAULT 'KR'` | 국가 코드 (`KR`, `US` 등) |
+| `founded_year` | `PositiveIntegerField` / `INT` | `NULL` | 설립/배치 연도 |
+| `operating_status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `INDEX` | 표준 운영 상태 (`ACTIVE`, `INACTIVE`, `CLOSED`, `ACQUIRED`, `PUBLIC`, `PAUSED`, `UNKNOWN`) |
+| `status_verified_at` | `DateTimeField` / `DATETIME` | `NULL` | 국세청 등 상태 최종 확인 일시 |
+| `industry_tags` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | IT 10대 표준 산업 태그 배열 (`["AI/ML", "SaaS/Cloud", "Commerce/Platform", ...]`) |
+| `target_customer_type` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'UNKNOWN'` | 목표 고객 유형 (`B2B`, `B2C`, `B2B2C`, `B2G`, `UNKNOWN`) |
+| `revenue_model` | `CharField(50)` / `VARCHAR(50)` | `NULL`, `BLANK` | 추정/확인 수익 모델 |
+| `structured_customer` | `CharField(200)` / `VARCHAR(200)` | `NULL`, `BLANK` | 오프라인 4축 ETL: 핵심 목표 고객군 (원문에 없으면 `NULL`) |
+| `structured_problem` | `TextField` / `TEXT` | `NULL`, `BLANK` | 오프라인 4축 ETL: 해결하려는 고객 문제 (원문에 없으면 `NULL`) |
+| `structured_tech` | `CharField(200)` / `VARCHAR(200)` | `NULL`, `BLANK` | 오프라인 4축 ETL: 핵심 기술·제품 (원문에 없으면 `NULL`) |
+| `structured_bm` | `CharField(100)` / `VARCHAR(100)` | `NULL`, `BLANK` | 오프라인 4축 ETL: 수익모델·BM (원문에 없으면 `NULL`) |
+| `extracted_keywords` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 추천용 추출 키워드 배열 |
+| `embedding_index` | `PositiveIntegerField` / `INT` | `NULL`, `INDEX` | `company_embeddings.npz` 행렬 행 인덱스 (런타임 고속 코사인 매핑) |
+| `embedding_vector` | `JSONField` / `JSON` | `NULL` | (선택) 소규모 DB 테스트용 인라인 벡터 |
+| `team_size` | `PositiveIntegerField` / `INT` | `NULL` | 확인된 팀 규모 |
+| `is_ai_augmented` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | `summary_ko`/`extracted_keywords` AI 보조 생성 여부 |
+| `source_url` | `URLField(500)` / `VARCHAR(500)` | `NOT NULL` | 원천 데이터 출처 URL |
+| `collected_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수집 일시 |
+
+#### ⑥ `datasets_companysignal` (`CompanySignal`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | Fact 시그널 ID |
+| `company_id` | `ForeignKey(StartupCompany)` / `BIGINT` | `FK -> datasets_startupcompany.id`, `NOT NULL`, `INDEX` | 대상 기업 |
+| `signal_type` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 시그널 유형 (`NAVER_NEWS`, `NAVER_TREND`, `DART_FINANCE`, `NTS_STATUS`, `VENTURE_CERT`) |
+| `title` | `CharField(300)` / `VARCHAR(300)` | `NOT NULL` | 기사 제목 / 공시명 / 상태 요약 |
+| `summary` | `TextField` / `TEXT` | `NOT NULL` | 확인된 사실(Fact) 본문 요약 |
+| `raw_payload` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 외부 API 원문 응답 핵심 필드 |
+| `source_name` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL` | 출처명 (`국세청`, `OpenDART`, `네이버뉴스`, `중소벤처기업부`) |
+| `source_url` | `URLField(500)` / `VARCHAR(500)` | `NULL`, `BLANK` | 원문 기사/공시 링크 |
+| `published_at` | `DateField` / `DATE` | `NULL` | 발행/기준 일자 |
+| `collected_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수집 일시 |
+
+#### ⑦ `datasets_supportprogram` (`SupportProgram`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 지원사업 공고 ID |
+| `source_name` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 출처 (`KSTARTUP`, `BIZINFO`) |
+| `external_id` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL` | 공고 원천 ID (`UNIQUE(source_name, external_id)`) |
+| `title` | `CharField(300)` / `VARCHAR(300)` | `NOT NULL`, `INDEX` | 지원사업 공고명 |
+| `organization_name` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL` | 소관부처 및 수행기관명 |
+| `program_category` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `INDEX` | 분류 (`FUNDING`, `RND`, `PROTOTYPE`, `MENTORING`, `GLOBAL`) |
+| `target_stage` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'ALL'` | 지원 대상 단계 (`PRE_STARTUP`, `EARLY`, `GROWTH`, `ALL`) |
+| `eligibility_summary` | `TextField` / `TEXT` | `NOT NULL` | 지원 내용 및 신청 자격 요약 |
+| `apply_start_date` | `DateField` / `DATE` | `NULL` | 접수 시작일 |
+| `apply_end_date` | `DateField` / `DATE` | `NULL`, `INDEX` | 접수 마감일 |
+| `is_always_open` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 상시 모집 여부 |
+| `detail_url` | `URLField(500)` / `VARCHAR(500)` | `NOT NULL` | 원문 공고 URL |
+| `hashtags` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 공고 해시태그 목록 |
+| `embedding_vector` | `JSONField` / `JSON` | `NULL` | 추천 매칭용 임베딩 벡터 |
+| `collected_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수집 일시 |
+
+#### ⑧ `datasets_patentrecord` (`PatentRecord`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 특허 캐시 레코드 ID |
+| `source_name` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'KIPRIS_PLUS'` | 출처 (`KIPRIS_PLUS`) |
+| `application_no` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL`, `UNIQUE` | 특허 출원번호 |
+| `title` | `CharField(300)` / `VARCHAR(300)` | `NOT NULL` | 발명의 명칭 |
+| `abstract` | `TextField` / `TEXT` | `NOT NULL` | 특허 요약(초록) |
+| `ipc_code` | `CharField(50)` / `VARCHAR(50)` | `NULL`, `BLANK` | IPC 국제특허분류 코드 (IT 특화 우선: `G06F`, `G06Q`, `G06N`, `H04L`) |
+| `applicant_name` | `CharField(150)` / `VARCHAR(150)` | `NULL`, `BLANK` | 출원인 명칭 |
+| `application_date` | `DateField` / `DATE` | `NULL` | 출원일자 |
+| `legal_status` | `CharField(30)` / `VARCHAR(30)` | `NULL`, `BLANK` | 법적 상태 (등록, 공개, 거절, 소멸 등) |
+| `query_keyword` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL`, `INDEX` | 검색 캐시 히트용 정규화 키워드 |
+| `detail_url` | `URLField(500)` / `VARCHAR(500)` | `NULL`, `BLANK` | KIPRIS 상세 조회 URL |
+| `cached_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | KIPRIS 캐싱 일시 (TTL 14일 기준) |
+
+---
+
+### 4.4 `analyses` 앱
+
+#### ⑨ `analyses_analysisreport` (`AnalysisReport`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 종합 분석 보고서 ID |
+| `idea_version_id` | `ForeignKey(IdeaVersion)` / `BIGINT` | `FK -> ideas_ideaversion.id`, `NOT NULL`, `INDEX` | 분석 대상 아이디어 버전 |
+| `status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'COMPLETED'` | 보고서 생성 상태 (`PENDING`, `COMPLETED`, `FAILED`) |
+| `overall_score` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 종합 사업성·준비도 점수 (0~100) |
+| `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 세부 항목 점수 (`market`, `differentiation`, `tech_readiness`, `funding_fit`) |
+| `executive_summary` | `TextField` / `TEXT` | `NOT NULL` | 보고서 핵심 요약 |
+| `market_tech_analysis` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 시장·기술 분석 결과 (Fact vs Hypothesis 구조 포함) |
+| `evaluation_rationale` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 평가 근거 목록 (근거 유형, 출처, 설명) |
+| `trend_snapshot` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 네이버 데이터랩 월별 검색 관심도 상대지수(0~100) 스냅샷 |
+| `external_api_status` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 병렬 외부 API 호출 상태 (`{"naver_trend": "ok", "naver_news": "ok", "kipris": "cache_hit"}`) |
+| `roadmap_summary` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 우선 실행 로드맵 (1주차/1개월/3개월 단위) |
+| `data_sources_used` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 실제 참조된 외부 데이터 출처 및 기준일 목록 |
+| `analysis_limitations` | `TextField` / `TEXT` | `NOT NULL` | 분석의 데이터 한계 및 해석 유의사항 |
+| `ai_model_used` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL` | 사용 AI 모델명 (예: `gpt-4o`, `rule-fallback`) |
+| `is_fallback` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | AI 장애로 규칙 기반 대체 생성 여부 |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 보고서 생성 일시 |
+
+#### ⑩ `analyses_similarcompanymatch` (`SimilarCompanyMatch`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 유사 기업 매칭 ID |
+| `report_id` | `ForeignKey(AnalysisReport)` / `BIGINT` | `FK -> analyses_analysisreport.id`, `NOT NULL` | 소속 분석 보고서 (`UNIQUE(report_id, company_id)`) |
+| `company_id` | `ForeignKey(StartupCompany)` / `BIGINT` | `FK -> datasets_startupcompany.id`, `NOT NULL` | 매칭된 실제 스타트업 |
+| `similarity_score` | `FloatField` / `FLOAT` | `NOT NULL` | 최종 하이브리드 유사도 (0.000 ~ 1.000) |
+| `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 항목별 점수 (`embedding`, `tfidf`, `industry_jaccard`, `model_stage`) |
+| `case_category` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL` | 사례 분류 (`GROWTH`, `DISCONTINUED`, `ACQUIRED`) |
+| `recommendation_reason` | `TextField` / `TEXT` | `NOT NULL` | 유사도 기반 추천 근거 |
+| `fact_summary_json` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | **확인된 사실**: 기업 개요, 상태, 연결된 `CompanySignal` 출처 요약 |
+| `comparison_json` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | **비교 분석**: 사용자 아이디어와의 공통점, 차이점, 차별화 요소 |
+| `hypothesis_json` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | **해석·실행 인사이트**: 참고 전략 및 추가 검증 가설 |
+| `rank_order` | `PositiveIntegerField` / `INT` | `NOT NULL` | 추천 노출 순위 (1~5) |
+
+#### ⑪ `analyses_ideariskgap` (`IdeaRiskGap`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 리스크·공백 ID |
+| `report_id` | `ForeignKey(AnalysisReport)` / `BIGINT` | `FK -> analyses_analysisreport.id`, `NOT NULL` | 소속 보고서 |
+| `risk_type` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 5대 리스크 코드 (`FUNDING_GAP`, `TECH_VALIDATION_GAP`, `COMPETITION_OVERLAP`, `TECH_DIFF_REVIEW`, `MARKET_VALIDATION_GAP`) |
+| `severity` | `CharField(10)` / `VARCHAR(10)` | `NOT NULL` | 심각도 (`HIGH`, `MEDIUM`, `LOW`) |
+| `title` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 리스크 요약 제목 |
+| `evidence_fact` | `TextField` / `TEXT` | `NOT NULL` | 탐지 근거 Fact (입력값/유사기업 수/특허 건수 등) |
+| `hypothesis_detail` | `TextField` / `TEXT` | `NOT NULL` | 리스크 영향 해석 및 보완 방향 가설 |
+| `priority_rank` | `PositiveIntegerField` / `INT` | `NOT NULL` | 우선순위 순번 |
+
+#### ⑫ `analyses_actionrecommendation` (`ActionRecommendation`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 맞춤 실행 과제 추천 ID |
+| `report_id` | `ForeignKey(AnalysisReport)` / `BIGINT` | `FK -> analyses_analysisreport.id`, `NOT NULL` | 소속 보고서 |
+| `risk_gap_id` | `ForeignKey(IdeaRiskGap)` / `BIGINT` | `FK -> analyses_ideariskgap.id`, `NULL` | 연결된 리스크 항목 |
+| `support_program_id` | `ForeignKey(SupportProgram)` / `BIGINT` | `FK -> datasets_supportprogram.id`, `NULL` | 추천 정부 지원사업 (해당 시) |
+| `patent_id` | `ForeignKey(PatentRecord)` / `BIGINT` | `FK -> datasets_patentrecord.id`, `NULL` | 추천 선행 특허 (해당 시) |
+| `action_type` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 과제 유형 (`SUPPORT_PROGRAM`, `RND_PROGRAM`, `PATENT_REVIEW`, `BENCHMARK_TASK`, `MARKET_VALIDATION`) |
+| `title` | `CharField(250)` / `VARCHAR(250)` | `NOT NULL` | 실행 과제 제목 |
+| `description` | `TextField` / `TEXT` | `NOT NULL` | 구체적 실행 가이드 |
+| `match_reason` | `TextField` / `TEXT` | `NOT NULL` | 리스크-과제 매칭 근거 설명 |
+| `relevance_score` | `FloatField` / `FLOAT` | `NOT NULL` | 추천 적합도 점수 (0.0 ~ 1.0) |
+| `priority_rank` | `PositiveIntegerField` / `INT` | `NOT NULL` | 노출 우선순위 |
+| `is_completed` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 사용자의 과제 실행 완료 체크 여부 |
+| `completed_at` | `DateTimeField` / `DATETIME` | `NULL` | 완료 체크 일시 |
+
+---
+
+### 4.5 `community` 앱
+
+#### ⑬ `community_post` (`CommunityPost`) + M:N 테이블 (`community_post_likes`, `community_post_bookmarks`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 커뮤니티 게시글 ID |
+| `author_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL`, `INDEX` | 작성자 |
+| `category` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'FREE'`, `INDEX` | 게시판 말머리 (`FREE`, `QNA`, `TIP`, `TEAM`) |
+| `title` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 게시글 제목 |
+| `content` | `TextField` / `TEXT` | `NOT NULL` | 게시글 본문 (창업 경험, 질문, 지원사업/개발 팁, 팀빌딩 내용) |
+| `tags` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | IT 산업/관심 태그 |
+| `view_count` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 조회수 |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | 게시 일시 |
+| `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수정 일시 |
+
+- **M:N 연결 테이블**:
+  - `community_post_likes`: `(id PK, post_id FK, user_id FK, created_at)`, `UNIQUE(post_id, user_id)`
+  - `community_post_bookmarks`: `(id PK, post_id FK, user_id FK, created_at)`, `UNIQUE(post_id, user_id)`
+
+#### ⑭ `community_comment` (`Comment`)
+| 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
+| --- | --- | --- | --- |
+| `id` | `BigAutoField` / `BIGINT` | `PK` | 댓글 ID |
+| `post_id` | `ForeignKey(CommunityPost)` / `BIGINT` | `FK -> community_post.id`, `NOT NULL`, `INDEX` | 대상 게시글 |
+| `author_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL` | 댓글 작성자 |
+| `parent_id` | `ForeignKey('self')` / `BIGINT` | `FK -> community_comment.id`, `NULL` | 대댓글용 부모 댓글 ID |
+| `content` | `TextField` / `TEXT` | `NOT NULL` | 피드백 댓글 본문 |
+| `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 작성 일시 |
+| `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수정 일시 |

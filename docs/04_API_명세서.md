@@ -1,0 +1,505 @@
+# API 명세서 (F1208)
+
+- **프로젝트명**: StartFit (스타트핏) (`AI 기반 IT 스타트업 아이디어 분석 및 사업화 지원 통합 솔루션 서비스`)
+- **관련 요구사항**: `F1208` (API 설계 — Endpoint별 Method, URL, 설명, 요청/응답 구조, 인증 필요 여부 및 RESTful 원칙 검토)
+- **연계 문서**: [02_프로젝트_구조_설계서.md](./02_프로젝트_구조_설계서.md) · [03_ERD_설계서.md](./03_ERD_설계서.md) · [06_보안_설계서.md](./06_보안_설계서.md)
+
+---
+
+## 1. RESTful API 설계 원칙 및 공통 규격
+
+1. **자원(Resource) 중심 URI 설계**:
+   - 모든 API는 `/api/v1/` 접두사를 사용하며, 명사형 복수 자원명(`ideas`, `reports`, `startups`, `programs`, `posts`)을 사용한다.
+   - 상태 전환/분석 실행 등 행위가 명확한 경우 하위 액션 엔드포인트(`/structure/`, `/analyze/`, `/like/`, `/bookmark/`, `/follow/`)로 표현한다.
+2. **HTTP Method 및 상태 코드 표준**:
+
+| HTTP Method | 용도 | 주요 성공 상태 코드 |
+| --- | --- | --- |
+| `GET` | 자원 목록 또는 상세 조회 | `200 OK` |
+| `POST` | 자원 생성, AI 분석 실행, 토글 액션 | `201 Created` (생성), `200 OK` (조회성 실행/토글) |
+| `PATCH` | 자원의 일부 필드 수정 | `200 OK` |
+| `DELETE` | 자원 삭제 | `204 No Content` |
+
+| 에러 상태 코드 | 의미 | 발생 상황 예시 |
+| --- | --- | --- |
+| `400 Bad Request` | 요청 유효성 검증 실패 | 필수 필드 누락, 잘못된 파라미터 형식 |
+| `401 Unauthorized` | 인증 실패 또는 토큰 만료 | JWT 누락, 만료된 Access Token |
+| `403 Forbidden` | 접근 권한 없음 | 타인의 비공개 아이디어/보고서 조회 또는 타인 글 수정 시도 |
+| `404 Not Found` | 대상 자원 없음 | 존재하지 않는 `idea_id`, `report_id`, `post_id` |
+| `429 Too Many Requests` | 요청 한도 초과 | AI 분석 / KIPRIS 프록시 분당·일일 호출 제한 초과 |
+| `502 Bad Gateway` | 외부 API 장애 (Fallback 미보유 시) | 외부 공공/AI 게이트웨이 타임아웃 |
+
+3. **인증 헤더 규격**: 인증이 필요한 API는 요청 헤더에 `Authorization: Bearer <access_token>`을 포함한다.
+4. **공통 에러 응답 포맷**:
+```json
+{
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "비공개 아이디어 보고서는 작성자만 조회할 수 있습니다.",
+    "details": {}
+  }
+}
+```
+5. **페이지네이션 규격**: 목록 조회 API는 `?page=1&page_size=12` 쿼리를 지원하며 `{ count, next, previous, results }` 형태로 반환한다.
+
+---
+
+## 2. 전체 Endpoint 요약표 (총 36개)
+
+| 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
+| --- | --- | --- | --- | --- | :---: |
+| **Auth/Accounts** | 1 | `POST` | `/api/v1/accounts/signup/` | 회원가입 | 불필요 |
+| | 2 | `POST` | `/api/v1/accounts/login/` | 로그인 및 JWT 발급 | 불필요 |
+| | 3 | `POST` | `/api/v1/accounts/logout/` | 로그아웃 및 Refresh Token 블랙리스트 | 필요 |
+| | 4 | `POST` | `/api/v1/accounts/token/refresh/` | Access Token 재발급 | 불필요(Refresh) |
+| | 5 | `GET` | `/api/v1/accounts/me/` | 내 프로필 및 창업 현황 조회 | 필요 |
+| | 6 | `PATCH` | `/api/v1/accounts/me/` | 내 프로필 수정 | 필요 |
+| | 7 | `GET` | `/api/v1/accounts/users/{username}/` | 특정 사용자 공개 프로필 조회 | 선택 |
+| | 8 | `POST` | `/api/v1/accounts/users/{username}/follow/` | 사용자 팔로우/언팔로우 토글 | 필요 |
+| **Ideas** | 9 | `GET` | `/api/v1/ideas/` | 내 창업 아이디어 목록 조회 | 필요 |
+| | 10 | `POST` | `/api/v1/ideas/` | 창업 아이디어 최초 등록 (`v1`) | 필요 |
+| | 11 | `GET` | `/api/v1/ideas/{idea_id}/` | 아이디어 상세 및 버전 목록 조회 | 필요(소유자) |
+| | 12 | `PATCH` | `/api/v1/ideas/{idea_id}/` | 아이디어 제목 수정 | 필요(소유자) |
+| | 13 | `DELETE` | `/api/v1/ideas/{idea_id}/` | 아이디어 삭제 | 필요(소유자) |
+| | 14 | `POST` | `/api/v1/ideas/{idea_id}/structure/` | AI 기반 아이디어 구조화 및 누락 항목 진단 | 필요(소유자) |
+| | 15 | `POST` | `/api/v1/ideas/{idea_id}/versions/` | 아이디어 개선 버전(`v2+`) 등록 | 필요(소유자) |
+| | 16 | `GET` | `/api/v1/ideas/{idea_id}/compare/` | 두 버전(`v1` vs `v2`) 전후 비교 분석 조회 | 필요(소유자) |
+| **Analyses** | 17 | `POST` | `/api/v1/ideas/{idea_id}/analyze/` | 종합 분석 실행(유사기업+리스크+추천+보고서 생성) | 필요(소유자) |
+| | 18 | `GET` | `/api/v1/ideas/{idea_id}/reports/` | 아이디어별 생성 보고서 이력 조회 | 필요(소유자) |
+| | 19 | `GET` | `/api/v1/reports/{report_id}/` | 종합 분석 보고서 전체 상세 조회 | 필요(소유자) |
+| | 20 | `GET` | `/api/v1/reports/{report_id}/companies/` | 유사 스타트업 4단 사례 비교 목록 조회 | 필요(소유자) |
+| | 21 | `GET` | `/api/v1/reports/{report_id}/risks/` | 5대 리스크·공백 목록 조회 | 필요(소유자) |
+| | 22 | `GET` | `/api/v1/reports/{report_id}/recommendations/` | 맞춤 지원사업·특허·실행과제 목록 조회 | 필요(소유자) |
+| | 23 | `PATCH` | `/api/v1/recommendations/{rec_id}/` | 실행 과제 완료 체크 상태 변경 | 필요(소유자) |
+| **Datasets** | 24 | `GET` | `/api/v1/datasets/startups/` | 수집된 스타트업 사례 목록 검색/필터 | 불필요 |
+| | 25 | `GET` | `/api/v1/datasets/startups/{company_id}/` | 스타트업 상세 및 Fact 시그널 조회 | 불필요 |
+| | 26 | `GET` | `/api/v1/datasets/programs/` | 정부 창업·R&D 지원사업 목록 검색/필터 | 불필요 |
+| | 27 | `GET` | `/api/v1/datasets/programs/{program_id}/` | 지원사업 공고 상세 조회 | 불필요 |
+| | 28 | `GET` | `/api/v1/datasets/patents/search/` | 선행 특허 검색 (로컬 캐시 + KIPRIS Proxy) | 필요 |
+| **Community** | 29 | `GET` | `/api/v1/community/posts/` | 창업 커뮤니티 게시판 목록 조회 (카테고리/태그/검색) | 불필요 |
+| | 30 | `POST` | `/api/v1/community/posts/` | 창업 커뮤니티 게시글 작성 | 필요 |
+| | 31 | `GET` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 상세 조회 | 불필요 |
+| | 32 | `PATCH` / `DELETE` | `/api/v1/community/posts/{post_id}/` | 게시글 수정 또는 삭제 | 필요(작성자) |
+| | 33 | `POST` | `/api/v1/community/posts/{post_id}/like/` | 게시글 좋아요 토글 | 필요 |
+| | 34 | `POST` | `/api/v1/community/posts/{post_id}/bookmark/` | 게시글 북마크 토글 | 필요 |
+| | 35 | `GET` / `POST` | `/api/v1/community/posts/{post_id}/comments/` | 댓글 목록 조회 / 댓글 작성 | 조회 불필요 / 작성 필요 |
+| | 36 | `PATCH` / `DELETE` | `/api/v1/community/comments/{comment_id}/` | 댓글 수정 / 삭제 | 필요(작성자) |
+
+---
+
+## 3. 도메인별 상세 API 명세
+
+### 3.1 Auth & Accounts (`/api/v1/accounts/`)
+
+#### 1. 회원가입 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/accounts/signup/` |
+| **설명** | 신규 사용자 계정을 생성하고 기본 창업 준비 단계 및 관심 산업을 등록한다. |
+| **Request** | JSON Body (`username`, `email`, `password1`, `password2`, `nickname`, `startup_stage`, `interest_fields`) |
+| **Response** | `201 Created` (`user` 객체 + `access`, `refresh` JWT 토큰) |
+| **인증 필요 여부** | 불필요 (공개 API) |
+
+Request 예시:
+```json
+{
+  "username": "founder_kim",
+  "email": "kim@example.com",
+  "password1": "Startup!2026",
+  "password2": "Startup!2026",
+  "nickname": "김창업",
+  "startup_stage": "PRE_STARTUP",
+  "interest_fields": ["AI/ML", "SaaS/Cloud"]
+}
+```
+Response 예시 (`201 Created`):
+```json
+{
+  "user": {
+    "id": 1,
+    "username": "founder_kim",
+    "email": "kim@example.com",
+    "nickname": "김창업",
+    "startup_stage": "PRE_STARTUP",
+    "interest_fields": ["AI/ML", "SaaS/Cloud"]
+  },
+  "access": "<jwt_access_token>",
+  "refresh": "<jwt_refresh_token>"
+}
+```
+
+#### 2. 로그인 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/accounts/login/` |
+| **설명** | 아이디/비밀번호를 검증하고 JWT Access/Refresh 토큰과 사용자 기본 정보를 반환한다. |
+| **Request** | JSON Body (`username`, `password`) |
+| **Response** | `200 OK` (`access`, `refresh`, `user` 객체) |
+| **인증 필요 여부** | 불필요 (공개 API) |
+
+Request 예시:
+```json
+{
+  "username": "founder_kim",
+  "password": "Startup!2026"
+}
+```
+Response 예시 (`200 OK`):
+```json
+{
+  "access": "<jwt_access_token>",
+  "refresh": "<jwt_refresh_token>",
+  "user": {
+    "id": 1,
+    "username": "founder_kim",
+    "nickname": "김창업",
+    "startup_stage": "PRE_STARTUP"
+  }
+}
+```
+
+#### 3. 토큰 갱신 및 로그아웃 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/accounts/token/refresh/` (갱신) · `/api/v1/accounts/logout/` (로그아웃) |
+| **설명** | 만료된 Access Token을 Refresh Token으로 재발급하거나, 로그아웃 시 Refresh Token을 블랙리스트에 등록한다. |
+| **Request** | JSON Body (`{ "refresh": "<jwt_refresh_token>" }`) |
+| **Response** | `200 OK` (`access`/`rotated refresh` 또는 `{"detail": "로그아웃되었습니다."}`) |
+| **인증 필요 여부** | 갱신: Refresh Token 보유 시 / 로그아웃: 필요 (`Bearer <access_token>`) |
+
+#### 4. 내 프로필 조회 / 수정 및 타 사용자 팔로우 토글 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET`, `PATCH` (프로필) / `POST` (팔로우 토글) |
+| **Endpoint** | `/api/v1/accounts/me/` · `/api/v1/accounts/users/{username}/` · `/api/v1/accounts/users/{username}/follow/` |
+| **설명** | 내 프로필(이메일·창업단계·관심분야·북마크 수) 조회/수정, 타 사용자 공개 프로필 조회, 팔로우/언팔로우 상태 토글. |
+| **Request** | `PATCH /me/`: `{"nickname": "김대표", "startup_stage": "EARLY", "bio": "B2B AI SaaS 준비 중"}` |
+| **Response** | `200 OK` (팔로우 토글 시 `{"target_username": "founder_lee", "is_following": true, "follower_count": 14}`) |
+| **인증 필요 여부** | 필요 (`/me/`, `/follow/`), 선택 (`/users/{username}/`) |
+
+---
+
+### 3.2 Ideas (`/api/v1/ideas/`)
+
+#### 5. 창업 아이디어 등록 API (Step 01)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/ideas/` |
+| **설명** | 새 창업 아이디어와 초기 버전(`version_no=1`)을 소유자 전용 비공개로 생성한다. |
+| **Request** | JSON Body (아이디어 제목, 해결 문제, 솔루션, 목표 고객, 핵심 기술, 수익 모델, 준비 단계 등) |
+| **Response** | `201 Created` (생성된 `StartupIdea` + `current_version` 객체) |
+| **인증 필요 여부** | 필요 (`Bearer <access_token>`) |
+
+Request 예시:
+```json
+{
+  "title": "중소 이커머스 셀러용 AI 리뷰·CS 자동 분석 SaaS",
+  "problem_statement": "초기 쇼핑몰 운영자는 다채널 리뷰와 반복 고객문의를 수작업으로 응대하느라 운영 비용이 크다.",
+  "solution_summary": "오픈마켓·자사몰 API를 연동해 리뷰 감성분석과 CS 자동 응답 초안을 제공하는 웹 SaaS",
+  "target_customer": "국내 월 거래액 5천만 원 이하 중소 이커머스 셀러(B2B)",
+  "core_technology": "LLM RAG 기반 고객문의 분류 및 감성분석 파이프라인",
+  "revenue_model": "월간 연동 쇼핑몰·티켓 수 기반 구독(SaaS)",
+  "preparation_stage": "IDEA",
+  "has_funding_need": true,
+  "has_mvp": false
+}
+```
+Response 예시 (`201 Created`):
+```json
+{
+  "id": 12,
+  "title": "중소 이커머스 셀러용 AI 리뷰·CS 자동 분석 SaaS",
+  "latest_version_no": 1,
+  "current_version": {
+    "id": 21,
+    "version_no": 1,
+    "preparation_stage": "IDEA",
+    "structured_keywords": {},
+    "missing_fields": []
+  },
+  "created_at": "2026-12-10T10:15:00Z"
+}
+```
+
+#### 6. 내 아이디어 목록 및 상세 조회 / 수정 / 삭제 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET`, `PATCH`, `DELETE` |
+| **Endpoint** | `/api/v1/ideas/` (목록) · `/api/v1/ideas/{idea_id}/` (상세/수정/삭제) |
+| **설명** | 로그인 사용자가 소유한 아이디어 목록과 버전 이력(`versions`)을 조회하거나, 제목 수정 및 삭제한다. |
+| **Request** | `PATCH`: `{"title": "수정된 아이디어 제목"}` |
+| **Response** | `200 OK` (상세 조회 시 `versions` 배열 + 최신 `latest_report_id` 반환) / `204 No Content` (`DELETE`) |
+| **인증 필요 여부** | 필요 (소유자 본인만 접근 가능) |
+
+#### 7. AI 기반 아이디어 구조화 API (Step 02)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/ideas/{idea_id}/structure/` |
+| **설명** | 최신(또는 지정) `IdeaVersion`을 AI로 분석하여 핵심 키워드, 표준 산업 태그, 고객 유형과 외부 API 질의용 핵심 명사 키워드(`search_queries`) 및 누락·모호 정보를 추출한다. |
+| **Request** | JSON Body (`{ "version_no": 1 }`) |
+| **Response** | `200 OK` (`structured_keywords`, `search_queries`, `missing_fields` 목록) |
+| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` Throttle 적용) |
+
+Response 예시 (`200 OK`):
+```json
+{
+  "idea_id": 12,
+  "version_no": 1,
+  "structured_keywords": {
+    "core_keywords": ["리뷰분석", "CS자동화", "이커머스", "RAG챗봇", "B2B SaaS"],
+    "industry_tags": ["AI/ML", "SaaS/Cloud", "Commerce/Platform"],
+    "target_customer_type": "B2B",
+    "revenue_model": "SUBSCRIPTION"
+  },
+  "search_queries": {
+    "patent_queries": ["리뷰 감성분석", "고객문의 자동응답", "자연어처리 챗봇"],
+    "trend_queries": ["AI CS 자동화", "이커머스 SaaS", "리뷰 분석"]
+  },
+  "missing_fields": [
+    {
+      "field": "core_technology",
+      "question": "오픈마켓(스마트스토어·쿠팡 등) API 연동 범위와 오답률(환각) 검증 기준이 구체화되지 않았습니다."
+    },
+    {
+      "field": "market_validation",
+      "question": "초기 베타 테스트 대상 셀러 확보 여부 및 월 구독료 지불 의향 가격대가 누락되었습니다."
+    }
+  ]
+}
+```
+
+#### 8. 아이디어 개선 버전 생성 및 전후 비교 API (Step 08)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` (새 버전 등록) / `GET` (전후 비교) |
+| **Endpoint** | `/api/v1/ideas/{idea_id}/versions/` · `/api/v1/ideas/{idea_id}/compare/?base=1&target=2` |
+| **설명** | 분석 보고서 피드백을 반영해 개선 버전(`v2`)을 생성하고, 두 버전 간 점수·리스크·유사기업 변화를 비교한다. |
+| **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
+| **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
+| **인증 필요 여부** | 필요 (소유자 전용) |
+
+Response 예시 (`GET /compare/`, `200 OK`):
+```json
+{
+  "idea_id": 12,
+  "base_version": { "version_no": 1, "overall_score": 62, "high_risk_count": 3 },
+  "target_version": { "version_no": 2, "overall_score": 78, "high_risk_count": 1 },
+  "score_delta": 16,
+  "resolved_risks": ["TECH_VALIDATION_GAP", "MARKET_VALIDATION_GAP"],
+  "ai_diff_summary": "초기 베타 셀러 5곳 테스트 의향 확보 및 스마트스토어 API 연동 아키텍처 구체화로 기술·시장 검증 리스크가 완화되었습니다."
+}
+```
+
+---
+
+### 3.3 Analyses & Recommendations (`/api/v1/ideas/{id}/analyze/`, `/api/v1/reports/`)
+
+#### 9. 종합 분석 실행 API (Step 03~07 일괄 파이프라인)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `POST` |
+| **Endpoint** | `/api/v1/ideas/{idea_id}/analyze/` |
+| **설명** | 지정 버전(`version_no`)에 대해 `.npz` 고속 코사인 유사 기업 추천, `ThreadPoolExecutor` 병렬 외부 API(네이버 트렌드·뉴스·KIPRIS) 조회(타임아웃 시 부분 Fallback), 5대 리스크 진단, 맞춤 지원사업/특허 추천 및 종합 보고서를 생성한다. |
+| **Request** | JSON Body (`{ "version_no": 1, "force_refresh": false }`) |
+| **Response** | `201 Created` (`report_id`, `status`, `overall_score`, `external_api_status`, `is_fallback`) |
+| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` Throttle 적용) |
+
+Response 예시 (`201 Created`):
+```json
+{
+  "report_id": 45,
+  "idea_id": 12,
+  "version_no": 1,
+  "status": "COMPLETED",
+  "overall_score": 68,
+  "external_api_status": {
+    "naver_trend": "ok",
+    "naver_news": "ok",
+    "kipris": "cache_hit"
+  },
+  "is_fallback": false,
+  "created_at": "2026-12-10T10:20:11Z"
+}
+```
+
+#### 10. 종합 분석 보고서 상세 조회 API (Step 07)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` |
+| **Endpoint** | `/api/v1/reports/{report_id}/` |
+| **설명** | 종합 보고서의 7대 섹션(개요, 유사기업, 시장·기술 분석, 평가 근거, 리스크·공백, 맞춤 추천 및 실행 로드맵, 데이터 출처·분석 한계)을 반환한다. |
+| **Request** | 없음 (`Path: report_id`) |
+| **Response** | `200 OK` (종합 분석 보고서 JSON 전체) |
+| **인증 필요 여부** | 필요 (소유자 본인만 조회 가능) |
+
+Response 예시 (`200 OK`):
+```json
+{
+  "id": 45,
+  "idea_title": "중소 이커머스 셀러용 AI 리뷰·CS 자동 분석 SaaS",
+  "version_no": 1,
+  "overall_score": 68,
+  "score_breakdown": {
+    "market": 74,
+    "differentiation": 61,
+    "tech_readiness": 58,
+    "funding_fit": 79
+  },
+  "executive_summary": "이커머스 셀러용 AI CS 자동화 수요는 높으나, 기존 유사 B2B SaaS 대비 마켓플레이스 연동 차별화와 정확도 실증 근거 보강이 필요합니다.",
+  "market_tech_analysis": {
+    "verified_facts": ["KDB·YC IT 스타트업 데이터셋 내 이커머스·AI CS 관련 유사 기업 18건 확인"],
+    "analytical_hypotheses": ["초기 도입 장벽 완화를 위해 카페24·스마트스토어 원클릭 앱스토어 배포 전략이 유리할 것으로 추정"]
+  },
+  "evaluation_rationale": [
+    { "criterion": "차별화", "fact": "유사 B2B SaaS 기업 5건 중 3건이 활성 운영 중", "impact": "중립" }
+  ],
+  "trend_snapshot": {
+    "source": "NAVER_DATALAB",
+    "note": "절대 검색량이 아닌 기간 내 최댓값=100 기준 상대 검색 관심도 지수",
+    "keywords": ["AI CS 자동화", "이커머스 SaaS"],
+    "series": [
+      { "period": "2026-09-01", "ratio": 74.2 },
+      { "period": "2026-10-01", "ratio": 86.5 },
+      { "period": "2026-11-01", "ratio": 100.0 }
+    ]
+  },
+  "external_api_status": {
+    "naver_trend": "ok",
+    "naver_news": "ok",
+    "kipris": "cache_hit"
+  },
+  "similar_companies": [],
+  "risk_gaps": [],
+  "recommendations": [],
+  "roadmap_summary": [
+    { "phase": "1~2주", "task": "유사 중단 사례 2건 분석 및 차별화 가설 재정의" },
+    { "phase": "1개월", "task": "예비창업패키지 지원서 작성 및 KIPRIS 선행특허 3건 회피설계 검토" }
+  ],
+  "data_sources_used": ["한국산업은행 KDB 넥스트라운드 CSV", "yc-oss/api", "창업진흥원 K-Startup v02", "NAVER API HUB", "KIPRIS Plus"],
+  "analysis_limitations": "기업 소개 및 공개 공시·뉴스·검색 트렌드 지수만으로는 개별 기업의 내부 실패 원인을 단정할 수 없으며, 가설은 고객 인터뷰로 검증해야 합니다."
+}
+```
+
+#### 11. 보고서 하위 리소스 및 실행 과제 완료 체크 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` (하위 조회) / `PATCH` (체크 상태 변경) |
+| **Endpoint** | `/api/v1/reports/{report_id}/companies/` · `/api/v1/reports/{report_id}/risks/` · `/api/v1/reports/{report_id}/recommendations/` · `/api/v1/recommendations/{rec_id}/` |
+| **설명** | 유사 기업 4단 카드(`fact_summary_json`, `comparison_json`, `hypothesis_json`) 분리 조회, 리스크 목록 조회, 추천 실행 과제 조회 및 사용자의 실행 완료(`is_completed`) 체크 업데이트. |
+| **Request** | `PATCH /recommendations/{rec_id}/`: `{"is_completed": true}` |
+| **Response** | `200 OK` (`{"id": 103, "is_completed": true, "completed_at": "2026-12-10T11:05:00Z"}`) |
+| **인증 필요 여부** | 필요 (소유자 전용 `PATCH`) |
+
+---
+
+### 3.4 Datasets (`/api/v1/datasets/`)
+
+#### 12. 스타트업 사례 목록 및 상세 조회 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` |
+| **Endpoint** | `/api/v1/datasets/startups/` (목록) · `/api/v1/datasets/startups/{company_id}/` (상세) |
+| **설명** | 수집된 1,550건+ IT 스타트업 데이터(KDB IT + YC IT)를 검색어(`q`), 상태(`status=ACTIVE,INACTIVE,CLOSED,UNKNOWN`), 산업(`industry`), 출처(`source=KDB_NEXTROUND,YC_OSS`) 기준으로 필터링하고, 상세 조회 시 연결된 `CompanySignal` Fact를 함께 반환한다. |
+| **Request** | Query: `?q=AI&source=KDB_NEXTROUND&industry=AI/ML&page=1` |
+| **Response** | `200 OK` (페이지네이션된 스타트업 목록 또는 상세 + `signals` 배열) |
+| **인증 필요 여부** | 불필요 (공개 API) |
+
+Response 예시 (`200 OK`):
+```json
+{
+  "count": 980,
+  "results": [
+    {
+      "id": 102,
+      "company_name": "주식회사 라이너",
+      "summary_ko": "신뢰할 수 있는 AI를 통해 정보 탐색을 혁신하는 AI 검색 에이전트",
+      "structured_customer": "글로벌 지식 근로자 및 연구자",
+      "structured_tech": "출처 검증 기반 AI 검색 에이전트",
+      "operating_status": "UNKNOWN",
+      "industry_tags": ["AI/ML", "SaaS/Cloud"],
+      "country": "KR",
+      "source_name": "KDB_NEXTROUND",
+      "collected_at": "2026-12-10T09:00:00Z"
+    }
+  ]
+}
+```
+
+#### 13. 정부 지원사업 공고 목록 및 상세 조회 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` |
+| **Endpoint** | `/api/v1/datasets/programs/` · `/api/v1/datasets/programs/{program_id}/` |
+| **설명** | K-Startup v02에서 수집된 지원사업을 분야(`category=FUNDING,RND,PROTOTYPE,MENTORING`), 창업단계(`stage`), 접수중 여부(`active_only=true`)로 필터 조회한다. |
+| **Request** | Query: `?category=RND&stage=PRE_STARTUP&active_only=true&q=시제품` |
+| **Response** | `200 OK` (공고명, 주관기관, 접수 시작/마감일, 대상 단계, `detail_url` 및 출처 표기 반환) |
+| **인증 필요 여부** | 불필요 (공개 API) |
+
+#### 14. 선행 특허 검색 API (DB 캐시 + KIPRIS Plus Proxy)
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` |
+| **Endpoint** | `/api/v1/datasets/patents/search/` |
+| **설명** | 키워드(`q`)로 선행 특허를 조회한다. 14일 이내 로컬 `PatentRecord` 캐시가 있으면 즉시 반환하고, 없을 경우에만 서버 측 `KIPRIS_API_KEY`로 KIPRIS Plus를 호출 후 캐싱한다. |
+| **Request** | Query: `?q=리뷰 감성분석&limit=10` |
+| **Response** | `200 OK` (`query`, `cache_hit`, `source`, `results` 특허 목록) |
+| **인증 필요 여부** | 필요 (무단 외부 API 쿼터 소진 방지용 인증 + `patent_proxy` Throttle 적용) |
+
+Response 예시 (`200 OK`):
+```json
+{
+  "query": "리뷰 감성분석",
+  "cache_hit": true,
+  "source": "KIPRIS_PLUS",
+  "results": [
+    {
+      "id": 18,
+      "application_no": "1020230041234",
+      "title": "자연어처리 기반 전자상거래 상품 리뷰 감성분석 및 자동 응대 시스템",
+      "ipc_code": "G06Q 30/02",
+      "applicant_name": "(주)커머스랩",
+      "application_date": "2023-03-29",
+      "legal_status": "공개"
+    }
+  ]
+}
+```
+
+---
+
+### 3.5 Community (`/api/v1/community/`)
+
+#### 15. 창업 커뮤니티 게시글 목록 및 글 작성 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET` (목록) / `POST` (작성) |
+| **Endpoint** | `/api/v1/community/posts/` |
+| **설명** | IT 창업자 커뮤니티 게시글 목록을 카테고리(`category=FREE,QNA,TIP,TEAM`), 태그(`tag`), 검색어(`q`)로 필터 조회하거나 새 게시글을 작성한다. |
+| **Request** | `GET` Query: `?category=QNA&tag=AI/ML&sort=latest` / `POST`: JSON Body (`category`, `title`, `content`, `tags`) |
+| **Response** | `200 OK` (`GET`) / `201 Created` (`POST`: 생성된 게시글 상세) |
+| **인증 필요 여부** | 목록 조회: 불필요 / 글 작성: 필요 (`Bearer <access_token>`) |
+
+Request 예시 (`POST`):
+```json
+{
+  "category": "QNA",
+  "title": "예비창업패키지 지원할 때 MVP 수준이 어느 정도여야 유리할까요?",
+  "content": "B2B SaaS 준비 중인데 피그마 프로토타입만으로 충분한지, 실제 작동하는 데모까지 만들어야 하는지 선배 창업자분들 경험 궁금합니다.",
+  "tags": ["AI/ML", "SaaS/Cloud", "지원사업"]
+}
+```
+
+#### 16. 게시글 상세·수정·삭제 / 좋아요·북마크 토글 / 댓글 API
+| 항목 | 내용 |
+| --- | --- |
+| **Method** | `GET`, `PATCH`, `DELETE`, `POST` |
+| **Endpoint** | `/api/v1/community/posts/{post_id}/` · `/like/` · `/bookmark/` · `/comments/` · `/api/v1/community/comments/{comment_id}/` |
+| **설명** | 게시글 상세 열람(조회수 +1), 작성자 수정/삭제, 좋아요/북마크 토글, 댓글 및 대댓글 CRUD. |
+| **Request** | `POST /comments/`: `{"content": "초기 실증은 테크노파크 연계 과제를 먼저 노려보시는 걸 추천합니다.", "parent_id": null}` |
+| **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) |
+| **인증 필요 여부** | 게시글·댓글 조회: 불필요 / 토글·작성: 필요 / 수정·삭제: 필요 (작성자 본인) |
