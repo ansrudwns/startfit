@@ -1,13 +1,13 @@
 <mxfile host="app.diagrams.net" agent="StrartFit" pages="2">
   <diagram id="01_전체_사용자_Use_Case" name="01 전체 사용자 Use Case">
-    <mxGraphModel dx="1375" dy="1865" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1420" pageHeight="1120" math="0" shadow="0">
+    <mxGraphModel dx="957" dy="1284" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1420" pageHeight="1120" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="title" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=25;fontStyle=1;fontColor=#172B40;fontFamily=Noto Sans CJK KR;" value="스타트핏(StrartFit)  | Use Case Diagram" vertex="1">
+        <mxCell id="title" parent="1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=25;fontStyle=1;fontColor=#172B40;fontFamily=Noto Sans CJK KR;" value="스타트핏(StartFit)  | Use Case Diagram" vertex="1">
           <mxGeometry height="40" width="1300" x="30" y="15" as="geometry" />
         </mxCell>
-        <mxCell id="boundary" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingTop=12;spacingLeft=16;fontSize=20;fontStyle=1;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Noto Sans CJK KR" value="스타트핏(StrartFit) 시스템" vertex="1">
+        <mxCell id="boundary" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingTop=12;spacingLeft=16;fontSize=20;fontStyle=1;fillColor=#F8FAFC;strokeColor=#64748B;strokeWidth=1.5;fontFamily=Noto Sans CJK KR" value="스타트핏(StartFit) 시스템" vertex="1">
           <mxGeometry height="840" width="1120" x="260" y="100" as="geometry" />
         </mxCell>
         <mxCell id="guest" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;strokeColor=#334155;fillColor=#FFFFFF;fontFamily=Noto Sans CJK KR;fontSize=15;fontColor=#172B40;" value="비로그인 사용자" vertex="1">
