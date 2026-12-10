@@ -1,93 +1,80 @@
-# 12-pjt
+# 스타트핏(StartFit)
 
+**AI 기반 기술 창업 아이디어 분석 및 사업화 지원 통합 솔루션 서비스**  
+SSAFY 16기 광주 2반 8조 | 12-pjt | 기획·설계 단계 (2026.12.10)
 
+## 1. 프로젝트 소개
 
-## Getting started
+스타트핏은 IT·AI·플랫폼 등 기술 창업을 준비하는 예비창업자와 초기 스타트업을 대상으로, 실제 기업·시장·특허·창업지원사업 데이터를 기반으로 아이디어를 검증하고 개선 방향을 제시하는 서비스입니다. 여러 플랫폼에 분산된 정보를 통합해 유사 기업과 선행 기술을 탐색하고, 발견한 리스크와 부족한 자원을 보완할 수 있는 지원사업 및 실행 과제를 추천합니다. 창업 성공 확률을 단정하지 않으며, 확인된 사실과 AI의 해석·가설을 구분합니다.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 2. 주요 기능 및 이용 흐름
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+1. 회원가입·로그인 및 창업 아이디어 등록
+2. AI 기반 아이디어 구조화 및 검색 키워드 추출
+3. 유사 스타트업 추천, 공개 기업 사례·시장·선행 기술 분석
+4. 종합 평가 및 리스크·공백 진단
+5. 맞춤형 창업지원사업·선행 기술·실행 과제 추천
+6. 종합 분석 보고서 조회 및 아이디어 버전별 개선 결과 비교
+7. 창업자 간 지원사업·기술개발·사업화 정보 및 경험 공유 커뮤니티
 
-## Add your files
+미공개 아이디어와 보고서는 비공개가 기본이며 사용자가 선택한 요약만 커뮤니티에 공유할 수 있도록 설계했습니다.
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## 3. 팀 구성 및 역할
 
-```
-cd existing_repo
-git remote add origin https://lab.ssafy.com/so1454/12-pjt.git
-git branch -M master
-git push -uf origin master
-```
+| 이름 | 역할 | 기획·설계 | 개발 담당(예정) |
+|---|---|---|---|
+| 구소현 | 팀장 / A | 서비스 기획, 요구사항 명세, Use Case, 화면 설계, WBS·간트차트 | 인증·아이디어·버전 관리, 종합 평가·리스크 진단·보고서, 커뮤니티 및 관련 화면·API |
+| 문경준 | 팀원 / B | 데이터 수집 계획, 프로젝트 구조, ERD, API, 추천, 보안, AI 설계 | 기업 DB·외부 API 연계, 유사 기업 분석, 맞춤 추천 알고리즘 및 관련 화면·API |
 
-## Integrate with your tools
+- 기획·설계: 2026.12.10~12.12
+- 구현·테스트·발표: 2026.12.21~12.25
+- 두 사람 모두 백엔드 및 프론트엔드 기능 단위 개발에 참여합니다.
 
-* [Set up project integrations](https://lab.ssafy.com/so1454/12-pjt/-/settings/integrations)
+## 4. 기술 및 데이터 활용 계획
 
-## Collaborate with your team
+- Backend: Django 5.2, Django REST Framework, JWT
+- Frontend: Vue 3 SPA, Vue Router, Pinia, Axios
+- 데이터 분석·추천: Python, 텍스트 임베딩, TF-IDF, Jaccard 유사도, 가중치 기반 추천
+- 데이터 출처: 한국산업은행 넥스트라운드, YC Companies Dataset, K-Startup 조회서비스 v02, KIPRIS Plus, NAVER API HUB(뉴스·트렌드), OpenDART
+- 생성형 AI: 아이디어 구조화, 기업 정보 구조화, 기업 비교, 리스크 진단·보고서, 버전 비교 보조
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+원천 데이터 확보와 API 샘플 호출 검증 결과는 통합 기획서에 기록되어 있습니다. 실제 DB 적재, 유효 핵심 기업 500건 이상 확보 및 전체 서비스 구현은 후속 개발 과제입니다.
 
-## Test and Deploy
+## 5. 협업 원칙
 
-Use the built-in continuous integration in GitLab.
+- Jira: 요구사항, 담당자, 일정, 작업 이슈, 진행률 관리
+- GitLab: 소스 코드 및 실행에 필요한 설정 예시·의존성·README 관리
+- `main`: 안정화된 최종 코드 / `develop`: 개발 통합 / `feature/...`: 기능 개발 / `fix/...`: 오류 수정
+- 브랜치명 예시: `feature/SF-12-idea-crud`
+- 커밋 메시지 예시: `[SF-12] feat: 아이디어 등록 API 구현`
+- 기능 단위로 커밋하고 Merge Request를 통해 서로 검토한 후 병합합니다. 충돌이 발생하면 원인과 해결 내용을 Jira에 기록합니다.
+- 비밀키, 실제 `.env`, 개인정보 및 불필요한 생성 파일은 Git에 커밋하지 않습니다.
+- 일상적인 프로젝트 관리는 Jira에서 수행하며, 기획서와 설계 산출물은 과제 제출 지침에 따라 지정 저장소에 제출합니다.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+### 실제 협업 기록 (프로젝트 진행 후 추가)
 
-***
+- 생성 브랜치와 용도: 실제 GitLab 브랜치 기록 확인 후 작성
+- 커밋 및 Merge Request 캡처: 실제 작업 후 첨부
+- 협업 원칙 준수 여부 및 개선점: 개발 종료 시 작성
 
-# Editing this README
+## 6. 추가 해결 과제
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+- 유효 IT 기업 데이터 선별·정제 및 500건 이상 확보
+- 기업 성장·사업 중단 사례에 대한 객관적 공개 근거 확보
+- 종합 평가 배점·가중치 및 리스크 진단 조건 확정
+- 유사 기업 추천 및 리스크 기반 지원사업 추천 적합성 검증
+- REST API·화면 통합, 예외·인증·소유권 테스트
+- 외부 API 장애 및 생성형 AI 출력 검증, 개인정보·미공개 아이디어 보호
 
-## Suggestions for a good README
+세부 해결 과제와 완료 기준은 최종 기획서의 `8. 추가 해결 과제`에 정리했습니다. 벤치마킹은 선택 과제로 이번 제출 범위에서 별도 심화 문서 작성을 진행하지 않습니다.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## 7. 학습 내용 및 느낀점
 
-## Name
-Choose a self-explaining name for your project.
+### 문경준
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+데이터 탐색과 프로젝트 구조, ERD, API 및 추천 기능을 설계하면서 외부 데이터가 존재한다는 사실과 실제 서비스에 활용할 수 있다는 것은 다르다는 점을 확인할 수 있었다. 기업 소개 데이터의 품질, IT 기업 선별 기준, 중복 제거 및 외부 API 응답 항목까지 고려해야 신뢰할 수 있는 추천 결과를 만들 수 있다고 느꼈다. 특히 유사 기업의 활동 상태만으로 성공과 실패를 단정하지 않고 공개 근거와 AI가 제안한 가설을 구분하는 설계가 중요하다는 점을 배웠다. 이후 개발 단계에서는 임베딩과 TF-IDF 기반 유사도, 추천 가중치 및 리스크에 맞는 지원사업 추천이 실제로 적절한지 테스트하면서 알고리즘을 개선하고자 한다.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+### 구소현
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+서비스 기획과 요구사항 명세, Use Case, 화면 설계 및 일정 계획을 작성하면서 기능을 많이 넣는 것보다 사용자가 어떤 문제를 겪고 있고 어떤 결과를 얻어야 하는지를 먼저 정의하는 것이 중요하다는 점을 느꼈다. 처음에는 추천 서비스의 주제를 선정하는 데 어려움이 있었지만, 실제 창업자의 정보 탐색과 검증 과정에 초점을 맞추면서 유사 기업 추천, 리스크 진단, 맞춤 실행 과제라는 흐름을 구체화할 수 있었다. 기획 내용을 팀원의 데이터·ERD·API 설계와 통합하는 과정에서는 요구사항 번호, 화면 구조, 데이터 출처와 권한 정책을 일관되게 관리해야 한다는 점도 배웠다. 이후에는 기획에 그치지 않고 평가 및 리스크 진단 로직과 관련 백엔드·프론트엔드 기능을 직접 구현하며 설계 내용의 타당성을 검증하고자 한다.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
