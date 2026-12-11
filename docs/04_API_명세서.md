@@ -76,14 +76,14 @@
 | | 26 | `GET` | `/api/v1/datasets/programs/` | 정부 창업·R&D 지원사업 목록 검색/필터 | 불필요 |
 | | 27 | `GET` | `/api/v1/datasets/programs/{program_id}/` | 지원사업 공고 상세 조회 | 불필요 |
 | | 28 | `GET` | `/api/v1/datasets/patents/search/` | 선행 특허 검색 (검색어별 캐시 + KIPRIS Proxy) | 필요 |
-| **Community** | 29 | `GET` | `/api/v1/community/posts/` | 창업 커뮤니티 게시판 목록 조회 | 불필요 |
+| **Community** | 29 | `GET` | `/api/v1/community/posts/` | 창업 커뮤니티 게시판 목록 조회 | 필요 |
 | | 30 | `POST` | `/api/v1/community/posts/` | 창업 커뮤니티 게시글 작성 | 필요 |
-| | 31 | `GET` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 상세 조회 | 불필요 |
+| | 31 | `GET` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 상세 조회 | 필요 |
 | | 32 | `PATCH` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 수정 | 필요(작성자) |
 | | 33 | `DELETE` | `/api/v1/community/posts/{post_id}/` | 커뮤니티 게시글 삭제 | 필요(작성자) |
 | | 34 | `POST` | `/api/v1/community/posts/{post_id}/like/` | 게시글 좋아요 토글 | 필요 |
 | | 35 | `POST` | `/api/v1/community/posts/{post_id}/bookmark/` | 게시글 북마크 토글 | 필요 |
-| | 36 | `GET` | `/api/v1/community/posts/{post_id}/comments/` | 게시글 댓글 목록 조회 | 불필요 |
+| | 36 | `GET` | `/api/v1/community/posts/{post_id}/comments/` | 게시글 댓글 목록 조회 | 필요 |
 | | 37 | `POST` | `/api/v1/community/posts/{post_id}/comments/` | 게시글 댓글/대댓글 작성 | 필요 |
 | | 38 | `PATCH` | `/api/v1/community/comments/{comment_id}/` | 댓글 수정 | 필요(작성자) |
 | | 39 | `DELETE` | `/api/v1/community/comments/{comment_id}/` | 댓글 삭제 | 필요(작성자) |
@@ -397,7 +397,7 @@ Response 예시 (`200 OK`):
 | **설명** | 유사 기업 4단 카드(`fact_summary_json`, `comparison_json`, `hypothesis_json`) 분리 조회, 리스크 목록 조회, 추천 실행 과제 조회 및 사용자의 실행 완료(`is_completed`) 체크 업데이트. |
 | **Request** | `PATCH /recommendations/{rec_id}/`: `{"is_completed": true}` |
 | **Response** | `200 OK` (`{"id": 103, "is_completed": true, "completed_at": "2026-12-10T11:05:00Z"}`) |
-| **인증 필요 여부** | 필요 (소유자 전용 `PATCH`) |
+| **인증 필요 여부** | 필요 (`GET`·`PATCH` 모두 해당 보고서가 연결된 아이디어의 소유자 전용) |
 
 ---
 
@@ -486,7 +486,7 @@ Response 예시 (`200 OK`):
 | **설명** | IT 창업자 커뮤니티 게시글 목록을 카테고리(`category=FREE,QNA,TIP,TEAM`), 태그(`tag`), 검색어(`q`)로 필터 조회하거나 새 게시글을 작성한다. |
 | **Request** | `GET` Query: `?category=QNA&tag=AI/ML&sort=latest` / `POST`: JSON Body (`category`, `title`, `content`, `tags`) |
 | **Response** | `200 OK` (`GET`) / `201 Created` (`POST`: 생성된 게시글 상세) |
-| **인증 필요 여부** | 목록 조회: 불필요 / 글 작성: 필요 (`Bearer <access_token>`) |
+| **인증 필요 여부** | 목록 조회·글 작성 모두 필요 (`Bearer <access_token>`). 비로그인 요청은 `401 Unauthorized`. |
 
 Request 예시 (`POST`):
 ```json
@@ -506,4 +506,4 @@ Request 예시 (`POST`):
 | **설명** | 게시글 상세 열람(조회수 +1), 작성자 수정/삭제, 좋아요/북마크 토글, 댓글 및 대댓글 CRUD. |
 | **Request** | `POST /comments/`: `{"content": "초기 실증은 테크노파크 연계 과제를 먼저 노려보시는 걸 추천합니다.", "parent_id": null}` |
 | **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) |
-| **인증 필요 여부** | 게시글·댓글 조회: 불필요 / 토글·작성: 필요 / 수정·삭제: 필요 (작성자 본인) |
+| **인증 필요 여부** | 게시글·댓글 조회, 좋아요·북마크 토글, 댓글 작성 및 게시글·댓글 수정·삭제 모두 필요 (`Bearer <access_token>`). 수정·삭제는 작성자만 가능하다. 비로그인 요청은 `401 Unauthorized`, 로그인 사용자의 타인 글·댓글 수정·삭제 요청은 `403 Forbidden`. |
