@@ -24,5 +24,8 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
+# 개인 작업 지침
+/AGENTS.md
+
 # Local reference templates & confidential spec PDF (not committed)
 reference/
