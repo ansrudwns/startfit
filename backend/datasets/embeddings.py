@@ -23,16 +23,27 @@ SOURCE_URL = {
 
 
 def read_startup_bundle(bundle_path):
-    with ZipFile(bundle_path) as bundle:
-        fixtures = [item for item in bundle.infolist() if PurePosixPath(item.filename).name == "startups.json"]
-        if len(fixtures) != 1:
-            raise ValueError("The ZIP must contain one startups.json.")
-        embedding_name = str(PurePosixPath(fixtures[0].filename).with_name("company_embeddings.npz"))
-        embedding_files = [item for item in bundle.infolist() if item.filename == embedding_name]
-        if len(embedding_files) != 1:
-            raise ValueError("company_embeddings.npz must be next to startups.json in the ZIP.")
-        rows = json.loads(bundle.read(fixtures[0]))
-        artifact_bytes = bundle.read(embedding_files[0])
+    path = Path(bundle_path)
+    if path.is_dir():
+        fixture_path = path / "startups.json"
+        embedding_path = path / "company_embeddings.npz"
+        if not fixture_path.is_file():
+            raise ValueError("The directory must contain startups.json.")
+        if not embedding_path.is_file():
+            raise ValueError("company_embeddings.npz must be next to startups.json in the directory.")
+        rows = json.loads(fixture_path.read_text(encoding="utf-8"))
+        artifact_bytes = embedding_path.read_bytes()
+    else:
+        with ZipFile(path) as bundle:
+            fixtures = [item for item in bundle.infolist() if PurePosixPath(item.filename).name == "startups.json"]
+            if len(fixtures) != 1:
+                raise ValueError("The ZIP must contain one startups.json.")
+            embedding_name = str(PurePosixPath(fixtures[0].filename).with_name("company_embeddings.npz"))
+            embedding_files = [item for item in bundle.infolist() if item.filename == embedding_name]
+            if len(embedding_files) != 1:
+                raise ValueError("company_embeddings.npz must be next to startups.json in the ZIP.")
+            rows = json.loads(bundle.read(fixtures[0]))
+            artifact_bytes = bundle.read(embedding_files[0])
 
     if not isinstance(rows, list) or not rows:
         raise ValueError("startups.json must contain a nonempty list of company records.")

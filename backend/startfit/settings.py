@@ -75,6 +75,9 @@ DATABASES = {
     }
 }
 EMBEDDINGS_DIR = Path(os.getenv("STARTFIT_EMBEDDINGS_DIR", str(BASE_DIR / ".runtime" / "embeddings")))
+STARTUP_BUNDLE_PATH = Path(
+    os.getenv("STARTFIT_STARTUP_BUNDLE_PATH", str(BASE_DIR.parent / "data" / "processed" / "startups"))
+)
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -100,7 +103,7 @@ SIMPLE_JWT = {
 }
 
 LANGUAGE_CODE = "ko-kr"
-TIME_ZONE = "UTC"
+TIME_ZONE = "Asia/Seoul"
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"

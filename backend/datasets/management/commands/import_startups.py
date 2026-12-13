@@ -2,6 +2,7 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import BadZipFile
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -11,14 +12,21 @@ from datasets.models import StartupCompany
 
 
 class Command(BaseCommand):
-    help = "Import a StartFit startup fixture and its matching NumPy embeddings from a ZIP file."
+    help = "Import a StartFit startup fixture and its matching NumPy embeddings from a directory or ZIP file."
 
     def add_arguments(self, parser):
-        parser.add_argument("bundle", type=Path, help="Path to the startup and embedding bundle")
+        parser.add_argument(
+            "bundle",
+            nargs="?",
+            type=Path,
+            default=None,
+            help="Path to the startup and embedding directory or ZIP bundle (defaults to settings.STARTUP_BUNDLE_PATH)",
+        )
 
     def handle(self, *args, **options):
+        bundle_path = options["bundle"] or settings.STARTUP_BUNDLE_PATH
         try:
-            companies, artifact, data = read_startup_bundle(options["bundle"])
+            companies, artifact, data = read_startup_bundle(bundle_path)
             store_embedding_artifact(artifact, data)
         except (BadZipFile, KeyError, OSError, TypeError, ValidationError, ValueError) as exc:
             raise CommandError(str(exc)) from exc

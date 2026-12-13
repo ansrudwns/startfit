@@ -23,29 +23,43 @@ class CompanyImportTests(TestCase):
         settings.enable()
         self.addCleanup(settings.disable)
 
-    def make_bundle(self, name, description="회사 소개", embedding_source_id="KDB:example", **extra):
-        bundle_path = self.root / name
+    def _build_fixture_payload(self, description="회사 소개", embedding_source_id="KDB:example", **extra):
         vectors = np.ones((1, 512), dtype=np.float16)
         artifact = BytesIO()
         np.savez_compressed(artifact, embeddings=vectors, source_ids=np.array([embedding_source_id]))
+        fixture = json.dumps(
+            [
+                {
+                    "source_id": "KDB:example",
+                    "source_name": "KDB_NEXTROUND",
+                    "company_name": "예시기업",
+                    "description": description,
+                    "embedding_index": 0,
+                    **extra,
+                }
+            ]
+        )
+        return fixture, artifact.getvalue()
+
+    def make_bundle(self, name, description="회사 소개", embedding_source_id="KDB:example", **extra):
+        bundle_path = self.root / name
+        fixture, artifact_bytes = self._build_fixture_payload(
+            description=description, embedding_source_id=embedding_source_id, **extra
+        )
         with ZipFile(bundle_path, "w") as bundle:
-            bundle.writestr(
-                "snapshot/startups.json",
-                json.dumps(
-                    [
-                        {
-                            "source_id": "KDB:example",
-                            "source_name": "KDB_NEXTROUND",
-                            "company_name": "예시기업",
-                            "description": description,
-                            "embedding_index": 0,
-                            **extra,
-                        }
-                    ]
-                ),
-            )
-            bundle.writestr("snapshot/company_embeddings.npz", artifact.getvalue())
+            bundle.writestr("snapshot/startups.json", fixture)
+            bundle.writestr("snapshot/company_embeddings.npz", artifact_bytes)
         return bundle_path
+
+    def make_directory_bundle(self, name, description="회사 소개", embedding_source_id="KDB:example", **extra):
+        bundle_dir = self.root / name
+        bundle_dir.mkdir(parents=True, exist_ok=True)
+        fixture, artifact_bytes = self._build_fixture_payload(
+            description=description, embedding_source_id=embedding_source_id, **extra
+        )
+        (bundle_dir / "startups.json").write_text(fixture, encoding="utf-8")
+        (bundle_dir / "company_embeddings.npz").write_bytes(artifact_bytes)
+        return bundle_dir
 
     def test_reimport_preserves_record_id_and_embedding_mapping(self):
         bundle = self.make_bundle("first.zip")
@@ -82,6 +96,23 @@ class CompanyImportTests(TestCase):
             call_command("import_startups", str(wrong), stdout=StringIO())
         company = StartupCompany.objects.get()
         self.assertEqual((company.pk, company.description), (original.pk, original.description))
+
+    def test_imports_from_default_directory_bundle_without_arguments(self):
+        bundle_dir = self.make_directory_bundle("default_startups", description="폴더 기본 경로 적재")
+        with override_settings(STARTUP_BUNDLE_PATH=bundle_dir):
+            call_command("import_startups", stdout=StringIO())
+        company = StartupCompany.objects.get()
+        self.assertEqual(company.description, "폴더 기본 경로 적재")
+        self.assertEqual(company.embedding_index, 0)
+        self.assertTrue(np.array_equal(load_company_embedding(company), np.ones(512, dtype=np.float16)))
+
+    def test_directory_bundle_requires_embeddings_next_to_startups_json(self):
+        bundle_dir = self.make_directory_bundle("missing_npz")
+        (bundle_dir / "company_embeddings.npz").unlink()
+        with self.assertRaisesMessage(
+            CommandError, "company_embeddings.npz must be next to startups.json in the directory."
+        ):
+            call_command("import_startups", str(bundle_dir), stdout=StringIO())
 
 
 class StartupCompanyReadTests(TestCase):

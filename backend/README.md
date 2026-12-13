@@ -21,10 +21,10 @@ SQLite 기본 경로는 `backend/db.sqlite3`입니다. 별도 DB 파일을 쓸 �
 ## 기업 데이터 적재와 조회
 
 ```powershell
-.\.venv\Scripts\python.exe backend/manage.py import_startups '<기업 후보 적재 ZIP 경로>'
+.\.venv\Scripts\python.exe backend/manage.py import_startups
 ```
 
-ZIP에서 같은 폴더에 위치한 `startups.json`과 `company_embeddings.npz`를 사용합니다. 적재 전에 벡터 차원·값·기업 ID·행 번호를 대조합니다. 다시 적재하면 `source_name`과 `external_id`로 기존 기업을 찾아 원본 소개와 임베딩 연결을 갱신합니다. ZIP에서 근거가 채워진 4축 필드는 함께 갱신합니다. 근거가 비어 있는 경우 DB의 기존 4축 값을 보존하며, 별도로 기록한 운영 상태, 산업 분류와 한국어 요약도 보존합니다.
+인자 없이 실행하면 기본 경로(`data/processed/startups/`)에서 `startups.json`과 `company_embeddings.npz`를 읽습니다. 필요 시 `import_startups '<폴더 또는 ZIP 경로>'`처럼 경로를 직접 지정하거나 `STARTFIT_STARTUP_BUNDLE_PATH`로 기본 경로를 변경할 수 있습니다. 적재 전에 벡터 차원·값·기업 ID·행 번호를 대조합니다. 다시 적재하면 `source_name`과 `external_id`로 기존 기업을 찾아 원본 소개와 임베딩 연결을 갱신합니다. 적재 파일에서 근거가 채워진 4축 필드는 함께 갱신합니다. 근거가 비어 있는 경우 DB의 기존 4축 값을 보존하며, 별도로 기록한 운영 상태, 산업 분류와 한국어 요약도 보존합니다.
 
 - 기업 목록은 `GET /api/v1/datasets/startups/`에서 조회합니다. `q`, `source`, `status`, `industry`, `page`, `page_size`를 지원합니다. 기본 페이지 크기는 12입니다.
 - 기업 상세는 `GET /api/v1/datasets/startups/{company_id}/`에서 조회합니다. 연결된 공개 근거는 `signals`에 포함됩니다.
