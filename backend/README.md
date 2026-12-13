@@ -4,10 +4,10 @@ Django 5.2, Django REST Framework, SQLite를 사용합니다. 기본 API 접근 
 
 ## 로컬에서 시작하기
 
-저장소 루트에서 PowerShell로 실행합니다. 기존 환경변수 파일은 그대로 사용합니다.
+저장소 루트에서 PowerShell로 실행합니다. 팀 개발 환경 통일을 위해 **Python 3.11**을 사용하며, `backend/requirements.txt`에 공통 백엔드 패키지 버전을 고정해 두었습니다. 기존 환경변수 파일은 그대로 사용합니다.
 
 ```powershell
-python -m venv .venv
+py -3.11 -m venv .venv
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
 .\.venv\Scripts\python.exe backend/manage.py migrate
