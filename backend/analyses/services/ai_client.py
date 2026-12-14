@@ -1,0 +1,56 @@
+import logging
+import math
+import os
+
+from openai import OpenAI
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_GMS_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
+DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+DEFAULT_EMBEDDING_DIMENSIONS = 512
+
+
+def is_valid_embedding(vector, expected_dim=DEFAULT_EMBEDDING_DIMENSIONS):
+    """Return True if vector is a finite, nonzero numeric sequence of expected_dim."""
+    if not isinstance(vector, (list, tuple)) or len(vector) != expected_dim:
+        return False
+    has_nonzero = False
+    for val in vector:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return False
+        if not math.isfinite(val):
+            return False
+        if val != 0:
+            has_nonzero = True
+    return has_nonzero
+
+
+def get_text_embedding(
+    text: str,
+    *,
+    model: str = DEFAULT_EMBEDDING_MODEL,
+    dimensions: int = DEFAULT_EMBEDDING_DIMENSIONS,
+    timeout: float = 10.0,
+) -> list[float] | None:
+    """Fetch a 512-dim text embedding from SSAFY GMS; return None on missing config or failure."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+
+    api_key = os.getenv("GMS_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    base_url = os.getenv("GMS_BASE_URL", DEFAULT_GMS_BASE_URL).strip() or DEFAULT_GMS_BASE_URL
+    try:
+        client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+        response = client.embeddings.create(model=model, input=cleaned, dimensions=dimensions)
+        embedding = list(response.data[0].embedding)
+        if not is_valid_embedding(embedding, expected_dim=dimensions):
+            logger.warning("GMS returned an invalid embedding vector.")
+            return None
+        return embedding
+    except Exception as exc:
+        logger.warning("Failed to fetch GMS embedding; falling back to TF-IDF: %s", exc)
+        return None
