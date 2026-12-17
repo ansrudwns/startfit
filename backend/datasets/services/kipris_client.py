@@ -94,7 +94,7 @@ def search_patents(
     use_cache: bool = True,
 ) -> dict:
     """Search patents for a single keyword with 14-day DB cache and local fallback."""
-    cleaned = (keyword or "").strip()[:100]
+    cleaned = re.sub(r"\s+", " ", (keyword or "").strip())[:100]
     if not cleaned:
         return {
             "keyword": "",
@@ -105,22 +105,25 @@ def search_patents(
         }
 
     now = timezone.now()
+    cached_count = 0
     if use_cache:
         cache = PatentSearchCache.objects.filter(
-            query_keyword=cleaned, expires_at__gt=now
+            query_keyword__iexact=cleaned, expires_at__gt=now
         ).first()
         if cache is not None:
-            cached_patents = [
-                item.patent
-                for item in cache.items.select_related("patent").order_by("rank_order", "pk")[:limit]
-            ]
-            return {
-                "keyword": cleaned,
-                "status": "cache_hit",
-                "cache_hit": True,
-                "match_count": cache.total_count,
-                "patents": cached_patents,
-            }
+            cached_items = list(
+                cache.items.select_related("patent").order_by("rank_order", "pk")
+            )
+            cached_count = len(cached_items)
+            expected_count = min(limit, cache.total_count) if cache.total_count is not None else limit
+            if cached_count >= expected_count:
+                return {
+                    "keyword": cleaned,
+                    "status": "cache_hit",
+                    "cache_hit": True,
+                    "match_count": cache.total_count,
+                    "patents": [item.patent for item in cached_items[:limit]],
+                }
 
     api_key = os.getenv("KIPRIS_API_KEY", "").strip()
     if not api_key:
@@ -141,13 +144,14 @@ def search_patents(
             "patents": [],
         }
 
+    num_of_rows = max(1, min(20, max(limit, cached_count)))
     try:
         resp = requests.get(
             KIPRIS_WORD_SEARCH_URL,
             params={
                 "word": cleaned,
                 "pageNo": 1,
-                "numOfRows": max(1, min(20, limit)),
+                "numOfRows": num_of_rows,
                 "ServiceKey": api_key,
             },
             timeout=timeout,
@@ -191,38 +195,65 @@ def search_patents(
             "patents": [],
         }
 
-    with transaction.atomic():
-        stored_patents = []
-        for entry in parsed_items:
-            patent, _ = PatentRecord.objects.update_or_create(
-                application_no=entry["application_no"],
-                defaults={
-                    "source_name": "KIPRIS_PLUS",
-                    "title": entry["title"],
-                    "abstract": entry["abstract"],
-                    "ipc_code": entry["ipc_code"],
-                    "applicant_name": entry["applicant_name"],
-                    "application_date": entry["application_date"],
-                    "legal_status": entry["legal_status"],
-                },
-            )
-            stored_patents.append(patent)
+    try:
+        with transaction.atomic():
+            stored_patents = []
+            for entry in parsed_items:
+                patent, _ = PatentRecord.objects.update_or_create(
+                    application_no=entry["application_no"],
+                    defaults={
+                        "source_name": "KIPRIS_PLUS",
+                        "title": entry["title"],
+                        "abstract": entry["abstract"],
+                        "ipc_code": entry["ipc_code"],
+                        "applicant_name": entry["applicant_name"],
+                        "application_date": entry["application_date"],
+                        "legal_status": entry["legal_status"],
+                    },
+                )
+                stored_patents.append(patent)
 
-        cache, _ = PatentSearchCache.objects.update_or_create(
-            query_keyword=cleaned,
-            defaults={
-                "total_count": total_count,
-                "cached_at": now,
-                "expires_at": now + timedelta(days=CACHE_TTL_DAYS),
-            },
-        )
-        cache.items.all().delete()
-        PatentSearchCacheItem.objects.bulk_create(
-            [
-                PatentSearchCacheItem(cache=cache, patent=patent, rank_order=rank)
-                for rank, patent in enumerate(stored_patents, start=1)
-            ]
-        )
+            existing_cache = PatentSearchCache.objects.filter(query_keyword__iexact=cleaned).first()
+            if existing_cache is not None:
+                existing_cache.total_count = total_count
+                existing_cache.cached_at = now
+                existing_cache.expires_at = now + timedelta(days=CACHE_TTL_DAYS)
+                existing_cache.save(update_fields=["total_count", "cached_at", "expires_at"])
+                cache = existing_cache
+            else:
+                cache, _ = PatentSearchCache.objects.update_or_create(
+                    query_keyword=cleaned,
+                    defaults={
+                        "total_count": total_count,
+                        "cached_at": now,
+                        "expires_at": now + timedelta(days=CACHE_TTL_DAYS),
+                    },
+                )
+            cache.items.all().delete()
+            PatentSearchCacheItem.objects.bulk_create(
+                [
+                    PatentSearchCacheItem(cache=cache, patent=patent, rank_order=rank)
+                    for rank, patent in enumerate(stored_patents, start=1)
+                ]
+            )
+    except Exception as exc:
+        logger.warning("Failed to persist KIPRIS cache for keyword=%s: %s", cleaned, exc)
+        local = _local_patent_fallback(cleaned, limit)
+        if local:
+            return {
+                "keyword": cleaned,
+                "status": "local_fallback",
+                "cache_hit": False,
+                "match_count": len(local),
+                "patents": local,
+            }
+        return {
+            "keyword": cleaned,
+            "status": "error",
+            "cache_hit": False,
+            "match_count": None,
+            "patents": [],
+        }
 
     return {
         "keyword": cleaned,

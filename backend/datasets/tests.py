@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,10 +9,12 @@ from zipfile import ZipFile
 import numpy as np
 import requests
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
+from rest_framework.throttling import ScopedRateThrottle
 
 from .embeddings import load_company_embedding
 from .models import CompanySignal, PatentRecord, PatentSearchCache, StartupCompany
@@ -120,6 +123,37 @@ class CompanyImportTests(TestCase):
         ):
             call_command("import_startups", str(bundle_dir), stdout=StringIO())
 
+    def test_reimport_updates_status_tags_summary_and_country_when_supplied(self):
+        first = self.make_bundle(
+            "first_status.zip",
+            operating_status="ACTIVE",
+            industry_tags=["SaaS"],
+            summary_ko="초기 요약",
+            country="KR",
+        )
+        updated = self.make_bundle(
+            "updated_status.zip",
+            operating_status="CLOSED",
+            industry_tags=["FinTech", "AI/ML"],
+            summary_ko="폐업 반영 요약",
+            country="US",
+        )
+        call_command("import_startups", str(first), stdout=StringIO())
+        call_command("import_startups", str(updated), stdout=StringIO())
+        company = StartupCompany.objects.get()
+        self.assertEqual(company.operating_status, "CLOSED")
+        self.assertEqual(company.industry_tags, ["FinTech", "AI/ML"])
+        self.assertEqual(company.summary_ko, "폐업 반영 요약")
+        self.assertEqual(company.country, "US")
+
+        # Re-importing a legacy bundle without those fields preserves the enriched values
+        legacy = self.make_bundle("legacy_preserve.zip")
+        call_command("import_startups", str(legacy), stdout=StringIO())
+        company.refresh_from_db()
+        self.assertEqual(company.operating_status, "CLOSED")
+        self.assertEqual(company.industry_tags, ["FinTech", "AI/ML"])
+        self.assertEqual(company.summary_ko, "폐업 반영 요약")
+
 
 class StartupCompanyReadTests(TestCase):
     def test_industry_filter_matches_the_complete_tag(self):
@@ -168,6 +202,7 @@ class _FakeHttpResponse:
 
 class PatentSearchTests(TestCase):
     def setUp(self):
+        cache.clear()
         User = get_user_model()
         self.user = User.objects.create_user(username="patent_user", password="Password!123")
         self.client = APIClient()
@@ -270,3 +305,108 @@ class PatentSearchTests(TestCase):
         self.assertEqual(mock_post.call_count, 2)
         self.assertEqual(len(res["trend_snapshot"]["series"]), 2)
         self.assertEqual(res["trend_snapshot"]["keywords"], ["이커머스", "AI", "고객", "서비스"])
+
+    def test_kipris_cache_refreshes_when_requested_limit_exceeds_cached_items(self):
+        def make_xml(count):
+            items = "".join(
+                f"""<item>
+                    <applicationNumber>10202400000{i}</applicationNumber>
+                    <inventionTitle>특허제목 {i}</inventionTitle>
+                    <astrtCont>요약 {i}</astrtCont>
+                    <ipcNumber>G06Q</ipcNumber>
+                    <applicantName>출원인</applicantName>
+                    <applicationDate>2024010{i}</applicationDate>
+                    <registerStatus>공개</registerStatus>
+                </item>"""
+                for i in range(1, count + 1)
+            )
+            return f"""<?xml version="1.0" encoding="UTF-8"?>
+            <response>
+              <header><successYN>Y</successYN><resultCode>00</resultCode><resultMsg>NORMAL SERVICE</resultMsg></header>
+              <body><count><totalCount>10</totalCount></count><items>{items}</items></body>
+            </response>"""
+
+        self.client.force_authenticate(user=self.user)
+        with patch.dict("os.environ", {"KIPRIS_API_KEY": "test-kipris-key"}), patch(
+            "datasets.services.kipris_client.requests.get",
+            side_effect=[_FakeHttpResponse(make_xml(1)), _FakeHttpResponse(make_xml(5))],
+        ) as mock_get:
+            res1 = self.client.get("/api/v1/datasets/patents/search/", {"q": "모바일 결제", "limit": 1})
+            self.assertEqual(res1.status_code, 200)
+            self.assertEqual(len(res1.json()["results"]), 1)
+
+            # Second request asks for 5 items while totalCount=10 -> should NOT return 1 cached item
+            res2 = self.client.get("/api/v1/datasets/patents/search/", {"q": "모바일 결제", "limit": 5})
+            self.assertEqual(res2.status_code, 200)
+            self.assertFalse(res2.json()["cache_hit"])
+            self.assertEqual(len(res2.json()["results"]), 5)
+            self.assertEqual(mock_get.call_count, 2)
+
+            # Third request with limit=5 hits expanded cache
+            res3 = self.client.get("/api/v1/datasets/patents/search/", {"q": "모바일 결제", "limit": 5})
+            self.assertEqual(res3.status_code, 200)
+            self.assertTrue(res3.json()["cache_hit"])
+            self.assertEqual(len(res3.json()["results"]), 5)
+            self.assertEqual(mock_get.call_count, 2)
+
+    def test_naver_trend_three_month_window_exact_calendar_math(self):
+        class _JsonResp:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"results": [{"data": [{"period": "2026-10-01", "ratio": 50.0}]}]}
+
+        with patch.dict("os.environ", {"NAVER_CLIENT_ID": "id", "NAVER_CLIENT_SECRET": "sec"}), patch(
+            "datasets.services.naver_hub_client.timezone.localdate",
+            return_value=date(2026, 12, 17),
+        ), patch(
+            "datasets.services.naver_hub_client.requests.post",
+            return_value=_JsonResp(),
+        ):
+            res = fetch_naver_trend(["이커머스"], months=3)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["trend_snapshot"]["start_date"], "2026-10-01")
+        self.assertEqual(res["trend_snapshot"]["end_date"], "2026-12-17")
+
+    def test_patent_search_throttle_enforced(self):
+        self.client.force_authenticate(user=self.user)
+        with patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"patent_proxy": "2/hour"}):
+            cache.clear()
+            for _ in range(2):
+                res = self.client.get("/api/v1/datasets/patents/search/", {"q": "테스트"})
+                self.assertIn(res.status_code, {200, 400})
+            throttled = self.client.get("/api/v1/datasets/patents/search/", {"q": "테스트"})
+            self.assertEqual(throttled.status_code, 429)
+
+    def test_kipris_db_rollback_does_not_return_ok_or_phantom_patents(self):
+        xml_ok = """<?xml version="1.0" encoding="UTF-8"?>
+        <response>
+          <header><successYN>Y</successYN><resultCode>00</resultCode><resultMsg>NORMAL SERVICE</resultMsg></header>
+          <body>
+            <count><totalCount>1</totalCount></count>
+            <items>
+              <item>
+                <applicationNumber>1020249999999</applicationNumber>
+                <inventionTitle>롤백 테스트 특허</inventionTitle>
+                <astrtCont>롤백 검증</astrtCont>
+                <ipcNumber>G06Q</ipcNumber>
+                <applicantName>테스트</applicantName>
+                <applicationDate>20240501</applicationDate>
+                <registerStatus>공개</registerStatus>
+              </item>
+            </items>
+          </body>
+        </response>"""
+        with patch.dict("os.environ", {"KIPRIS_API_KEY": "test-kipris-key"}), patch(
+            "datasets.services.kipris_client.requests.get",
+            return_value=_FakeHttpResponse(xml_ok),
+        ), patch(
+            "datasets.services.kipris_client.PatentSearchCacheItem.objects.bulk_create",
+            side_effect=RuntimeError("simulated db failure"),
+        ):
+            res = search_patents("롤백검증키워드")
+        self.assertEqual(res["status"], "error")
+        self.assertEqual(res["patents"], [])
+        self.assertEqual(PatentRecord.objects.count(), 0)
+        self.assertEqual(PatentSearchCache.objects.count(), 0)

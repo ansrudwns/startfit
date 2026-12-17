@@ -79,6 +79,7 @@ def enrich_company_comparisons(idea_version, candidates: list, *, use_ai: bool =
         user_prompt,
         model=DEFAULT_CHAT_MODEL,
         max_tokens=1200,
+        timeout=25.0,
     )
     if not isinstance(response, dict) or not isinstance(response.get("matches"), list):
         return "partial"

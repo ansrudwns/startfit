@@ -3,8 +3,25 @@ from rest_framework import serializers
 from analyses.models import AnalysisReport, SimilarCompanyMatch
 
 
+class StrictIntegerField(serializers.IntegerField):
+    """IntegerField rejecting booleans and non-integer floats (e.g. True, 1.7)."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, (bool, float)):
+            self.fail("invalid")
+        if isinstance(data, str):
+            stripped = data.strip()
+            if not stripped.lstrip("+-").isdigit():
+                self.fail("invalid")
+        return super().to_internal_value(data)
+
+
+class StructureRequestSerializer(serializers.Serializer):
+    version_no = StrictIntegerField(min_value=1, required=False)
+
+
 class AnalyzeRequestSerializer(serializers.Serializer):
-    version_no = serializers.IntegerField(min_value=1, required=False)
+    version_no = StrictIntegerField(min_value=1, required=False)
     force_refresh = serializers.BooleanField(required=False, default=False)
 
 
@@ -49,6 +66,9 @@ class AnalysisReportSummarySerializer(serializers.ModelSerializer):
         return None
 
     def get_similar_company_count(self, obj):
+        prefetched = getattr(obj, "_prefetched_objects_cache", {})
+        if "similar_companies" in prefetched:
+            return len(obj.similar_companies.all())
         return obj.similar_companies.count()
 
     class Meta:
@@ -69,7 +89,14 @@ class AnalysisReportSummarySerializer(serializers.ModelSerializer):
 
 class AnalysisReportDetailSerializer(serializers.ModelSerializer):
     idea_id = serializers.IntegerField(source="idea_version.idea_id", read_only=True)
-    idea_title = serializers.CharField(source="idea_version.idea.title", read_only=True)
+    idea_title = serializers.SerializerMethodField()
+
+    def get_idea_title(self, obj):
+        handoff = obj.track_a_handoff
+        snapshot = handoff.get("idea") if isinstance(handoff, dict) else None
+        if isinstance(snapshot, dict) and snapshot.get("title"):
+            return snapshot["title"]
+        return obj.idea_version.idea.title
     version_no = serializers.IntegerField(source="idea_version.version_no", read_only=True)
     similar_companies = SimilarCompanyMatchSerializer(many=True, read_only=True)
 

@@ -134,6 +134,14 @@ def sanitize_http_url(url):
     return None
 
 
+def _keyword_matches_text(kw: str, haystack: str) -> bool:
+    if not kw or not haystack:
+        return False
+    if kw.isascii():
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", haystack))
+    return kw in haystack
+
+
 def expand_bilingual_tokens(text: str) -> str:
     base = (text or "").strip()
     if not base:
@@ -141,7 +149,7 @@ def expand_bilingual_tokens(text: str) -> str:
     lowered = base.lower()
     expansions = [lowered]
     for triggers, bridge_terms in BILINGUAL_BRIDGE:
-        if any(trigger in lowered for trigger in triggers):
+        if any(_keyword_matches_text(trigger, lowered) for trigger in triggers):
             expansions.append(bridge_terms)
     return " ".join(expansions)
 
@@ -155,7 +163,7 @@ def infer_canonical_tags(raw_tags=None, text: str = "") -> set[str]:
             matched.add(canonical)
             continue
         for kw in TAG_KEYWORDS[canonical]:
-            if kw in tokens or kw in haystack:
+            if kw in tokens or _keyword_matches_text(kw, haystack):
                 matched.add(canonical)
                 break
     return matched
@@ -271,6 +279,28 @@ def _compute_embedding_scores(idea_embedding, companies: list[StartupCompany]) -
     return "hybrid", [0.0 if val is None else val for val in scores]
 
 
+_UNCERTAIN_CLOSURE_RE = re.compile(
+    r"예방|방지|철회|취소|부인|사실무근|오보|루머|검토|위기|가능성|미확정"
+    r"|없|않|아니|아닌|안\s*(?:했|한|할)|못\s*했"
+    r"|\b(?:not|never|no|denies|denied|avoid|prevent|rumor|rumour)\b"
+)
+_EXPLICIT_CLOSURE_RE = re.compile(
+    r"(?:폐업|휴업|파산|청산|법인\s*해산|영업\s*정지"
+    r"|(?:서비스(?:를)?|운영(?:을)?|사업(?:을)?)\s*(?:종료|중단))"
+    r"\s*(?:했|하였|됐|되었|완료|확정|선고|공고|안내|결의|처리)"
+    r"|\b(?:shut down|ceased operations|went bankrupt|went out of business)\b"
+)
+
+
+def _has_closure_evidence(sig, summary: str) -> bool:
+    combined = f"{sig.title or ''} {summary}".lower()
+    if sig.signal_type == "NTS_STATUS":
+        code = sig.raw_payload.get("b_stt_cd") if isinstance(sig.raw_payload, dict) else None
+        return str(code).strip() in {"02", "03"}
+    # A headline can repeat a claim that the article explicitly denies.
+    return not _UNCERTAIN_CLOSURE_RE.search(combined) and bool(_EXPLICIT_CLOSURE_RE.search(combined))
+
+
 def _build_discontinuation_reason(company: StartupCompany, signals) -> dict | None:
     if company.operating_status not in (
         StartupCompany.OperatingStatus.CLOSED,
@@ -280,7 +310,7 @@ def _build_discontinuation_reason(company: StartupCompany, signals) -> dict | No
 
     for sig in signals:
         summary = _clean_text(sig.summary)
-        if not summary:
+        if not summary or not _has_closure_evidence(sig, summary):
             continue
         if sig.signal_type in ("DART_FINANCE", "NTS_STATUS"):
             return {

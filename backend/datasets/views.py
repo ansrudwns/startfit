@@ -5,6 +5,7 @@ from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .models import StartupCompany
@@ -70,6 +71,8 @@ class StartupCompanyDetail(RetrieveAPIView):
 
 class PatentSearchView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "patent_proxy"
 
     def get(self, request):
         query = request.query_params.get("q", "").strip()
