@@ -18,9 +18,13 @@ IT 산업 태그는 다음 목록에서만 선택하십시오: ["AI/ML", "SaaS/C
 
 
 def _clean_noun_queries(raw_list, limit=3):
+    if not isinstance(raw_list, list):
+        return []
     cleaned = []
     seen = set()
-    for item in raw_list or []:
+    for item in raw_list:
+        if not isinstance(item, (str, int, float)) or isinstance(item, bool):
+            continue
         text = re.sub(r"\s+", " ", str(item)).strip(" ,.;:!?\"'")
         if not text or len(text) > 30 or text in seen:
             continue
@@ -33,7 +37,9 @@ def _clean_noun_queries(raw_list, limit=3):
 
 def _infer_customer_type(text: str) -> str:
     lowered = (text or "").lower()
-    if any(k in lowered for k in ("b2b2c", "셀러", "쇼핑몰", "판매자", "병원", "의원")):
+    if "b2b2c" in lowered:
+        return "B2B2C"
+    if any(k in lowered for k in ("셀러", "쇼핑몰", "판매자", "병원", "의원")):
         if "환자" in lowered or "소비자" in lowered:
             return "B2B2C"
     if any(k in lowered for k in ("b2b", "기업", "개발팀", "소상공인", "자영업", "사업자", "셀러", "사장님")):
@@ -188,16 +194,21 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
         is_fallback = False
         raw_kw = ai_payload["structured_keywords"]
         core_keywords = _clean_noun_queries(raw_kw.get("core_keywords"), limit=5) or fallback_core
-        raw_tags = [str(t).strip() for t in (raw_kw.get("industry_tags") or [])]
+        raw_industry_tags = raw_kw.get("industry_tags")
+        raw_tags = (
+            [t.strip() for t in raw_industry_tags if isinstance(t, str)]
+            if isinstance(raw_industry_tags, list)
+            else []
+        )
         valid_tags = [t for t in raw_tags if t in CANONICAL_IT_TAGS]
         industry_tags = list(dict.fromkeys(valid_tags)) or inferred_tags
 
         cust_type = raw_kw.get("target_customer_type")
-        if cust_type not in ALLOWED_CUSTOMER_TYPES:
+        if not isinstance(cust_type, str) or cust_type not in ALLOWED_CUSTOMER_TYPES:
             cust_type = _infer_customer_type(f"{idea_version.target_customer} {idea_version.solution_summary}")
 
         rev_model = raw_kw.get("revenue_model")
-        if rev_model not in ALLOWED_REVENUE_MODELS:
+        if not isinstance(rev_model, str) or rev_model not in ALLOWED_REVENUE_MODELS:
             rev_model = _infer_revenue_model(f"{idea_version.revenue_model or ''} {idea_version.solution_summary}")
 
         raw_sq = ai_payload.get("search_queries") if isinstance(ai_payload.get("search_queries"), dict) else {}
@@ -205,12 +216,16 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
         trend_queries = _clean_noun_queries(raw_sq.get("trend_queries"), limit=3) or fallback_trend_q
 
         missing_fields = []
-        for entry in ai_payload.get("missing_fields") or []:
-            if isinstance(entry, dict):
-                f = str(entry.get("field", "")).strip()
-                q = str(entry.get("question", "")).strip()
-                if f and q:
-                    missing_fields.append({"field": f, "question": q})
+        raw_missing = ai_payload.get("missing_fields")
+        if isinstance(raw_missing, list):
+            for entry in raw_missing:
+                if isinstance(entry, dict):
+                    raw_f = entry.get("field")
+                    raw_q = entry.get("question")
+                    f = raw_f.strip() if isinstance(raw_f, str) else ""
+                    q = raw_q.strip() if isinstance(raw_q, str) else ""
+                    if f and q:
+                        missing_fields.append({"field": f, "question": q})
     else:
         is_fallback = True
         core_keywords = fallback_core
@@ -232,10 +247,15 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
         "trend_queries": trend_queries,
     }
 
+    keywords_changed = idea_version.structured_keywords != structured_keywords
     idea_version.structured_keywords = structured_keywords
     idea_version.search_queries = search_queries
     idea_version.missing_fields = missing_fields
-    idea_version.save(update_fields=["structured_keywords", "search_queries", "missing_fields"])
+    update_fields = ["structured_keywords", "search_queries", "missing_fields"]
+    if keywords_changed and idea_version.embedding_vector is not None:
+        idea_version.embedding_vector = None
+        update_fields.append("embedding_vector")
+    idea_version.save(update_fields=update_fields)
 
     return {
         "idea_id": idea.pk,

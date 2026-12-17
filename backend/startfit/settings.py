@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "datasets",
     "ideas",
     "analyses",
+    "community",
 ]
 
 MIDDLEWARE = [
@@ -74,6 +75,10 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": os.getenv("DJANGO_SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
+        "OPTIONS": {
+            "timeout": 20,
+            "transaction_mode": "IMMEDIATE",
+        },
     }
 }
 EMBEDDINGS_DIR = Path(os.getenv("STARTFIT_EMBEDDINGS_DIR", str(BASE_DIR / ".runtime" / "embeddings")))
@@ -94,6 +99,10 @@ REST_FRAMEWORK = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_THROTTLE_RATES": {
+        "ai_analysis": os.getenv("THROTTLE_RATE_AI_ANALYSIS", "30/hour"),
+        "patent_proxy": os.getenv("THROTTLE_RATE_PATENT_PROXY", "30/hour"),
+    },
     "EXCEPTION_HANDLER": "startfit.exceptions.api_exception_handler",
 }
 

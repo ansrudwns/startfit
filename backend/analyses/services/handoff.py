@@ -111,7 +111,8 @@ def build_track_a_handoff(
             "collected_at": collected_iso,
         }
 
-        for sig in comp.signals.all():
+        comp_signals = list(comp.signals.all())
+        for sig in comp_signals:
             sig_ref = f"signal:{sig.pk}"
             if _non_empty(sig.title) and _non_empty(sig.summary):
                 sources[sig_ref] = {
@@ -119,6 +120,15 @@ def build_track_a_handoff(
                     "source_url": sanitize_http_url(sig.source_url),
                     "collected_at": timezone.localtime(sig.collected_at).isoformat(timespec="seconds"),
                 }
+
+        verified_signals = [
+            sig for sig in comp_signals if sig.signal_type in ("NTS_STATUS", "DART_FINANCE")
+        ]
+        latest_verified_at = (
+            timezone.localtime(max(sig.collected_at for sig in verified_signals)).isoformat(timespec="seconds")
+            if verified_signals
+            else None
+        )
 
         comp_entry = {
             "company_id": comp.pk,
@@ -128,11 +138,7 @@ def build_track_a_handoff(
             "axis_scores": cand.axis_scores,
             "score_breakdown": cand.score_breakdown,
             "operating_status": comp.operating_status,
-            "status_verified_at": (
-                timezone.localtime(cand.company.signals.first().collected_at).isoformat(timespec="seconds")
-                if cand.company.signals.exists()
-                else None
-            ),
+            "status_verified_at": latest_verified_at,
             "case_category": cand.case_category,
             "recommendation_reason": cand.recommendation_reason,
             "source_ref": comp_ref,

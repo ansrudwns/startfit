@@ -110,7 +110,10 @@ def fetch_naver_trend(keywords: list[str], *, months: int = 3, timeout: float = 
         return {"status": "error", "trend_snapshot": None, "sources": {}}
 
     end_dt = timezone.localdate()
-    start_dt = (end_dt.replace(day=1) - timedelta(days=31 * max(1, months - 1))).replace(day=1)
+    months_clamped = max(1, int(months))
+    month_index = (end_dt.year * 12 + (end_dt.month - 1)) - (months_clamped - 1)
+    start_year, start_month_zero = divmod(month_index, 12)
+    start_dt = end_dt.replace(year=start_year, month=start_month_zero + 1, day=1)
     start_str = start_dt.isoformat()
     end_str = end_dt.isoformat()
 

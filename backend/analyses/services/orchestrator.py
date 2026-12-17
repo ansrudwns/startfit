@@ -9,7 +9,12 @@ from .ai_client import (
     is_valid_embedding,
 )
 from .comparator import enrich_company_comparisons
-from .handoff import build_track_a_handoff
+from .handoff import (
+    _normalize_missing_fields,
+    _normalize_search_queries,
+    _normalize_structured_keywords,
+    build_track_a_handoff,
+)
 from .parallel_fetcher import fetch_external_evidence
 from .recommender import recommend_similar_companies
 from .structurer import structure_idea_version
@@ -34,6 +39,46 @@ def _build_idea_embedding_input(idea_version) -> str:
     return "\n".join(parts)
 
 
+def get_reusable_report(idea_version) -> AnalysisReport | None:
+    """Return latest completed report only if its structured snapshot & embedding remain fresh."""
+    existing = (
+        AnalysisReport.objects.filter(
+            idea_version=idea_version,
+            status=AnalysisReport.Status.COMPLETED,
+        )
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    if existing is None:
+        return None
+
+    handoff = existing.track_a_handoff if isinstance(existing.track_a_handoff, dict) else {}
+    snapshot = handoff.get("idea") if isinstance(handoff.get("idea"), dict) else None
+
+    current_kw = _normalize_structured_keywords(idea_version.structured_keywords)
+    current_sq = _normalize_search_queries(idea_version.search_queries)
+
+    if snapshot is None:
+        if current_kw is not None or current_sq["patent_queries"] or current_sq["trend_queries"]:
+            return None
+    else:
+        if snapshot.get("title") != idea_version.idea.title:
+            return None
+        if snapshot.get("missing_fields", []) != _normalize_missing_fields(idea_version.missing_fields):
+            return None
+        if snapshot.get("structured_keywords") != current_kw:
+            return None
+        if snapshot.get("search_queries") != current_sq:
+            return None
+
+    if handoff.get("company_scoring_mode") == "hybrid" and not is_valid_embedding(
+        idea_version.embedding_vector
+    ):
+        return None
+
+    return existing
+
+
 def run_idea_analysis(
     idea_version,
     *,
@@ -44,14 +89,7 @@ def run_idea_analysis(
 ) -> tuple[AnalysisReport, bool]:
     """Run AI-01 (if needed), Track A recommendation, parallel external APIs, AI-03, and handoff."""
     if not force_refresh:
-        existing = (
-            AnalysisReport.objects.filter(
-                idea_version=idea_version,
-                status=AnalysisReport.Status.COMPLETED,
-            )
-            .order_by("-created_at", "-pk")
-            .first()
-        )
+        existing = get_reusable_report(idea_version)
         if existing is not None:
             return existing, True
 
@@ -61,7 +99,7 @@ def run_idea_analysis(
     idea_embedding = (
         idea_version.embedding_vector if is_valid_embedding(idea_version.embedding_vector) else None
     )
-    if idea_embedding is None and use_live_embedding:
+    if (idea_embedding is None or force_refresh) and use_live_embedding:
         fetched = get_text_embedding(_build_idea_embedding_input(idea_version))
         if is_valid_embedding(fetched):
             idea_embedding = fetched

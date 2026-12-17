@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
@@ -11,8 +12,9 @@ from analyses.serializers import (
     AnalysisReportSummarySerializer,
     AnalyzeRequestSerializer,
     SimilarCompanyMatchSerializer,
+    StructureRequestSerializer,
 )
-from analyses.services.orchestrator import run_idea_analysis
+from analyses.services.orchestrator import get_reusable_report, run_idea_analysis
 from analyses.services.structurer import structure_idea_version
 from ideas.models import IdeaVersion, StartupIdea
 from startfit.permissions import IsIdeaOwner
@@ -20,36 +22,37 @@ from startfit.permissions import IsIdeaOwner
 
 class IdeaStructureView(APIView):
     permission_classes = [IsAuthenticated, IsIdeaOwner]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_analysis"
+
+    def check_throttles(self, request):
+        return
 
     def post(self, request, idea_id):
         idea = get_object_or_404(StartupIdea, pk=idea_id)
         self.check_object_permissions(request, idea)
 
-        raw_version = request.data.get("version_no") if isinstance(request.data, dict) else None
-        if raw_version is not None:
-            try:
-                version_no = int(raw_version)
-            except (TypeError, ValueError):
-                version_no = -1
-            if version_no < 1:
-                return Response(
-                    {"error": {"code": "VALIDATION_ERROR", "message": "유효한 version_no를 입력해 주세요.", "details": {}}},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-        else:
-            version_no = idea.latest_version_no
+        serializer = StructureRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version_no = serializer.validated_data.get("version_no", idea.latest_version_no)
 
         idea_version = get_object_or_404(
             IdeaVersion.objects.select_related("idea", "idea__user"),
             idea=idea,
             version_no=version_no,
         )
+        super().check_throttles(request)
         result = structure_idea_version(idea_version)
         return Response(result, status=status.HTTP_200_OK)
 
 
 class IdeaAnalyzeView(APIView):
     permission_classes = [IsAuthenticated, IsIdeaOwner]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_analysis"
+
+    def check_throttles(self, request):
+        return
 
     def post(self, request, idea_id):
         idea = get_object_or_404(StartupIdea, pk=idea_id)
@@ -65,6 +68,8 @@ class IdeaAnalyzeView(APIView):
             idea=idea,
             version_no=version_no,
         )
+        if force_refresh or get_reusable_report(idea_version) is None:
+            super().check_throttles(request)
 
         report, cached = run_idea_analysis(idea_version, force_refresh=force_refresh)
         summary = AnalysisReportSummarySerializer(report).data
