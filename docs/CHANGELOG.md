@@ -47,6 +47,7 @@
 | --- | --- | --- | --- |
 | 04_API_명세서.md | `GET /api/v1/ideas/{idea_id}/compare/` 응답에 `comparison_available` 및 미분석 버전 존재 시 `null`/빈 배열·AI 미호출 규칙 명시 | 미분석 버전 비교 시 리스크 해결 오판 및 불필요한 AI·Throttle 호출 방지 | `ideas/services.py`·`ideas/views.py`·회귀 테스트 검증 완료 |
 | TROUBLESHOOTING.md, docs/README.md | 백엔드 5개 앱(`accounts`, `datasets`, `ideas`, `analyses`, `community`) 구축·코드 리뷰 과정에서 해결한 버그, 원인, 수정 내역 및 검증 결과 정리 문서 신설 | 1~3차 코드 감사 및 예외 재현 기반 트러블슈팅 이력 공유 | `manage.py check`, `makemigrations --check --dry-run`, 40/40 테스트 통과 기준 기록 |
+| TROUBLESHOOTING.md, 04_API_명세서.md | 코드 링크 33개를 저장소 상대경로로 변경하고 AI·특허 검색의 기본 한도와 차감 조건을 구분 | 팀원이 GitLab에서 코드를 열 수 있도록 하고 잘못된 요청과 캐시 적중 시 한도 차감 여부를 명확히 함 | 저장소 내 링크 대상과 Django 설정·뷰 대조 |
 
 ## 기록 양식
 

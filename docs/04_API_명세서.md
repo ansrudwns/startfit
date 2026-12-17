@@ -26,8 +26,15 @@
 | `401 Unauthorized` | 인증 실패 또는 토큰 만료 | JWT 누락, 만료된 Access Token |
 | `403 Forbidden` | 접근 권한 없음 | 타인의 비공개 아이디어/보고서 조회 또는 타인 글 수정 시도 |
 | `404 Not Found` | 대상 자원 없음 | 존재하지 않는 `idea_id`, `report_id`, `post_id` |
-| `429 Too Many Requests` | 요청 한도 초과 | AI 분석 / KIPRIS 프록시 분당·일일 호출 제한 초과 |
+| `429 Too Many Requests` | 요청 한도 초과 | 사용자별 AI 호출 한도 또는 특허 검색 한도 초과 |
 | `502 Bad Gateway` | 외부 API 장애 (Fallback 미보유 시) | 외부 공공/AI 게이트웨이 타임아웃 |
+
+**사용자별 호출 한도**
+
+| 구분 | 기본 한도 | 차감 기준 | 설정 환경 변수 |
+| --- | --- | --- | --- |
+| AI (`ai_analysis`) | 구조화·종합 분석·버전 비교 합산 시간당 30회 | 권한·입력·대상 검증을 통과한 뒤 차감한다. 기존 보고서 재사용과 입력 항목만 비교하는 요청은 제외한다. | `THROTTLE_RATE_AI_ANALYSIS` |
+| 특허 검색 (`patent_proxy`) | AI와 별도로 시간당 30회 | 인증 후 검색 조건을 검증하기 전에 차감한다. 잘못된 `q`·`limit`으로 인한 `400`과 캐시 적중도 포함한다. | `THROTTLE_RATE_PATENT_PROXY` |
 
 3. **인증 헤더 규격**: 인증이 필요한 API는 요청 헤더에 `Authorization: Bearer <access_token>`을 포함한다.
 4. **공통 에러 응답 포맷**:
@@ -286,7 +293,7 @@ Response 예시 (`200 OK`):
 | **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
 | **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
 | **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 완료 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. |
-| **인증 필요 여부** | 필요 (소유자 전용) |
+| **인증 필요 여부** | 필요 (소유자 전용). AI 요약을 요청할 때만 `ai_analysis` 한도를 차감한다. |
 
 Response 예시 (`GET /compare/`, `200 OK`):
 ```json
@@ -313,7 +320,7 @@ Response 예시 (`GET /compare/`, `200 OK`):
 | **설명** | 지정 버전(`version_no`)에 대해 `.npz` 고속 코사인 유사 기업 추천, `ThreadPoolExecutor` 병렬 외부 API(네이버 트렌드·뉴스·KIPRIS) 조회(타임아웃 시 부분 Fallback), 5대 리스크 진단, 맞춤 지원사업/특허 추천 및 종합 보고서를 생성한다. 동일 버전의 완료 보고서가 이미 있고 `force_refresh=false`이면 AI 재호출 없이 기존 보고서를 반환한다. |
 | **Request** | JSON Body (`{ "version_no": 1, "force_refresh": false }`) |
 | **Response** | **신규 분석 생성: `201 Created`** (`cached: false`) / **기존 보고서 캐시 재사용: `200 OK`** (`cached: true`) |
-| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` Throttle 적용 — 단, `200 OK` 캐시 재사용은 Throttle 차감 제외 가능) |
+| **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` 적용. `cached=true`이면 한도를 차감하지 않음) |
 
 Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"cached": true`):
 ```json
