@@ -8,6 +8,7 @@ __pycache__/
 *.py[cod]
 *.sqlite3
 *.db
+/backend/.runtime/
 .venv/
 venv/
 env/
@@ -23,6 +24,9 @@ dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 개인 작업 지침
+/AGENTS.md
 
 # Local reference templates & confidential spec PDF (not committed)
 reference/
