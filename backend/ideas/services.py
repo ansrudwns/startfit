@@ -1,0 +1,194 @@
+import json
+
+from analyses.services.ai_client import DEFAULT_CHAT_MODEL, chat_json
+from analyses.services.orchestrator import get_reusable_report
+
+COMPARE_FIELDS = (
+    ("problem_statement", "해결 문제"),
+    ("solution_summary", "제안 솔루션"),
+    ("target_customer", "목표 고객"),
+    ("core_technology", "핵심 기술"),
+    ("revenue_model", "수익 모델"),
+    ("preparation_stage", "준비 단계"),
+    ("has_funding_need", "자금 지원 필요"),
+    ("has_mvp", "MVP 보유"),
+)
+
+AI05_SYSTEM_PROMPT = (
+    "당신은 창업 아이디어 피벗 코치입니다. 두 버전(Base vs Target)의 아이디어 변경 항목과 "
+    "분석 보고서·유사 기업 변화를 비교하여, 어떤 보완이 이루어졌는지와 다음 실행 과제를 "
+    "사실 기반으로 2~3문장 JSON으로 요약하십시오. 확인되지 않은 점수나 사실을 지어내지 마십시오."
+)
+
+
+def _extract_high_risks(report) -> list[str]:
+    """Safely extract HIGH-severity risk_type codes when Track B IdeaRiskGap relation exists."""
+    rel = getattr(report, "risk_gaps", None) or getattr(report, "ideariskgap_set", None)
+    if rel is None:
+        return []
+    labels = []
+    seen = set()
+    for item in rel.all():
+        sev = str(getattr(item, "severity", "") or "").upper()
+        if sev != "HIGH":
+            continue
+        label = (
+            getattr(item, "risk_type", None)
+            or getattr(item, "risk_category", None)
+            or getattr(item, "risk_title", None)
+            or getattr(item, "title", None)
+            or str(item.pk)
+        )
+        label_str = str(label).strip()
+        if label_str and label_str not in seen:
+            seen.add(label_str)
+            labels.append(label_str)
+    return labels
+
+
+def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
+    report = get_reusable_report(idea_version)
+    if report is None:
+        return (
+            {
+                "version_no": idea_version.version_no,
+                "report_id": None,
+                "overall_score": None,
+                "similar_company_count": None,
+                "top_company_names": [],
+                "high_risk_count": None,
+            },
+            [],
+        )
+
+    top_names = list(report.similar_companies.values_list("company__company_name", flat=True))
+    high_risks = _extract_high_risks(report)
+    return (
+        {
+            "version_no": idea_version.version_no,
+            "report_id": report.pk,
+            "overall_score": report.overall_score,
+            "similar_company_count": len(top_names),
+            "top_company_names": top_names,
+            "high_risk_count": len(high_risks),
+        },
+        high_risks,
+    )
+
+
+def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = True, before_ai=None) -> dict:
+    """Compare two IdeaVersions and summarize changes via AI-05 (with deterministic fallback)."""
+    changed_fields = []
+    for field_name, label in COMPARE_FIELDS:
+        before_val = getattr(base_version, field_name)
+        after_val = getattr(target_version, field_name)
+        if before_val != after_val:
+            changed_fields.append(
+                {
+                    "field": field_name,
+                    "label": label,
+                    "before": before_val,
+                    "after": after_val,
+                }
+            )
+
+    base_snap, base_high_risks = _version_report_snapshot(base_version)
+    target_snap, target_high_risks = _version_report_snapshot(target_version)
+
+    missing = [
+        f"v{snap['version_no']}" for snap in (base_snap, target_snap) if snap["report_id"] is None
+    ]
+    result = {
+        "idea_id": idea.pk,
+        "idea_title": idea.title,
+        "base_version": base_snap,
+        "target_version": target_snap,
+        "comparison_available": not missing,
+        "changed_fields": changed_fields,
+    }
+    if missing:
+        return {
+            **result,
+            "score_delta": None,
+            "added_companies": [],
+            "removed_companies": [],
+            "resolved_risks": [],
+            "remaining_risks": [],
+            "ai_diff_summary": f"입력 항목 {len(changed_fields)}개가 변경되었습니다. 분석 결과는 아직 비교할 수 없습니다.",
+            "next_focus": f"{', '.join(missing)} 분석을 먼저 실행해 주세요.",
+            "is_fallback": True,
+        }
+
+    target_risk_set = set(target_high_risks)
+    resolved_risks = [risk for risk in base_high_risks if risk not in target_risk_set]
+    remaining_risks = list(target_high_risks)
+
+    if base_snap["overall_score"] is not None and target_snap["overall_score"] is not None:
+        score_delta = target_snap["overall_score"] - base_snap["overall_score"]
+    else:
+        score_delta = None
+
+    base_set = set(base_snap["top_company_names"])
+    target_set = set(target_snap["top_company_names"])
+    added_companies = [name for name in target_snap["top_company_names"] if name not in base_set]
+    removed_companies = [name for name in base_snap["top_company_names"] if name not in target_set]
+
+    ai_diff_summary = None
+    next_focus = None
+    is_fallback = True
+
+    if use_ai:
+        if before_ai is not None:
+            before_ai()
+        user_prompt = (
+            f"아이디어명: {idea.title}\n"
+            f"기준 버전(v{base_version.version_no}): {json.dumps(base_snap, ensure_ascii=False)}\n"
+            f"비교 버전(v{target_version.version_no}): {json.dumps(target_snap, ensure_ascii=False)}\n"
+            f"변경 항목: {json.dumps(changed_fields, ensure_ascii=False)}\n"
+            f"신규 진입 유사기업: {added_companies}, 제외된 유사기업: {removed_companies}\n"
+            f"해결된 고위험 리스크: {resolved_risks}, 잔여 고위험 리스크: {remaining_risks}\n\n"
+            '출력 JSON: {"ai_diff_summary": "...", "next_focus": "..."}'
+        )
+        ai_res = chat_json(
+            AI05_SYSTEM_PROMPT,
+            user_prompt,
+            model=DEFAULT_CHAT_MODEL,
+            max_tokens=500,
+        )
+        if isinstance(ai_res, dict):
+            summary_text = str(ai_res.get("ai_diff_summary") or "").strip()
+            focus_text = str(ai_res.get("next_focus") or "").strip()
+            if summary_text:
+                ai_diff_summary = summary_text
+                next_focus = focus_text or "보완된 버전에 대한 고객 검증 및 지원사업 신청 준비를 진행하세요."
+                is_fallback = False
+
+    if not ai_diff_summary:
+        if changed_fields:
+            labels = ", ".join(item["label"] for item in changed_fields[:4])
+            ai_diff_summary = (
+                f"v{base_version.version_no} 대비 v{target_version.version_no}에서 "
+                f"{labels} 등 {len(changed_fields)}개 항목이 보완되었습니다."
+            )
+        else:
+            ai_diff_summary = (
+                f"v{base_version.version_no}와 v{target_version.version_no} 간 입력 항목 변경은 없으며 "
+                "분석 실행 시점이나 외부 데이터 기준 차이를 확인할 수 있습니다."
+            )
+
+        if not target_version.has_mvp:
+            next_focus = "핵심 기능 시제품(MVP) 검증 지표와 초기 고객 반응을 확보해 다음 버전에 반영하세요."
+        else:
+            next_focus = "변경된 포지셔닝을 바탕으로 유사 기업과의 차별화 가설을 고객 인터뷰로 검증하세요."
+
+    return {
+        **result,
+        "score_delta": score_delta,
+        "added_companies": added_companies,
+        "removed_companies": removed_companies,
+        "resolved_risks": resolved_risks,
+        "remaining_risks": remaining_risks,
+        "ai_diff_summary": ai_diff_summary,
+        "next_focus": next_focus,
+        "is_fallback": is_fallback,
+    }

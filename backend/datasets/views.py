@@ -3,10 +3,18 @@ from django.db.models.expressions import RawSQL
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.views import APIView
 
 from .models import StartupCompany
-from .serializers import StartupCompanyDetailSerializer, StartupCompanySerializer
+from .serializers import (
+    PatentRecordSerializer,
+    StartupCompanyDetailSerializer,
+    StartupCompanySerializer,
+)
+from .services.kipris_client import search_patents
 
 
 class CompanyPagination(PageNumberPagination):
@@ -59,3 +67,34 @@ class StartupCompanyDetail(RetrieveAPIView):
     queryset = StartupCompany.objects.prefetch_related("signals")
     serializer_class = StartupCompanyDetailSerializer
     permission_classes = [AllowAny]
+
+
+class PatentSearchView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "patent_proxy"
+
+    def get(self, request):
+        query = request.query_params.get("q", "").strip()
+        if not query:
+            raise ValidationError({"q": ["검색어(q)를 입력해 주세요."]})
+
+        raw_limit = request.query_params.get("limit", "10")
+        try:
+            limit = int(raw_limit)
+        except ValueError as exc:
+            raise ValidationError({"limit": ["1에서 20 사이의 정수를 입력해 주세요."]}) from exc
+        if not 1 <= limit <= 20:
+            raise ValidationError({"limit": ["1에서 20 사이의 정수를 입력해 주세요."]})
+
+        result = search_patents(query, limit=limit)
+        return Response(
+            {
+                "query": result["keyword"],
+                "cache_hit": result["cache_hit"],
+                "status": result["status"],
+                "source": "KIPRIS_PLUS",
+                "match_count": result["match_count"],
+                "results": PatentRecordSerializer(result["patents"], many=True).data,
+            }
+        )

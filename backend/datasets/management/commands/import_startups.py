@@ -33,11 +33,19 @@ class Command(BaseCommand):
 
         groups = defaultdict(list)
         for company in companies:
-            provided_axes = tuple(field for field in COMPANY_AXIS_FIELDS if getattr(company, field))
-            groups[provided_axes].append(company)
+            conditional_fields = [field for field in COMPANY_AXIS_FIELDS if getattr(company, field)]
+            if company.operating_status != StartupCompany.OperatingStatus.UNKNOWN:
+                conditional_fields.append("operating_status")
+            if company.industry_tags:
+                conditional_fields.append("industry_tags")
+            if company.summary_ko:
+                conditional_fields.append("summary_ko")
+            if company.country:
+                conditional_fields.append("country")
+            groups[tuple(conditional_fields)].append(company)
 
         with transaction.atomic():
-            for provided_axes, group in groups.items():
+            for conditional_fields, group in groups.items():
                 StartupCompany.objects.bulk_create(
                     group,
                     batch_size=200,
@@ -51,7 +59,7 @@ class Command(BaseCommand):
                         "source_url",
                         "embedding_index",
                         "embedding_artifact",
-                        *provided_axes,
+                        *conditional_fields,
                     ],
                 )
 
