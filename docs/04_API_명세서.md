@@ -235,6 +235,7 @@ Response 예시 (`201 Created`):
 | **Endpoint** | `/api/v1/ideas/` (목록) · `/api/v1/ideas/{idea_id}/` (상세/수정/삭제) |
 | **설명** | 로그인 사용자가 소유한 아이디어 목록과 버전 이력(`versions`)을 조회하거나, 제목 수정 및 삭제한다. |
 | **Request** | `PATCH`: `{"title": "수정된 아이디어 제목"}` |
+| **제목 변경** | 제목이 바뀌면 모든 버전의 구조화 결과와 임베딩을 초기화한다. 다음 분석에서 새 제목으로 다시 계산한다. 기존 보고서는 이력으로 보존하며, 보고서 상세에는 분석 당시 저장한 제목을 표시한다. |
 | **Response** | `200 OK` (상세 조회 시 `versions` 배열 + 최신 `latest_report_id` 반환) / `204 No Content` (`DELETE`) |
 | **인증 필요 여부** | 필요 (소유자 본인만 접근 가능) |
 
@@ -284,12 +285,14 @@ Response 예시 (`200 OK`):
 | **설명** | 분석 보고서 피드백을 반영해 개선 버전(`v2`)을 생성하고, 두 버전 간 점수·리스크·유사기업 변화를 비교한다. |
 | **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
 | **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
+| **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 완료 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. |
 | **인증 필요 여부** | 필요 (소유자 전용) |
 
 Response 예시 (`GET /compare/`, `200 OK`):
 ```json
 {
   "idea_id": 12,
+  "comparison_available": true,
   "base_version": { "version_no": 1, "overall_score": 62, "high_risk_count": 3 },
   "target_version": { "version_no": 2, "overall_score": 78, "high_risk_count": 1 },
   "score_delta": 16,

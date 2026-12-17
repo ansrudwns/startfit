@@ -41,6 +41,13 @@
 | policies/18_리스크_진단_정책.md, docs/README.md | 검토 의견을 반영해 5대 리스크의 입력·판단·표시·추천, 공고 자격 처리, P07·P10 반영 및 구현 검증 사례를 구체화 | 구소현의 정책 초안 확인 및 고도화 요청 | 기존 5개 리스크 코드, 문서 링크, Track A 샘플 스키마 및 예시 수치 대조. 심각도 적용과 입력·응답 표현은 팀 협의 예정 |
 | policies/19_창업자_아이디어_입력_정책.md, docs/README.md | 가입·아이디어·공고 자격의 입력 후보와 보완 질문, 기존 API 연동 순서 및 버전 확인 기준을 정리 | WBS 1.2 진행 요청에 따른 팀 협의용 초안 | ERD·API·화면 및 Track A/B 전달 계약 대조. MVP 질문, 기획서 업로드, 추가 데이터의 저장 범위와 초기 보완 저장 방식은 협의 예정 |
 
+## 2026-12-17
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| 04_API_명세서.md | `GET /api/v1/ideas/{idea_id}/compare/` 응답에 `comparison_available` 및 미분석 버전 존재 시 `null`/빈 배열·AI 미호출 규칙 명시 | 미분석 버전 비교 시 리스크 해결 오판 및 불필요한 AI·Throttle 호출 방지 | `ideas/services.py`·`ideas/views.py`·회귀 테스트 검증 완료 |
+| TROUBLESHOOTING.md, docs/README.md | 백엔드 5개 앱(`accounts`, `datasets`, `ideas`, `analyses`, `community`) 구축·코드 리뷰 과정에서 해결한 버그, 원인, 수정 내역 및 검증 결과 정리 문서 신설 | 1~3차 코드 감사 및 예외 재현 기반 트러블슈팅 이력 공유 | `manage.py check`, `makemigrations --check --dry-run`, 40/40 테스트 통과 기준 기록 |
+
 ## 기록 양식
 
 새 변경 발생 시 해당 날짜 아래의 표에 한 행씩 추가한다.
