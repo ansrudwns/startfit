@@ -12,9 +12,10 @@ from rest_framework.test import APIClient
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
 from analyses.services.handoff import build_track_a_handoff
+from analyses.services.orchestrator import run_idea_analysis
 from analyses.services.recommender import recommend_similar_companies
 from datasets.embeddings import _EMBEDDING_MATRIX_CACHE, store_embedding_artifact
-from datasets.models import CompanySignal, StartupCompany
+from datasets.models import CompanySignal, PatentRecord, StartupCompany
 from ideas.models import IdeaVersion, StartupIdea
 
 User = get_user_model()
@@ -219,12 +220,28 @@ class TrackARecommendationTests(TestCase):
         )
         self.assertEqual(client.get(f"/api/v1/ideas/{self.idea.pk}/reports/").status_code, 403)
 
-        # Owner analyze (mock GMS embedding to deterministic vector)
+        # Owner analyze (mock GMS embedding, external APIs, and AI-03 for deterministic offline test)
         client.force_authenticate(user=self.owner)
         with patch(
             "analyses.services.orchestrator.get_text_embedding",
             return_value=self.idea_vec,
-        ) as mock_embed:
+        ) as mock_embed, patch(
+            "analyses.services.orchestrator.fetch_external_evidence",
+            return_value={
+                "external_api_status": {
+                    "naver_trend": "not_requested",
+                    "naver_news": "not_requested",
+                    "kipris": "not_requested",
+                },
+                "trend_snapshot": None,
+                "market_news": [],
+                "patent_search": {"queries": [], "total_unique_matches": None, "items": []},
+                "sources": {},
+            },
+        ), patch(
+            "analyses.services.orchestrator.enrich_company_comparisons",
+            return_value="partial",
+        ):
             res_create = client.post(
                 f"/api/v1/ideas/{self.idea.pk}/analyze/",
                 {"version_no": 1, "force_refresh": False},
@@ -293,3 +310,169 @@ class TrackARecommendationTests(TestCase):
         self.assertEqual(client.get("/api/v1/reports/999999/").status_code, 404)
         self.assertEqual(AnalysisReport.objects.count(), 2)
         self.assertEqual(SimilarCompanyMatch.objects.filter(report_id=report_id).count(), 5)
+
+    def test_idea_structure_endpoint_ai01_and_fallback(self):
+        client = APIClient()
+        self.assertEqual(client.post(f"/api/v1/ideas/{self.idea.pk}/structure/", {}, format="json").status_code, 401)
+
+        client.force_authenticate(user=self.other)
+        self.assertEqual(client.post(f"/api/v1/ideas/{self.idea.pk}/structure/", {}, format="json").status_code, 403)
+
+        client.force_authenticate(user=self.owner)
+        self.assertEqual(client.post("/api/v1/ideas/999999/structure/", {}, format="json").status_code, 404)
+
+        mock_ai01 = {
+            "structured_keywords": {
+                "core_keywords": ["리뷰 감성분석", "CS 자동화", "B2B SaaS"],
+                "industry_tags": ["AI/ML", "SaaS/Cloud", "INVALID_TAG"],
+                "target_customer_type": "B2B",
+                "revenue_model": "SUBSCRIPTION",
+            },
+            "search_queries": {
+                "patent_queries": ["리뷰 감성분석", "고객문의 자동응답"],
+                "trend_queries": ["AI CS 자동화", "이커머스 SaaS"],
+            },
+            "missing_fields": [
+                {"field": "core_technology", "question": "정확도 평가 지표를 입력해 주세요."}
+            ],
+        }
+        with patch("analyses.services.structurer.chat_json", return_value=mock_ai01):
+            res_ai = client.post(f"/api/v1/ideas/{self.idea.pk}/structure/", {}, format="json")
+        self.assertEqual(res_ai.status_code, 200)
+        body = res_ai.json()
+        self.assertFalse(body["is_fallback"])
+        self.assertEqual(body["structured_keywords"]["industry_tags"], ["AI/ML", "SaaS/Cloud"])
+        self.version.refresh_from_db()
+        self.assertEqual(self.version.search_queries["patent_queries"], ["리뷰 감성분석", "고객문의 자동응답"])
+
+        with patch("analyses.services.structurer.chat_json", return_value=None):
+            res_fb = client.post(f"/api/v1/ideas/{self.idea.pk}/structure/", {}, format="json")
+        self.assertEqual(res_fb.status_code, 200)
+        self.assertTrue(res_fb.json()["is_fallback"])
+        self.assertTrue(len(res_fb.json()["search_queries"]["patent_queries"]) >= 1)
+
+    def test_full_pipeline_external_evidence_ai03_fact_immutability_and_failures(self):
+        patent = PatentRecord.objects.create(
+            application_no="1020240001111",
+            title="리뷰 감성분석 자동화 장치",
+            abstract="이커머스 리뷰 분석 기술",
+            ipc_code="G06Q",
+            applicant_name="(주)테스트특허",
+            legal_status="공개",
+        )
+        ext_ok = {
+            "external_api_status": {"naver_trend": "ok", "naver_news": "ok", "kipris": "ok"},
+            "trend_snapshot": {
+                "source": "NAVER_DATALAB",
+                "source_ref": "trend:naver-datalab",
+                "note": "절대 검색량이 아닌 기간 내 최댓값=100 기준 상대 검색 관심도 지수",
+                "keywords": ["AI CS 자동화", "이커머스 SaaS"],
+                "start_date": "2026-10-01",
+                "end_date": "2026-12-17",
+                "time_unit": "month",
+                "series": [{"period": "2026-10-01", "ratio": 75.0}, {"period": "2026-11-01", "ratio": 100.0}],
+            },
+            "market_news": [
+                {
+                    "source_ref": "news:naver-1",
+                    "title": "이커머스 AI CS 솔루션 도입 확대",
+                    "summary": "중소 쇼핑몰 중심 자동응답 활용 증가",
+                    "published_at": "2026-12-15",
+                }
+            ],
+            "patent_search": {
+                "queries": [{"keyword": "리뷰 감성분석", "status": "ok", "match_count": 1}],
+                "total_unique_matches": 1,
+                "items": [
+                    {
+                        "patent_id": patent.pk,
+                        "source_ref": f"patent:{patent.pk}",
+                        "application_no": patent.application_no,
+                        "title": patent.title,
+                        "abstract": patent.abstract,
+                        "ipc_code": patent.ipc_code,
+                        "applicant_name": patent.applicant_name,
+                        "application_date": None,
+                        "legal_status": patent.legal_status,
+                        "matched_queries": ["리뷰 감성분석"],
+                    }
+                ],
+            },
+            "sources": {
+                "trend:naver-datalab": {
+                    "source_name": "NAVER_DATALAB",
+                    "source_url": "https://api.ncloud-docs.com/docs/naver-api-hub-search-trend",
+                    "collected_at": "2026-12-17T10:00:00+09:00",
+                },
+                "news:naver-1": {
+                    "source_name": "NAVER_NEWS",
+                    "source_url": "https://news.example.com/1",
+                    "collected_at": "2026-12-17T10:00:00+09:00",
+                },
+                f"patent:{patent.pk}": {
+                    "source_name": "KIPRIS_PLUS",
+                    "source_url": None,
+                    "collected_at": "2026-12-17T10:00:00+09:00",
+                },
+            },
+        }
+        ai03_payload = {
+            "matches": [
+                {
+                    "company_id": comp.pk,
+                    "recommendation_reason": f"AI-03 비교 요약: {comp.company_name}",
+                    "comparison_json": {
+                        "commonalities": ["이커머스 고객지원 자동화"],
+                        "differences": ["리뷰·CS 통합 범위 차이"],
+                        "differentiation_factors": ["정확도 검증 기준"],
+                    },
+                    "hypothesis_json": {
+                        "reference_strategy": "초기 셀러 온보딩 단순화",
+                        "validation_hypotheses": ["유료 구독 전환율 검증 필요"],
+                    },
+                }
+                for comp in self.companies
+            ]
+        }
+
+        with patch("analyses.services.orchestrator.get_text_embedding", return_value=self.idea_vec), patch(
+            "analyses.services.orchestrator.fetch_external_evidence", return_value=ext_ok
+        ), patch("analyses.services.comparator.chat_json", return_value=ai03_payload):
+            report, cached = run_idea_analysis(self.version, force_refresh=True)
+
+        self.assertFalse(cached)
+        handoff = report.track_a_handoff
+        errors = sorted(self.validator.iter_errors(handoff), key=lambda e: list(e.path))
+        self.assertEqual(errors, [], f"Full pipeline schema errors: {[e.message for e in errors]}")
+        self.assertEqual(handoff["processing_status"]["company_comparison"], "ok")
+        self.assertEqual(handoff["external_api_status"], {"naver_trend": "ok", "naver_news": "ok", "kipris": "ok"})
+        self.assertTrue(_collect_source_refs(handoff).issubset(set(handoff["sources"].keys())))
+        # Fact immutability: OldCart CS remains INACTIVE with original signal-backed discontinuation_reason
+        oldcart_entry = next(c for c in handoff["similar_companies"] if c["name"] == "OldCart CS")
+        self.assertEqual(oldcart_entry["operating_status"], "INACTIVE")
+        self.assertEqual(oldcart_entry["discontinuation_reason"]["status"], "documented")
+        self.assertEqual(oldcart_entry["comparison_json"]["commonalities"], ["이커머스 고객지원 자동화"])
+
+        # Partial failure / KIPRIS timeout + NAVER ok must still validate cleanly
+        ext_timeout = {
+            "external_api_status": {"naver_trend": "ok", "naver_news": "timeout", "kipris": "timeout"},
+            "trend_snapshot": ext_ok["trend_snapshot"],
+            "market_news": [],
+            "patent_search": {
+                "queries": [{"keyword": "리뷰 감성분석", "status": "timeout", "match_count": None}],
+                "total_unique_matches": None,
+                "items": [],
+            },
+            "sources": {"trend:naver-datalab": ext_ok["sources"]["trend:naver-datalab"]},
+        }
+        with patch("analyses.services.orchestrator.get_text_embedding", return_value=self.idea_vec), patch(
+            "analyses.services.orchestrator.fetch_external_evidence", return_value=ext_timeout
+        ), patch("analyses.services.comparator.chat_json", return_value=None):
+            report2, _ = run_idea_analysis(self.version, force_refresh=True)
+
+        handoff2 = report2.track_a_handoff
+        errors2 = sorted(self.validator.iter_errors(handoff2), key=lambda e: list(e.path))
+        self.assertEqual(errors2, [], f"Timeout pipeline schema errors: {[e.message for e in errors2]}")
+        self.assertEqual(handoff2["external_api_status"], {"naver_trend": "ok", "naver_news": "timeout", "kipris": "timeout"})
+        self.assertIsNone(handoff2["patent_search"]["total_unique_matches"])
+        self.assertEqual(handoff2["patent_search"]["items"], [])

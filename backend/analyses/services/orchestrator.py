@@ -2,9 +2,17 @@ from django.db import transaction
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
 
-from .ai_client import DEFAULT_EMBEDDING_MODEL, get_text_embedding, is_valid_embedding
+from .ai_client import (
+    DEFAULT_CHAT_MODEL,
+    DEFAULT_EMBEDDING_MODEL,
+    get_text_embedding,
+    is_valid_embedding,
+)
+from .comparator import enrich_company_comparisons
 from .handoff import build_track_a_handoff
+from .parallel_fetcher import fetch_external_evidence
 from .recommender import recommend_similar_companies
+from .structurer import structure_idea_version
 
 
 def _build_idea_embedding_input(idea_version) -> str:
@@ -31,8 +39,10 @@ def run_idea_analysis(
     *,
     force_refresh: bool = False,
     use_live_embedding: bool = True,
+    use_external_apis: bool = True,
+    use_ai_comparison: bool = True,
 ) -> tuple[AnalysisReport, bool]:
-    """Run Track A recommendation + handoff generation for an IdeaVersion, with report caching."""
+    """Run AI-01 (if needed), Track A recommendation, parallel external APIs, AI-03, and handoff."""
     if not force_refresh:
         existing = (
             AnalysisReport.objects.filter(
@@ -45,7 +55,12 @@ def run_idea_analysis(
         if existing is not None:
             return existing, True
 
-    idea_embedding = idea_version.embedding_vector if is_valid_embedding(idea_version.embedding_vector) else None
+    if not idea_version.structured_keywords or not idea_version.search_queries:
+        structure_idea_version(idea_version, use_ai=use_live_embedding)
+
+    idea_embedding = (
+        idea_version.embedding_vector if is_valid_embedding(idea_version.embedding_vector) else None
+    )
     if idea_embedding is None and use_live_embedding:
         fetched = get_text_embedding(_build_idea_embedding_input(idea_version))
         if is_valid_embedding(fetched):
@@ -57,19 +72,40 @@ def run_idea_analysis(
         idea_version,
         idea_embedding=idea_embedding,
     )
+
+    external_evidence = fetch_external_evidence(idea_version) if use_external_apis else None
+    comparison_status = enrich_company_comparisons(
+        idea_version,
+        recommendation_result.matches,
+        use_ai=use_ai_comparison,
+    )
+
     handoff = build_track_a_handoff(
         idea_version,
         recommendation_result,
         idea_embedding=idea_embedding,
+        external_evidence=external_evidence,
+        company_comparison_status=comparison_status,
     )
 
     is_fallback = recommendation_result.scoring_mode != "hybrid"
     if recommendation_result.scoring_mode == "hybrid":
-        model_used = DEFAULT_EMBEDDING_MODEL
+        model_used = (
+            f"{DEFAULT_EMBEDDING_MODEL}+{DEFAULT_CHAT_MODEL}"
+            if comparison_status == "ok"
+            else DEFAULT_EMBEDDING_MODEL
+        )
     elif recommendation_result.scoring_mode == "tfidf_fallback":
         model_used = "tfidf_fallback"
     else:
         model_used = ""
+
+    data_sources_used = ["한국산업은행 KDB 넥스트라운드 CSV", "yc-oss/api"]
+    ext_status = handoff["external_api_status"]
+    if ext_status.get("naver_trend") == "ok" or ext_status.get("naver_news") == "ok":
+        data_sources_used.append("NAVER API HUB")
+    if ext_status.get("kipris") in {"ok", "cache_hit", "local_fallback", "partial"}:
+        data_sources_used.append("KIPRIS Plus")
 
     match_count = len(recommendation_result.matches)
     executive_summary = (
@@ -87,9 +123,9 @@ def run_idea_analysis(
             market_tech_analysis=handoff["market_tech_analysis"],
             evaluation_rationale=[],
             trend_snapshot=handoff["trend_snapshot"],
-            external_api_status=handoff["external_api_status"],
+            external_api_status=ext_status,
             roadmap_summary=[],
-            data_sources_used=["한국산업은행 KDB 넥스트라운드 CSV", "yc-oss/api"],
+            data_sources_used=data_sources_used,
             analysis_limitations=" ".join(handoff["market_tech_analysis"]["limitations"]),
             track_a_handoff=handoff,
             ai_model_used=model_used,

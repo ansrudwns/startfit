@@ -58,6 +58,8 @@ def build_track_a_handoff(
     recommendation_result: RecommendationResult,
     *,
     idea_embedding=None,
+    external_evidence=None,
+    company_comparison_status: str | None = None,
 ) -> dict:
     """Build a Track A -> Track B handoff payload conforming to docs/source/track-a-handoff.schema.json."""
     now_iso = timezone.localtime(timezone.now()).isoformat(timespec="seconds")
@@ -79,7 +81,10 @@ def build_track_a_handoff(
         scoring_mode = None
         search_summary = None
 
-    company_comparison_status = "partial" if recommendation_result.matches else "not_requested"
+    if company_comparison_status in {"ok", "partial", "error", "not_requested"}:
+        comparison_status = company_comparison_status
+    else:
+        comparison_status = "partial" if recommendation_result.matches else "not_requested"
 
     raw_stage = getattr(user, "startup_stage", None)
     startup_stage = raw_stage if raw_stage in {"PRE_STARTUP", "EARLY", "GROWTH", "ETC"} else None
@@ -147,18 +152,96 @@ def build_track_a_handoff(
             }
         )
 
+    if isinstance(external_evidence, dict):
+        ext_status = dict(external_evidence.get("external_api_status") or {})
+        sources.update(external_evidence.get("sources") or {})
+        trend_snapshot = external_evidence.get("trend_snapshot")
+        market_news = list(external_evidence.get("market_news") or [])
+        patent_search = external_evidence.get("patent_search") or {
+            "queries": [],
+            "total_unique_matches": None,
+            "items": [],
+        }
+    else:
+        ext_status = {
+            "naver_trend": "not_requested",
+            "naver_news": "not_requested",
+            "kipris": "not_requested",
+        }
+        trend_snapshot = None
+        market_news = []
+        patent_search = {
+            "queries": [],
+            "total_unique_matches": None,
+            "items": [],
+        }
+
+    # Enforce schema invariants between external_api_status and payloads
+    if ext_status.get("naver_trend") in {"timeout", "error", "not_requested"}:
+        trend_snapshot = None
+    if ext_status.get("naver_news") in {"timeout", "error", "not_requested"}:
+        market_news = []
+    if ext_status.get("kipris") in {"timeout", "error", "not_requested"}:
+        patent_search = {
+            "queries": [
+                {"keyword": q.get("keyword", ""), "status": q.get("status", "error"), "match_count": None}
+                for q in (patent_search.get("queries") or [])
+                if q.get("keyword")
+            ],
+            "total_unique_matches": None,
+            "items": [],
+        }
+
+    market_facts = []
+    if trend_snapshot is not None:
+        trend_fact = {
+            "text": f"네이버 데이터랩 기준 최근 검색 관심도 추이가 수집되었습니다 (키워드: {', '.join(trend_snapshot['keywords'])}).",
+            "source_ref": trend_snapshot["source_ref"],
+        }
+        verified_facts.append(trend_fact)
+        market_facts.append(trend_fact)
+    if market_news:
+        news_fact = {
+            "text": f"관련 시장 뉴스: {market_news[0]['title']}",
+            "source_ref": market_news[0]["source_ref"],
+        }
+        verified_facts.append(news_fact)
+        market_facts.append(news_fact)
+    if patent_search.get("items"):
+        top_patent = patent_search["items"][0]
+        verified_facts.append(
+            {
+                "text": f"선행 특허 확인: {top_patent['title']} ({top_patent['application_no']})",
+                "source_ref": top_patent["source_ref"],
+            }
+        )
+
     hypotheses = []
     if recommendation_result.matches:
         hypotheses.append(
             "유사 기업과의 비교는 공개 기업 소개 기반이며, 실제 경쟁 우위는 고객 인터뷰와 시제품 검증이 필요합니다."
         )
-    limitations = [
-        "현재 분석은 기업 데이터셋 기반 유사 기업 탐색 결과만 포함하며 네이버 트렌드·뉴스 및 KIPRIS 특허 조회는 미실행 상태입니다."
-    ]
+
+    limitations = []
+    if external_evidence is None:
+        limitations.append(
+            "현재 분석은 기업 데이터셋 기반 유사 기업 탐색 결과만 포함하며 네이버 트렌드·뉴스 및 KIPRIS 특허 조회는 미실행 상태입니다."
+        )
+    else:
+        if trend_snapshot is not None:
+            limitations.append("검색 관심도는 상대 지표이며 실제 매출이나 고객 수요 검증을 대신할 수 없습니다.")
+        elif ext_status.get("naver_trend") in {"timeout", "error"}:
+            limitations.append("네이버 트렌드 API 조회 실패 또는 지연으로 검색 관심도 추이를 확인하지 못했습니다.")
+        if ext_status.get("naver_news") in {"timeout", "error"}:
+            limitations.append("네이버 뉴스 API 조회 실패 또는 지연으로 최신 시장 기사를 확인하지 못했습니다.")
+        if ext_status.get("kipris") in {"timeout", "error", "partial"}:
+            limitations.append("일부 또는 전체 KIPRIS 특허 조회가 지연·실패해 선행 특허 범위가 제한될 수 있습니다.")
     if scoring_mode == "tfidf_fallback":
         limitations.append("임베딩 API를 사용하지 못해 TF-IDF·태그·4축 중심의 대체 유사도(tfidf_fallback)로 계산했습니다.")
     if recommendation_result.matches and recommendation_result.eligible_count < len(recommendation_result.matches):
         limitations.append("기본 후보 기준(0.35) 이상 기업이 부족해 차순위 유사 후보를 함께 포함했습니다.")
+    if not limitations:
+        limitations.append("공개 기업 정보 및 외부 API 응답 범위 내의 사실만 반영했습니다.")
 
     diff_evidence = (
         {
@@ -192,13 +275,24 @@ def build_track_a_handoff(
         }
     )
 
-    evaluation_evidence = [
+    market_evidence = (
         {
+            "criterion": "market",
+            "status": "available",
+            "facts": market_facts,
+            "missing_evidence": [],
+        }
+        if market_facts
+        else {
             "criterion": "market",
             "status": "insufficient",
             "facts": [],
             "missing_evidence": ["네이버 트렌드·뉴스 등 실시간 시장 근거가 아직 조회되지 않았습니다."],
-        },
+        }
+    )
+
+    evaluation_evidence = [
+        market_evidence,
         diff_evidence,
         tech_evidence,
         {
@@ -255,18 +349,14 @@ def build_track_a_handoff(
         "processing_status": {
             "idea_structure": idea_structure_status,
             "company_search": company_search_status,
-            "company_comparison": company_comparison_status,
+            "company_comparison": comparison_status,
         },
         "company_scoring_mode": scoring_mode,
         "company_search_summary": search_summary,
         "similar_companies": similar_companies_payload,
-        "trend_snapshot": None,
-        "market_news": [],
-        "patent_search": {
-            "queries": [],
-            "total_unique_matches": None,
-            "items": [],
-        },
+        "trend_snapshot": trend_snapshot,
+        "market_news": market_news,
+        "patent_search": patent_search,
         "market_tech_analysis": {
             "verified_facts": verified_facts,
             "analytical_hypotheses": hypotheses,
@@ -274,9 +364,9 @@ def build_track_a_handoff(
         },
         "evaluation_evidence": evaluation_evidence,
         "external_api_status": {
-            "naver_trend": "not_requested",
-            "naver_news": "not_requested",
-            "kipris": "not_requested",
+            "naver_trend": ext_status.get("naver_trend", "not_requested"),
+            "naver_news": ext_status.get("naver_news", "not_requested"),
+            "kipris": ext_status.get("kipris", "not_requested"),
         },
         "sources": sources,
     }

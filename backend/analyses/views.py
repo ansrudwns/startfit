@@ -13,8 +13,39 @@ from analyses.serializers import (
     SimilarCompanyMatchSerializer,
 )
 from analyses.services.orchestrator import run_idea_analysis
+from analyses.services.structurer import structure_idea_version
 from ideas.models import IdeaVersion, StartupIdea
 from startfit.permissions import IsIdeaOwner
+
+
+class IdeaStructureView(APIView):
+    permission_classes = [IsAuthenticated, IsIdeaOwner]
+
+    def post(self, request, idea_id):
+        idea = get_object_or_404(StartupIdea, pk=idea_id)
+        self.check_object_permissions(request, idea)
+
+        raw_version = request.data.get("version_no") if isinstance(request.data, dict) else None
+        if raw_version is not None:
+            try:
+                version_no = int(raw_version)
+            except (TypeError, ValueError):
+                version_no = -1
+            if version_no < 1:
+                return Response(
+                    {"error": {"code": "VALIDATION_ERROR", "message": "유효한 version_no를 입력해 주세요.", "details": {}}},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            version_no = idea.latest_version_no
+
+        idea_version = get_object_or_404(
+            IdeaVersion.objects.select_related("idea", "idea__user"),
+            idea=idea,
+            version_no=version_no,
+        )
+        result = structure_idea_version(idea_version)
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class IdeaAnalyzeView(APIView):

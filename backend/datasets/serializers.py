@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import CompanySignal, StartupCompany
+from .models import CompanySignal, PatentRecord, StartupCompany
 
 
 class CompanySignalSerializer(serializers.ModelSerializer):
@@ -54,4 +54,21 @@ class StartupCompanyDetailSerializer(StartupCompanySerializer):
             "structured_problem",
             "structured_bm",
             "signals",
+        )
+
+
+class PatentRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PatentRecord
+        fields = (
+            "id",
+            "application_no",
+            "title",
+            "abstract",
+            "ipc_code",
+            "applicant_name",
+            "application_date",
+            "legal_status",
+            "detail_url",
+            "updated_at",
         )
