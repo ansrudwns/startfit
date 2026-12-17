@@ -137,6 +137,9 @@ def store_embedding_artifact(artifact, data):
             temporary.unlink(missing_ok=True)
 
 
+_EMBEDDING_MATRIX_CACHE = {}
+
+
 def load_company_embedding(company):
     artifact = company.embedding_artifact
     index = company.embedding_index
@@ -149,3 +152,31 @@ def load_company_embedding(company):
         if not 0 <= index < len(source_ids) or source_ids[index] != f"{prefix}:{company.external_id}":
             raise ValueError("The stored embedding row does not match this company.")
         return archive["embeddings"][index]
+
+
+def load_embedding_matrix(artifact):
+    """Load and cache the full (N, 512) float32 embedding matrix and source IDs for an artifact."""
+    if not isinstance(artifact, str) or not re.fullmatch(r"[a-f0-9]{64}", artifact):
+        raise ValueError("Invalid embedding artifact hash.")
+
+    cache_key = (str(settings.EMBEDDINGS_DIR), artifact)
+    cached = _EMBEDDING_MATRIX_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    artifact_path = Path(settings.EMBEDDINGS_DIR) / f"{artifact}.npz"
+    if not artifact_path.is_file():
+        raise FileNotFoundError(f"Embedding artifact not found: {artifact_path.name}")
+
+    with np.load(artifact_path, allow_pickle=False) as archive:
+        vectors = np.asarray(archive["embeddings"], dtype=np.float32)
+        source_ids = [str(item) for item in archive["source_ids"].tolist()]
+
+    if vectors.ndim != 2 or vectors.shape[1] != 512 or vectors.shape[0] != len(source_ids):
+        raise ValueError("Stored embedding matrix shape does not match source IDs.")
+    if not np.isfinite(vectors).all():
+        raise ValueError("Stored embedding matrix contains non-finite values.")
+
+    result = (vectors, source_ids)
+    _EMBEDDING_MATRIX_CACHE[cache_key] = result
+    return result
