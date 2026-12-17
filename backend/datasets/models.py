@@ -71,3 +71,49 @@ class CompanySignal(models.Model):
 
     class Meta:
         ordering = ["-collected_at", "-pk"]
+
+
+class PatentRecord(models.Model):
+    source_name = models.CharField(max_length=30, default="KIPRIS_PLUS")
+    application_no = models.CharField(max_length=50, unique=True)
+    title = models.CharField(max_length=300)
+    abstract = models.TextField(blank=True)
+    ipc_code = models.CharField(max_length=50, blank=True, null=True)
+    applicant_name = models.CharField(max_length=150, blank=True, null=True)
+    application_date = models.DateField(blank=True, null=True)
+    legal_status = models.CharField(max_length=30, blank=True, null=True)
+    detail_url = models.URLField(max_length=500, blank=True, null=True, validators=[public_url])
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-application_date", "-pk"]
+
+    def __str__(self):
+        return f"{self.application_no} - {self.title[:40]}"
+
+
+class PatentSearchCache(models.Model):
+    query_keyword = models.CharField(max_length=100, unique=True)
+    total_count = models.PositiveIntegerField(default=0)
+    cached_at = models.DateTimeField(default=timezone.now, db_index=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-cached_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.query_keyword} ({self.total_count})"
+
+
+class PatentSearchCacheItem(models.Model):
+    cache = models.ForeignKey(PatentSearchCache, on_delete=models.CASCADE, related_name="items")
+    patent = models.ForeignKey(PatentRecord, on_delete=models.CASCADE, related_name="cache_items")
+    rank_order = models.PositiveSmallIntegerField(default=1)
+
+    class Meta:
+        ordering = ["rank_order", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cache", "patent"], name="unique_patent_cache_item"
+            ),
+        ]

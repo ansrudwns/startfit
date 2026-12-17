@@ -2,15 +2,21 @@ import json
 from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import numpy as np
+import requests
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from .embeddings import load_company_embedding
-from .models import CompanySignal, StartupCompany
+from .models import CompanySignal, PatentRecord, PatentSearchCache, StartupCompany
+from .services.kipris_client import search_patents
+from .services.naver_hub_client import fetch_naver_trend
 
 
 class CompanyImportTests(TestCase):
@@ -148,3 +154,119 @@ class StartupCompanyReadTests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.json()["signals"][0]["title"], "공개 근거")
         self.assertNotIn("raw_payload", detail.json()["signals"][0])
+
+
+class _FakeHttpResponse:
+    def __init__(self, text, status_code=200):
+        self.text = text
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+
+class PatentSearchTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_user(username="patent_user", password="Password!123")
+        self.client = APIClient()
+
+    def test_patent_search_requires_auth_and_nonempty_query(self):
+        self.assertEqual(self.client.get("/api/v1/datasets/patents/search/", {"q": "리뷰"}).status_code, 401)
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.client.get("/api/v1/datasets/patents/search/", {"q": "   "}).status_code, 400)
+
+    def test_kipris_xml_parse_and_14day_cache_hit(self):
+        xml_ok = """<?xml version="1.0" encoding="UTF-8"?>
+        <response>
+          <header><successYN>Y</successYN><resultCode>00</resultCode><resultMsg>NORMAL SERVICE</resultMsg></header>
+          <body>
+            <count><totalCount>1</totalCount></count>
+            <items>
+              <item>
+                <applicationNumber>1020230041234</applicationNumber>
+                <inventionTitle>자연어처리 기반 상품 리뷰 감성분석 시스템</inventionTitle>
+                <astrtCont>쇼핑몰 리뷰를 감성 분석하여 응답을 생성하는 장치</astrtCont>
+                <ipcNumber>G06Q 30/02</ipcNumber>
+                <applicantName>(주)커머스랩</applicantName>
+                <applicationDate>20230329</applicationDate>
+                <registerStatus>공개</registerStatus>
+              </item>
+            </items>
+          </body>
+        </response>"""
+        self.client.force_authenticate(user=self.user)
+        with patch.dict("os.environ", {"KIPRIS_API_KEY": "test-kipris-key"}), patch(
+            "datasets.services.kipris_client.requests.get",
+            return_value=_FakeHttpResponse(xml_ok),
+        ) as mock_get:
+            res1 = self.client.get("/api/v1/datasets/patents/search/", {"q": "리뷰 감성분석", "limit": 5})
+            self.assertEqual(res1.status_code, 200)
+            body1 = res1.json()
+            self.assertFalse(body1["cache_hit"])
+            self.assertEqual(body1["status"], "ok")
+            self.assertEqual(body1["match_count"], 1)
+            self.assertEqual(body1["results"][0]["application_no"], "1020230041234")
+            self.assertEqual(mock_get.call_count, 1)
+
+            # Second call within 14 days uses cache without external HTTP call
+            res2 = self.client.get("/api/v1/datasets/patents/search/", {"q": "리뷰 감성분석", "limit": 5})
+            self.assertEqual(res2.status_code, 200)
+            body2 = res2.json()
+            self.assertTrue(body2["cache_hit"])
+            self.assertEqual(body2["status"], "cache_hit")
+            self.assertEqual(body2["results"][0]["application_no"], "1020230041234")
+            self.assertEqual(mock_get.call_count, 1)
+            self.assertEqual(PatentRecord.objects.count(), 1)
+            self.assertEqual(PatentSearchCache.objects.count(), 1)
+
+    def test_kipris_zero_results_vs_timeout(self):
+        xml_empty = """<?xml version="1.0" encoding="UTF-8"?>
+        <response>
+          <header><successYN>Y</successYN><resultCode>00</resultCode><resultMsg>NORMAL SERVICE</resultMsg></header>
+          <body><count><totalCount>0</totalCount></count><items/></body>
+        </response>"""
+        with patch.dict("os.environ", {"KIPRIS_API_KEY": "test-kipris-key"}):
+            with patch(
+                "datasets.services.kipris_client.requests.get",
+                return_value=_FakeHttpResponse(xml_empty),
+            ):
+                zero_res = search_patents("희귀키워드없음")
+                self.assertEqual(zero_res["status"], "ok")
+                self.assertEqual(zero_res["match_count"], 0)
+                self.assertEqual(zero_res["patents"], [])
+
+            with patch(
+                "datasets.services.kipris_client.requests.get",
+                side_effect=requests.Timeout("timed out"),
+            ):
+                timeout_res = search_patents("타임아웃키워드")
+                self.assertEqual(timeout_res["status"], "timeout")
+                self.assertIsNone(timeout_res["match_count"])
+                self.assertEqual(timeout_res["patents"], [])
+
+    def test_naver_trend_relaxes_multiword_phrase_when_empty(self):
+        class _JsonResp:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._payload
+
+        responses = [
+            _JsonResp({"results": [{"data": []}]}),
+            _JsonResp({"results": [{"data": [{"period": "2026-10-01", "ratio": 80.5}, {"period": "2026-11-01", "ratio": 100}]}]}),
+        ]
+        with patch.dict("os.environ", {"NAVER_CLIENT_ID": "id", "NAVER_CLIENT_SECRET": "sec"}), patch(
+            "datasets.services.naver_hub_client.requests.post",
+            side_effect=responses,
+        ) as mock_post:
+            res = fetch_naver_trend(["이커머스 트렌드", "AI 고객 서비스"])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(len(res["trend_snapshot"]["series"]), 2)
+        self.assertEqual(res["trend_snapshot"]["keywords"], ["이커머스", "AI", "고객", "서비스"])
