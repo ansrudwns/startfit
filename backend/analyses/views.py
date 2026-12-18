@@ -17,6 +17,7 @@ from analyses.serializers import (
 from analyses.services.orchestrator import get_reusable_report, run_idea_analysis
 from analyses.services.structurer import structure_idea_version
 from ideas.models import IdeaVersion, StartupIdea
+from ideas.validators import validate_stored_choices
 from startfit.permissions import IsIdeaOwner
 
 
@@ -41,6 +42,7 @@ class IdeaStructureView(APIView):
             idea=idea,
             version_no=version_no,
         )
+        validate_stored_choices(idea_version)
         super().check_throttles(request)
         result = structure_idea_version(idea_version)
         return Response(result, status=status.HTTP_200_OK)
@@ -68,6 +70,7 @@ class IdeaAnalyzeView(APIView):
             idea=idea,
             version_no=version_no,
         )
+        validate_stored_choices(idea_version)
         if force_refresh or get_reusable_report(idea_version) is None:
             super().check_throttles(request)
 

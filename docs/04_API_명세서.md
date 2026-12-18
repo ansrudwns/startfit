@@ -229,7 +229,10 @@ Request 예시:
 ```
 **아이디어 등록과 새 버전 생성에 같은 입력 규칙을 적용한다.**
 
-- 제품 준비 단계 `preparation_stage`는 직접 선택한다. `has_mvp`는 생략할 수 있으며 생략과 `null`은 미확인, `false`는 미보유다. `has_funding_need`는 필요(`true`), 불필요(`false`), 비용 미산정(`null`) 중 선택한다. 같은 항목의 보완 답변으로도 값을 전달할 수 있다. 두 곳에 값이 있으면 일치해야 한다.
+- 제품 준비 단계 `preparation_stage`는 직접 선택한다. `has_mvp`는 생략할 수 있으며 생략과 `null`은 미확인, `false`는 미보유다. `IDEA`와 보유(`true`), `MVP`와 미보유(`false`) 조합은 `400`을 반환한다. 화면에서 두 값을 다시 확인하도록 안내한다.
+- 자금 지원 필요 여부는 세 선택지 중 하나를 받는다. 지원 필요와 현재 예산으로 진행은 `has_funding_need`에 각각 `true`, `false`를 보내거나 보완 답변에 `ANSWERED`와 불리언 값을 보낸다. 기본 입력과 보완 답변을 함께 보내면 두 값이 일치해야 한다.
+- 비용 미산정 선택 시 위 예시처럼 `supplemental_inputs.responses.has_funding_need`에 `answer_status=UNKNOWN`, `selected_option=COST_NOT_ESTIMATED`를 함께 보낸다. 이 경우 최상위 `has_funding_need`는 생략하거나 `null`로 보낸다. 선택 정보 없이 `null`만 보내거나 자금 질문을 건너뛰면 `400`을 반환한다.
+- 기존 버전의 구조화·분석 요청도 위 두 기준을 먼저 확인한다. 오류 시 `error.details.has_mvp` 또는 `error.details.has_funding_need`로 안내하며 AI 한도를 차감하지 않는다. 과거 버전이나 보고서는 수정하지 않고, 확인한 답변으로 새 버전을 등록해 분석한다.
 - `applicant_context`는 선택이다. 사업장 지역, 설립일(YYYY-MM-DD), 팀 규모(1 이상 정수)는 미확인 시 `null`이다. 서버가 버전 생성 당시 프로필의 창업 단계를 추가한다. 기존 버전과 보고서는 프로필 변경의 영향을 받지 않는다.
 - `supplemental_inputs.responses`는 질문별 객체다. `ANSWERED`에는 실제 값을 넣고 `NONE`(없음), `UNKNOWN`(모름), `UNANSWERED`(미응답)에는 `null`을 쓴다. `funding.estimated_cost`와 `funding.available_budget`은 0 이상 정수(원)다. 원래 선택은 `selected_option`, 직접 확인한 경로는 `confirmed_fields`에 담을 수 있다.
 - 새 버전은 입력 전체를 전송한다. 보완 답변을 자동으로 복사하지 않는다. 기존 DB에서 응답 출처가 불명확한 종전 기본값은 `null`로 변환하고 원래 값은 조회용 `supplemental_inputs.legacy_unverified`에 보관한다. 새 버전에 이 키를 보내지 않는다.

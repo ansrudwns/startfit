@@ -40,7 +40,7 @@ class IdeaCrudVersionCompareTests(TestCase):
     def test_version_answer_history(self):
         self.client.force_authenticate(user=self.owner)
         data = {"problem_statement": "문제", "solution_summary": "해결", "target_customer": "고객",
-                "preparation_stage": "IDEA", "has_funding_need": None}
+                "preparation_stage": "IDEA", "has_funding_need": False}
         context = {"team_size": 2, "business_region": "광주", "founded_on": "2025-01-01"}
         answers = {"responses": {
             "has_funding_need": {"answer_status": "UNKNOWN", "selected_option": "COST_NOT_ESTIMATED", "value": None},
@@ -49,7 +49,7 @@ class IdeaCrudVersionCompareTests(TestCase):
             "has_mvp": {"answer_status": "UNANSWERED", "value": None},
         }}
         created = self.client.post("/api/v1/ideas/", {
-            **data, "title": "초안", "has_mvp": None, "applicant_context": context,
+            **data, "title": "초안", "has_mvp": None, "has_funding_need": None, "applicant_context": context,
             "supplemental_inputs": answers,
         }, format="json")
         self.assertEqual(created.status_code, 201, created.content)
@@ -57,7 +57,7 @@ class IdeaCrudVersionCompareTests(TestCase):
         stage = self.owner.startup_stage
         self.owner.startup_stage = "GROWTH"
         self.owner.save()
-        second = self.client.post(url + "versions/", {**data, "has_mvp": False, "has_funding_need": None,
+        second = self.client.post(url + "versions/", {**data, "has_mvp": False,
             "supplemental_inputs": {"responses": {"funding.available_budget": {"answer_status": "UNKNOWN"}}},
         }, format="json")
         self.assertEqual(second.status_code, 201, second.content)
@@ -78,6 +78,90 @@ class IdeaCrudVersionCompareTests(TestCase):
                         }}}}]:
             response = self.client.post(url + "versions/", {**data, **invalid}, format="json")
             self.assertEqual(response.status_code, 400)
+
+    def test_funding_requires_a_choice_and_preserves_unknown(self):
+        self.client.force_authenticate(user=self.owner)
+        url = "/api/v1/ideas/"
+        data = {
+            "title": "자금 질문", "problem_statement": "문제", "solution_summary": "해결",
+            "target_customer": "고객", "preparation_stage": "IDEA",
+        }
+        for extra in ({}, {"has_funding_need": None}):
+            response = self.client.post(url, {**data, **extra}, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("has_funding_need", response.json()["error"]["details"])
+        for answer in (
+            {"answer_status": "UNANSWERED"},
+            {"answer_status": "NONE"},
+            {"answer_status": "UNKNOWN"},
+            {"answer_status": "ANSWERED", "value": False, "selected_option": "COST_NOT_ESTIMATED"},
+        ):
+            data["supplemental_inputs"] = {"responses": {"has_funding_need": answer}}
+            response = self.client.post(url, data, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("has_funding_need", response.json()["error"]["details"])
+        self.assertFalse(StartupIdea.objects.exists())
+        choice = {"answer_status": "UNKNOWN", "selected_option": "COST_NOT_ESTIMATED", "value": None}
+        data["supplemental_inputs"] = {"responses": {"has_funding_need": choice}}
+        created = self.client.post(url, data, format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        version = created.json()["current_version"]
+        self.assertIsNone(version["has_funding_need"])
+        self.assertIsNone(version["has_mvp"])
+        self.assertEqual(version["supplemental_inputs"]["responses"]["has_funding_need"], choice)
+        versions = f"{url}{created.json()['id']}/versions/"
+        data.pop("title")
+        data["supplemental_inputs"]["responses"]["has_funding_need"] = {"answer_status": "UNANSWERED"}
+        self.assertEqual(self.client.post(versions, data, format="json").status_code, 400)
+        self.assertEqual(IdeaVersion.objects.count(), 1)
+
+    def test_stage_mvp_conflicts_and_optional_mvp(self):
+        self.client.force_authenticate(user=self.owner)
+        data = {
+            "problem_statement": "문제", "solution_summary": "해결",
+            "target_customer": "고객", "has_funding_need": False,
+        }
+        idea = StartupIdea.objects.create(user=self.owner, title="기존")
+        IdeaVersion.objects.create(idea=idea, version_no=1)
+        url = f"/api/v1/ideas/{idea.pk}/versions/"
+        for stage, mvp in (("IDEA", True), ("MVP", False)):
+            body = {**data, "preparation_stage": stage, "has_mvp": mvp}
+            response = self.client.post("/api/v1/ideas/", {**body, "title": "초안"}, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("has_mvp", response.json()["error"]["details"])
+            body.pop("has_mvp")
+            answer = {"answer_status": "ANSWERED", "value": True} if mvp else {"answer_status": "NONE"}
+            body["supplemental_inputs"] = {"responses": {"has_mvp": answer}}
+            response = self.client.post(url, body, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("has_mvp", response.json()["error"]["details"])
+        self.assertEqual(idea.versions.count(), 1)
+        for mvp in (None, True):
+            response = self.client.post(url, {**data, "preparation_stage": "MVP", "has_mvp": mvp}, format="json")
+            self.assertEqual(response.status_code, 201, response.content)
+            self.assertIs(response.json()["has_mvp"], mvp)
+            self.assertIs(response.json()["has_funding_need"], False)
+
+    def test_stored_conflicts_block_ai_before_quota(self):
+        self.client.force_authenticate(user=self.owner)
+        idea = StartupIdea.objects.create(user=self.owner, title="이전 입력")
+        version = IdeaVersion.objects.create(idea=idea, has_mvp=True, has_funding_need=True)
+        with patch("rest_framework.throttling.ScopedRateThrottle.allow_request", return_value=False) as quota, \
+                patch("analyses.views.run_idea_analysis") as analyze, \
+                patch("analyses.views.structure_idea_version") as structure:
+            for field in ("has_mvp", "has_funding_need"):
+                if field == "has_funding_need":
+                    version.has_mvp = None
+                    version.has_funding_need = None
+                    version.save()
+                for action in ("structure", "analyze"):
+                    body = {"force_refresh": True} if action == "analyze" else {}
+                    response = self.client.post(f"/api/v1/ideas/{idea.pk}/{action}/", body, format="json")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(field, response.json()["error"]["details"])
+            quota.assert_not_called()
+            analyze.assert_not_called()
+            structure.assert_not_called()
 
     def test_partial_failed_missing_and_zero_risks(self):
         self.client.force_authenticate(user=self.owner)

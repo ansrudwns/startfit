@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from analyses.models import AnalysisReport
 from ideas.models import IdeaVersion, StartupIdea
+from ideas.validators import validate_version_choices
 
 
 class IdeaVersionSerializer(serializers.ModelSerializer):
@@ -99,22 +100,23 @@ class VersionInputSerializer(serializers.Serializer):
             amount = responses.get(field, {}).get("value")
             if amount is not None and (type(amount) is not int or amount < 0):
                 raise serializers.ValidationError({field: "0 이상의 원화 정수를 입력해 주세요."})
-        funding = responses.get("has_funding_need", {})
-        if funding.get("selected_option") == "COST_NOT_ESTIMATED" and funding["answer_status"] != "UNKNOWN":
-            raise serializers.ValidationError({"has_funding_need": "비용 미산정은 UNKNOWN으로 입력해 주세요."})
         for key in ("has_mvp", "has_funding_need"):
             if key in responses:
                 answer = responses[key]
                 value = answer["value"]
-                if answer["answer_status"] == "NONE":
+                if key == "has_mvp" and answer["answer_status"] == "NONE":
                     value = False
                 if value is not None and not isinstance(value, bool):
                     raise serializers.ValidationError({key: "참 또는 거짓으로 입력해 주세요."})
                 if key in self.initial_data and attrs[key] is not value:
                     raise serializers.ValidationError({key: "보완 답변과 입력값이 다릅니다."})
                 attrs[key] = value
-        if "has_funding_need" not in self.initial_data and not funding:
-            raise serializers.ValidationError({"has_funding_need": "필요, 불필요 또는 비용 미산정을 선택해 주세요."})
+        validate_version_choices(
+            preparation_stage=attrs["preparation_stage"],
+            has_mvp=attrs["has_mvp"],
+            has_funding_need=attrs["has_funding_need"],
+            supplemental_inputs=attrs["supplemental_inputs"],
+        )
         return attrs
 
     def snapshot(self, data, user):
