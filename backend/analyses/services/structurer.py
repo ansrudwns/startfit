@@ -118,7 +118,7 @@ def _build_rule_missing_fields(idea_version) -> list[dict]:
                 "question": "누가 어떤 과금 방식(예: 월 구독, 거래 수수료)으로 비용을 지불하는지 작성해 주세요.",
             }
         )
-    if not idea_version.has_mvp:
+    if idea_version.has_mvp is False:
         missing.append(
             {
                 "field": "mvp_validation",
@@ -161,7 +161,9 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
             f"목표 고객: {idea_version.target_customer}\n"
             f"핵심 기술: {idea_version.core_technology or '미입력'}\n"
             f"수익 모델: {idea_version.revenue_model or '미입력'}\n"
-            f"준비 단계: {idea_version.preparation_stage} (MVP 보유: {idea_version.has_mvp})\n"
+            f"준비 단계: {idea_version.preparation_stage} (MVP 보유: {idea_version.has_mvp if idea_version.has_mvp is not None else '미확인'})\n"
+            f"자금 필요: {idea_version.has_funding_need if idea_version.has_funding_need is not None else '미확인'}\n"
+            "미확인은 없음으로 추정하지 마세요.\n"
             "</user_idea_input>\n\n"
             "반드시 아래 JSON 스키마로 응답하세요:\n"
             "{\n"

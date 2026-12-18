@@ -13,12 +13,99 @@ from ideas.models import IdeaVersion, StartupIdea
 User = get_user_model()
 
 
+def make_report(version, score, *, final=True):
+    return AnalysisReport.objects.create(
+        idea_version=version, overall_score=score,
+        status="COMPLETED" if final else "TRACK_A_COMPLETED",
+        track_b_status="COMPLETED" if final else "NOT_STARTED",
+        track_a_handoff={
+            "schema_version": "1.1",
+            "idea": {
+                "title": version.idea.title,
+                "has_mvp": version.has_mvp,
+                "has_funding_need": version.has_funding_need,
+                "search_queries": {"patent_queries": [], "trend_queries": []},
+            },
+        },
+    )
+
+
 class IdeaCrudVersionCompareTests(TestCase):
     def setUp(self):
         cache.clear()
         self.client = APIClient()
         self.owner = User.objects.create_user(username="owner1", password="Password!123")
         self.other = User.objects.create_user(username="other1", password="Password!123")
+
+    def test_version_answer_history(self):
+        self.client.force_authenticate(user=self.owner)
+        data = {"problem_statement": "문제", "solution_summary": "해결", "target_customer": "고객",
+                "preparation_stage": "IDEA", "has_funding_need": None}
+        context = {"team_size": 2, "business_region": "광주", "founded_on": "2025-01-01"}
+        answers = {"responses": {
+            "has_funding_need": {"answer_status": "UNKNOWN", "selected_option": "COST_NOT_ESTIMATED", "value": None},
+            "funding.available_budget": {"answer_status": "ANSWERED", "value": 0},
+            "test": {"answer_status": "NONE", "value": None},
+            "has_mvp": {"answer_status": "UNANSWERED", "value": None},
+        }}
+        created = self.client.post("/api/v1/ideas/", {
+            **data, "title": "초안", "has_mvp": None, "applicant_context": context,
+            "supplemental_inputs": answers,
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.content)
+        url = f"/api/v1/ideas/{created.json()['id']}/"
+        stage = self.owner.startup_stage
+        self.owner.startup_stage = "GROWTH"
+        self.owner.save()
+        second = self.client.post(url + "versions/", {**data, "has_mvp": False, "has_funding_need": None,
+            "supplemental_inputs": {"responses": {"funding.available_budget": {"answer_status": "UNKNOWN"}}},
+        }, format="json")
+        self.assertEqual(second.status_code, 201, second.content)
+        self.assertIs(second.json()["has_mvp"], False)
+        self.assertEqual(second.json()["applicant_context"]["startup_stage"], "GROWTH")
+        self.assertEqual(second.json()["supplemental_inputs"]["responses"]["funding.available_budget"]["answer_status"], "UNKNOWN")
+        old = self.client.get(url).json()["versions"][0]
+        self.assertIsNone(old["has_mvp"])
+        self.assertIsNone(old["has_funding_need"])
+        self.assertEqual(old["applicant_context"], {**context, "startup_stage": stage})
+        self.assertEqual(old["supplemental_inputs"], answers)
+        self.assertEqual(self.client.patch(url, {"supplemental_inputs": {}}, format="json").status_code, 400)
+        for invalid in [{"has_mvp": True, "supplemental_inputs": answers},
+                        {"supplemental_inputs": {"responses": {"cost": {"answer_status": "INVALID"}}}},
+                        {"applicant_context": {"team_size": 0}},
+                        {"supplemental_inputs": {"responses": {"funding.estimated_cost": {
+                            "answer_status": "ANSWERED", "value": -1,
+                        }}}}]:
+            response = self.client.post(url + "versions/", {**data, **invalid}, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_partial_failed_missing_and_zero_risks(self):
+        self.client.force_authenticate(user=self.owner)
+        idea = StartupIdea.objects.create(user=self.owner, title="test", latest_version_no=2)
+        versions = [IdeaVersion.objects.create(idea=idea, version_no=i) for i in (1, 2)]
+        reports = [make_report(v, 42, final=False) for v in versions]
+        url = f"/api/v1/ideas/{idea.pk}/compare/"
+        with patch("ideas.services.chat_json", return_value=None) as chat:
+            for status in ("NOT_STARTED", "FAILED"):
+                reports[1].track_b_status = status
+                reports[1].save()
+                result = self.client.get(url).json()
+                self.assertFalse(result["comparison_available"])
+                self.assertIsNone(result["target_version"]["high_risk_count"])
+                self.assertIsNone(result["score_delta"])
+            chat.assert_not_called()
+            for report in reports:
+                report.status = report.track_b_status = "COMPLETED"
+                report.overall_score = None
+                report.save()
+            result = self.client.get(url).json()
+            self.assertTrue(result["comparison_available"])
+            self.assertIsNone(result["target_version"]["high_risk_count"])
+            with patch.object(AnalysisReport, "risk_gaps", create=True) as relation:
+                relation.all.return_value = []
+                result = self.client.get(url).json()
+                self.assertEqual(result["target_version"]["high_risk_count"], 0)
+                self.assertIsNone(result["score_delta"])
 
     def test_idea_crud_ownership_and_versions(self):
         # Unauthenticated -> 401
@@ -106,8 +193,8 @@ class IdeaCrudVersionCompareTests(TestCase):
         # Compare AI-05 mocked and fallback
         v1 = IdeaVersion.objects.get(idea_id=idea_id, version_no=1)
         v2 = IdeaVersion.objects.get(idea_id=idea_id, version_no=2)
-        AnalysisReport.objects.create(idea_version=v1, overall_score=62)
-        AnalysisReport.objects.create(idea_version=v2, overall_score=78)
+        make_report(v1, 62)
+        make_report(v2, 78)
 
         with patch(
             "ideas.services.chat_json",
@@ -158,7 +245,7 @@ class IdeaCrudVersionCompareTests(TestCase):
             empty = self.client.get(url).json()
             self.assertFalse(empty["comparison_available"])
             self.assertIn("v1, v2", empty["next_focus"])
-            report = AnalysisReport.objects.create(idea_version=v1, overall_score=62)
+            report = make_report(v1, 62)
             company = StartupCompany.objects.create(
                 source_name="YC_OSS", external_id="demo", company_name="Demo"
             )
@@ -199,8 +286,8 @@ class IdeaCrudVersionCompareTests(TestCase):
             target_customer="고객1",
             has_mvp=True,
         )
-        r1 = AnalysisReport.objects.create(idea_version=v1, overall_score=60)
-        r2 = AnalysisReport.objects.create(idea_version=v2, overall_score=80)
+        r1 = make_report(v1, 60)
+        r2 = make_report(v2, 80)
 
         v1_risks = [
             SimpleNamespace(pk=1, risk_type="FUNDING_GAP", severity="HIGH", title="초기 자금 부족"),

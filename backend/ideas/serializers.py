@@ -34,6 +34,8 @@ class IdeaVersionSerializer(serializers.ModelSerializer):
             "preparation_stage",
             "has_funding_need",
             "has_mvp",
+            "applicant_context",
+            "supplemental_inputs",
             "structured_keywords",
             "search_queries",
             "missing_fields",
@@ -42,8 +44,42 @@ class IdeaVersionSerializer(serializers.ModelSerializer):
         )
 
 
-class IdeaCreateSerializer(serializers.Serializer):
-    title = serializers.CharField(max_length=150)
+class StrictInputSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            unknown = data.keys() - self.fields.keys()
+            if unknown:
+                raise serializers.ValidationError({key: "지원하지 않는 필드입니다." for key in unknown})
+        return super().to_internal_value(data)
+
+
+class SupplementalAnswerSerializer(StrictInputSerializer):
+    answer_status = serializers.ChoiceField(choices=["ANSWERED", "NONE", "UNKNOWN", "UNANSWERED"])
+    value = serializers.JSONField(allow_null=True, default=None)
+    selected_option = serializers.CharField(required=False, max_length=100)
+
+    def validate(self, attrs):
+        value = attrs["value"]
+        if attrs["answer_status"] == "ANSWERED":
+            if value is None or (isinstance(value, str) and not value.strip()) or value in ([], {}):
+                raise serializers.ValidationError("ANSWERED에는 응답값이 필요합니다.")
+        elif value is not None:
+            raise serializers.ValidationError("ANSWERED 외의 응답값은 null이어야 합니다.")
+        return attrs
+
+
+class SupplementalInputsSerializer(StrictInputSerializer):
+    confirmed_fields = serializers.ListField(child=serializers.CharField(max_length=150), required=False)
+    responses = serializers.DictField(child=SupplementalAnswerSerializer(), default=dict)
+
+
+class ApplicantContextSerializer(StrictInputSerializer):
+    business_region = serializers.CharField(max_length=100, allow_null=True, default=None)
+    founded_on = serializers.DateField(allow_null=True, default=None)
+    team_size = serializers.IntegerField(min_value=1, allow_null=True, default=None)
+
+
+class VersionInputSerializer(serializers.Serializer):
     problem_statement = serializers.CharField()
     solution_summary = serializers.CharField()
     target_customer = serializers.CharField(max_length=200)
@@ -51,10 +87,46 @@ class IdeaCreateSerializer(serializers.Serializer):
     revenue_model = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
     preparation_stage = serializers.ChoiceField(
         choices=IdeaVersion.PreparationStage.choices,
-        default=IdeaVersion.PreparationStage.IDEA,
     )
-    has_funding_need = serializers.BooleanField(default=True)
-    has_mvp = serializers.BooleanField(default=False)
+    has_funding_need = serializers.BooleanField(allow_null=True, default=None)
+    has_mvp = serializers.BooleanField(allow_null=True, default=None)
+    supplemental_inputs = SupplementalInputsSerializer(default=dict)
+    applicant_context = ApplicantContextSerializer(default=dict)
+
+    def validate(self, attrs):
+        responses = attrs["supplemental_inputs"].get("responses", {})
+        for field in ("funding.estimated_cost", "funding.available_budget"):
+            amount = responses.get(field, {}).get("value")
+            if amount is not None and (type(amount) is not int or amount < 0):
+                raise serializers.ValidationError({field: "0 이상의 원화 정수를 입력해 주세요."})
+        funding = responses.get("has_funding_need", {})
+        if funding.get("selected_option") == "COST_NOT_ESTIMATED" and funding["answer_status"] != "UNKNOWN":
+            raise serializers.ValidationError({"has_funding_need": "비용 미산정은 UNKNOWN으로 입력해 주세요."})
+        for key in ("has_mvp", "has_funding_need"):
+            if key in responses:
+                answer = responses[key]
+                value = answer["value"]
+                if answer["answer_status"] == "NONE":
+                    value = False
+                if value is not None and not isinstance(value, bool):
+                    raise serializers.ValidationError({key: "참 또는 거짓으로 입력해 주세요."})
+                if key in self.initial_data and attrs[key] is not value:
+                    raise serializers.ValidationError({key: "보완 답변과 입력값이 다릅니다."})
+                attrs[key] = value
+        if "has_funding_need" not in self.initial_data and not funding:
+            raise serializers.ValidationError({"has_funding_need": "필요, 불필요 또는 비용 미산정을 선택해 주세요."})
+        return attrs
+
+    def snapshot(self, data, user):
+        context = ApplicantContextSerializer(data["applicant_context"]).data
+        return {
+            "applicant_context": {**context, "startup_stage": user.startup_stage},
+            "supplemental_inputs": data["supplemental_inputs"],
+        }
+
+
+class IdeaCreateSerializer(VersionInputSerializer):
+    title = serializers.CharField(max_length=150)
 
     def _clean_text(self, value):
         cleaned = (value or "").strip()
@@ -85,6 +157,7 @@ class IdeaCreateSerializer(serializers.Serializer):
             IdeaVersion.objects.create(
                 idea=idea,
                 version_no=1,
+                **self.snapshot(validated_data, user),
                 problem_statement=validated_data["problem_statement"],
                 solution_summary=validated_data["solution_summary"],
                 target_customer=validated_data["target_customer"],
@@ -177,6 +250,8 @@ class IdeaUpdateSerializer(serializers.Serializer):
         "preparation_stage",
         "has_funding_need",
         "has_mvp",
+        "applicant_context",
+        "supplemental_inputs",
     )
     title = serializers.CharField(max_length=150, required=False)
 
@@ -213,19 +288,7 @@ class IdeaUpdateSerializer(serializers.Serializer):
         return instance
 
 
-class IdeaVersionCreateSerializer(serializers.Serializer):
-    problem_statement = serializers.CharField()
-    solution_summary = serializers.CharField()
-    target_customer = serializers.CharField(max_length=200)
-    core_technology = serializers.CharField(max_length=200, required=False, allow_blank=True, allow_null=True)
-    revenue_model = serializers.CharField(max_length=100, required=False, allow_blank=True, allow_null=True)
-    preparation_stage = serializers.ChoiceField(
-        choices=IdeaVersion.PreparationStage.choices,
-        default=IdeaVersion.PreparationStage.IDEA,
-    )
-    has_funding_need = serializers.BooleanField(default=True)
-    has_mvp = serializers.BooleanField(default=False)
-
+class IdeaVersionCreateSerializer(VersionInputSerializer):
     def create(self, validated_data):
         idea = self.context["idea"]
         with transaction.atomic():
@@ -234,6 +297,7 @@ class IdeaVersionCreateSerializer(serializers.Serializer):
             version = IdeaVersion.objects.create(
                 idea=locked,
                 version_no=next_no,
+                **self.snapshot(validated_data, locked.user),
                 problem_statement=validated_data["problem_statement"].strip(),
                 solution_summary=validated_data["solution_summary"].strip(),
                 target_customer=validated_data["target_customer"].strip(),

@@ -10,8 +10,19 @@
     "company_search_summary", "similar_companies", "trend_snapshot", "market_news", "patent_search",
     "market_tech_analysis", "evaluation_evidence", "external_api_status", "sources"
   ],
+  "if": { "properties": { "schema_version": { "const": "1.0" } } },
+  "then": {
+    "properties": {
+      "idea": {
+        "properties": {
+          "has_funding_need": { "type": "boolean" },
+          "has_mvp": { "type": "boolean" }
+        }
+      }
+    }
+  },
   "properties": {
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "enum": ["1.0", "1.1"] },
     "idea_id": { "$ref": "#/$defs/id" },
     "idea_version_id": { "$ref": "#/$defs/id" },
     "version_no": { "$ref": "#/$defs/id" },
@@ -221,8 +232,8 @@
         "core_technology": { "$ref": "#/$defs/nullableText" },
         "revenue_model": { "$ref": "#/$defs/nullableText" },
         "preparation_stage": { "enum": ["IDEA", "PROTOTYPE", "MVP", "REVENUE"] },
-        "has_funding_need": { "type": "boolean" },
-        "has_mvp": { "type": "boolean" },
+        "has_funding_need": { "type": ["boolean", "null"] },
+        "has_mvp": { "type": ["boolean", "null"] },
         "structured_keywords": {
           "anyOf": [{ "$ref": "#/$defs/keywords" }, { "type": "null" }]
         },

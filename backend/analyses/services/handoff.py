@@ -64,7 +64,7 @@ def build_track_a_handoff(
     """Build a Track A -> Track B handoff payload conforming to docs/source/track-a-handoff.schema.json."""
     now_iso = timezone.localtime(timezone.now()).isoformat(timespec="seconds")
     idea = idea_version.idea
-    user = idea.user
+    context = idea_version.applicant_context
 
     structured_keywords = _normalize_structured_keywords(idea_version.structured_keywords)
     idea_structure_status = "ok" if structured_keywords is not None else "not_requested"
@@ -86,7 +86,7 @@ def build_track_a_handoff(
     else:
         comparison_status = "partial" if recommendation_result.matches else "not_requested"
 
-    raw_stage = getattr(user, "startup_stage", None)
+    raw_stage = context.get("startup_stage")
     startup_stage = raw_stage if raw_stage in {"PRE_STARTUP", "EARLY", "GROWTH", "ETC"} else None
 
     embedding_payload = None
@@ -270,9 +270,12 @@ def build_track_a_handoff(
             "criterion": "tech_readiness",
             "status": "insufficient",
             "facts": [],
-            "missing_evidence": ["MVP 구현 여부 및 기술 검증 지표가 확인되지 않았습니다."],
+            "missing_evidence": [
+                "MVP 보유 여부가 미확인입니다." if idea_version.has_mvp is None
+                else "MVP 미보유로 기술 검증 지표가 부족합니다."
+            ],
         }
-        if not idea_version.has_mvp
+        if idea_version.has_mvp is not True
         else {
             "criterion": "tech_readiness",
             "status": "not_assessed",
@@ -326,7 +329,7 @@ def build_track_a_handoff(
     ]
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "idea_id": idea.pk,
         "idea_version_id": idea_version.pk,
         "version_no": idea_version.version_no,
@@ -339,17 +342,17 @@ def build_track_a_handoff(
             "core_technology": _non_empty(idea_version.core_technology),
             "revenue_model": _non_empty(idea_version.revenue_model),
             "preparation_stage": idea_version.preparation_stage,
-            "has_funding_need": bool(idea_version.has_funding_need),
-            "has_mvp": bool(idea_version.has_mvp),
+            "has_funding_need": idea_version.has_funding_need,
+            "has_mvp": idea_version.has_mvp,
             "structured_keywords": structured_keywords,
             "search_queries": _normalize_search_queries(idea_version.search_queries),
             "missing_fields": _normalize_missing_fields(idea_version.missing_fields),
         },
         "applicant_context": {
             "startup_stage": startup_stage,
-            "business_region": None,
-            "founded_on": None,
-            "team_size": None,
+            "business_region": context.get("business_region"),
+            "founded_on": context.get("founded_on"),
+            "team_size": context.get("team_size"),
         },
         "idea_embedding": embedding_payload,
         "processing_status": {

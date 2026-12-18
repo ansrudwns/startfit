@@ -35,8 +35,10 @@ class IdeaVersion(models.Model):
     preparation_stage = models.CharField(
         max_length=30, choices=PreparationStage.choices, default=PreparationStage.IDEA
     )
-    has_funding_need = models.BooleanField(default=True)
-    has_mvp = models.BooleanField(default=False)
+    has_funding_need = models.BooleanField(null=True, blank=True, default=None)
+    has_mvp = models.BooleanField(null=True, blank=True, default=None)
+    supplemental_inputs = models.JSONField(default=dict, blank=True)
+    applicant_context = models.JSONField(default=dict, blank=True)
     structured_keywords = models.JSONField(default=dict, blank=True)
     search_queries = models.JSONField(default=dict, blank=True)
     missing_fields = models.JSONField(default=list, blank=True)

@@ -78,6 +78,7 @@ class IdeaAnalyzeView(APIView):
             "idea_id": summary["idea_id"],
             "version_no": summary["version_no"],
             "status": summary["status"],
+            "track_b_status": summary["track_b_status"],
             "cached": cached,
             "overall_score": summary["overall_score"],
             "company_scoring_mode": summary["company_scoring_mode"],
