@@ -40,16 +40,17 @@ def _build_idea_embedding_input(idea_version) -> str:
 
 
 def get_reusable_report(idea_version) -> AnalysisReport | None:
-    """Return latest completed report only if its structured snapshot & embedding remain fresh."""
+    """Reuse the latest valid Track A output without promoting it to a final report."""
     existing = (
         AnalysisReport.objects.filter(
             idea_version=idea_version,
-            status=AnalysisReport.Status.COMPLETED,
         )
         .order_by("-created_at", "-pk")
         .first()
     )
-    if existing is None:
+    if existing is None or existing.status not in (
+        AnalysisReport.Status.TRACK_A_COMPLETED, AnalysisReport.Status.COMPLETED
+    ) or existing.track_b_status == AnalysisReport.TrackBStatus.FAILED:
         return None
 
     handoff = existing.track_a_handoff if isinstance(existing.track_a_handoff, dict) else {}
@@ -58,18 +59,19 @@ def get_reusable_report(idea_version) -> AnalysisReport | None:
     current_kw = _normalize_structured_keywords(idea_version.structured_keywords)
     current_sq = _normalize_search_queries(idea_version.search_queries)
 
-    if snapshot is None:
-        if current_kw is not None or current_sq["patent_queries"] or current_sq["trend_queries"]:
+    if snapshot is None or handoff.get("schema_version") != "1.1":
+        return None
+    for key in ("has_mvp", "has_funding_need"):
+        if key not in snapshot or snapshot[key] is not getattr(idea_version, key):
             return None
-    else:
-        if snapshot.get("title") != idea_version.idea.title:
-            return None
-        if snapshot.get("missing_fields", []) != _normalize_missing_fields(idea_version.missing_fields):
-            return None
-        if snapshot.get("structured_keywords") != current_kw:
-            return None
-        if snapshot.get("search_queries") != current_sq:
-            return None
+    if snapshot.get("title") != idea_version.idea.title:
+        return None
+    if snapshot.get("missing_fields", []) != _normalize_missing_fields(idea_version.missing_fields):
+        return None
+    if snapshot.get("structured_keywords") != current_kw:
+        return None
+    if snapshot.get("search_queries") != current_sq:
+        return None
 
     if handoff.get("company_scoring_mode") == "hybrid" and not is_valid_embedding(
         idea_version.embedding_vector
@@ -154,7 +156,7 @@ def run_idea_analysis(
     with transaction.atomic():
         report = AnalysisReport.objects.create(
             idea_version=idea_version,
-            status=AnalysisReport.Status.COMPLETED,
+            status=AnalysisReport.Status.TRACK_A_COMPLETED,
             overall_score=None,
             score_breakdown={},
             executive_summary=executive_summary,

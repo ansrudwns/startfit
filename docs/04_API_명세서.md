@@ -107,7 +107,7 @@
 | **Method** | `POST` |
 | **Endpoint** | `/api/v1/accounts/signup/` |
 | **설명** | 신규 사용자 계정을 생성하고 기본 창업 준비 단계 및 관심 산업을 등록한다. |
-| **Request** | JSON Body (`username`, `email`, `password1`, `password2`, `nickname`, `startup_stage`, `interest_fields`) |
+| **Request** | JSON Body (`username`, `email`, `password1`, `password2`, `nickname`, `startup_stage`, `interest_fields`). `startup_stage`는 직접 선택 필수이며 누락하면 400을 반환한다. |
 | **Response** | `201 Created` (`user` 객체 + `access`, `refresh` JWT 토큰) |
 | **인증 필요 여부** | 불필요 (공개 API) |
 
@@ -214,10 +214,30 @@ Request 예시:
   "core_technology": "LLM RAG 기반 고객문의 분류 및 감성분석 파이프라인",
   "revenue_model": "월간 연동 쇼핑몰·티켓 수 기반 구독(SaaS)",
   "preparation_stage": "IDEA",
-  "has_funding_need": true,
-  "has_mvp": false
+  "has_funding_need": null,
+  "has_mvp": null,
+  "applicant_context": {"business_region": "광주", "founded_on": null, "team_size": 2},
+  "supplemental_inputs": {
+    "responses": {
+      "has_funding_need": {"answer_status": "UNKNOWN", "value": null, "selected_option": "COST_NOT_ESTIMATED"},
+      "has_mvp": {"answer_status": "UNANSWERED", "value": null},
+      "funding.available_budget": {"answer_status": "ANSWERED", "value": 0}
+    },
+    "confirmed_fields": ["funding.available_budget"]
+  }
 }
 ```
+**아이디어 등록과 새 버전 생성에 같은 입력 규칙을 적용한다.**
+
+- 제품 준비 단계 `preparation_stage`는 직접 선택한다. `has_mvp`는 생략할 수 있으며 생략과 `null`은 미확인, `false`는 미보유다. `IDEA`와 보유(`true`), `MVP`와 미보유(`false`) 조합은 `400`을 반환한다. 화면에서 두 값을 다시 확인하도록 안내한다.
+- 자금 지원 필요 여부는 세 선택지 중 하나를 받는다. 지원 필요와 현재 예산으로 진행은 `has_funding_need`에 각각 `true`, `false`를 보내거나 보완 답변에 `ANSWERED`와 불리언 값을 보낸다. 기본 입력과 보완 답변을 함께 보내면 두 값이 일치해야 한다.
+- 비용 미산정 선택 시 위 예시처럼 `supplemental_inputs.responses.has_funding_need`에 `answer_status=UNKNOWN`, `selected_option=COST_NOT_ESTIMATED`를 함께 보낸다. 이 경우 최상위 `has_funding_need`는 생략하거나 `null`로 보낸다. 선택 정보 없이 `null`만 보내거나 자금 질문을 건너뛰면 `400`을 반환한다.
+- 기존 버전의 구조화·분석 요청도 위 두 기준을 먼저 확인한다. 오류 시 `error.details.has_mvp` 또는 `error.details.has_funding_need`로 안내하며 AI 한도를 차감하지 않는다. 과거 버전이나 보고서는 수정하지 않고, 확인한 답변으로 새 버전을 등록해 분석한다.
+- `applicant_context`는 선택이다. 사업장 지역, 설립일(YYYY-MM-DD), 팀 규모(1 이상 정수)는 미확인 시 `null`이다. 서버가 버전 생성 당시 프로필의 창업 단계를 추가한다. 기존 버전과 보고서는 프로필 변경의 영향을 받지 않는다.
+- `supplemental_inputs.responses`는 질문별 객체다. `ANSWERED`에는 실제 값을 넣고 `NONE`(없음), `UNKNOWN`(모름), `UNANSWERED`(미응답)에는 `null`을 쓴다. `funding.estimated_cost`와 `funding.available_budget`은 0 이상 정수(원)다. 원래 선택은 `selected_option`, 직접 확인한 경로는 `confirmed_fields`에 담을 수 있다.
+- 새 버전은 입력 전체를 전송한다. 보완 답변을 자동으로 복사하지 않는다. 기존 DB에서 응답 출처가 불명확한 종전 기본값은 `null`로 변환하고 원래 값은 조회용 `supplemental_inputs.legacy_unverified`에 보관한다. 새 버전에 이 키를 보내지 않는다.
+- Track A 1.1은 MVP와 자금 키를 모두 포함하며 값으로 `null`을 허용한다. 기존 1.0은 불리언만 허용한다. 보완 입력은 동일 버전에서 별도로 조회하며 Track A JSON에 추가하지 않는다.
+
 Response 예시 (`201 Created`):
 ```json
 {
@@ -243,7 +263,7 @@ Response 예시 (`201 Created`):
 | **설명** | 로그인 사용자가 소유한 아이디어 목록과 버전 이력(`versions`)을 조회하거나, 제목 수정 및 삭제한다. |
 | **Request** | `PATCH`: `{"title": "수정된 아이디어 제목"}` |
 | **제목 변경** | 제목이 바뀌면 모든 버전의 구조화 결과와 임베딩을 초기화한다. 다음 분석에서 새 제목으로 다시 계산한다. 기존 보고서는 이력으로 보존하며, 보고서 상세에는 분석 당시 저장한 제목을 표시한다. |
-| **Response** | `200 OK` (상세 조회 시 `versions` 배열 + 최신 `latest_report_id` 반환) / `204 No Content` (`DELETE`) |
+| **Response** | `200 OK` (상세 조회 시 `versions` 배열 + 최근 최종 보고서의 `latest_report_id` 반환) / `204 No Content` (`DELETE`) |
 | **인증 필요 여부** | 필요 (소유자 본인만 접근 가능) |
 
 #### 7. AI 기반 아이디어 구조화 API (Step 02)
@@ -292,7 +312,7 @@ Response 예시 (`200 OK`):
 | **설명** | 분석 보고서 피드백을 반영해 개선 버전(`v2`)을 생성하고, 두 버전 간 점수·리스크·유사기업 변화를 비교한다. |
 | **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
 | **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
-| **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 완료 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. |
+| **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 최종 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. 리스크 조회가 불가능하면 건수는 `null`이다. 정상 조회 후 고위험이 없을 때만 0이다. |
 | **인증 필요 여부** | 필요 (소유자 전용). AI 요약을 요청할 때만 `ai_analysis` 한도를 차감한다. |
 
 Response 예시 (`GET /compare/`, `200 OK`):
@@ -317,7 +337,8 @@ Response 예시 (`GET /compare/`, `200 OK`):
 | --- | --- |
 | **Method** | `POST` |
 | **Endpoint** | `/api/v1/ideas/{idea_id}/analyze/` |
-| **설명** | 지정 버전(`version_no`)에 대해 `.npz` 고속 코사인 유사 기업 추천, `ThreadPoolExecutor` 병렬 외부 API(네이버 트렌드·뉴스·KIPRIS) 조회(타임아웃 시 부분 Fallback), 5대 리스크 진단, 맞춤 지원사업/특허 추천 및 종합 보고서를 생성한다. 동일 버전의 완료 보고서가 이미 있고 `force_refresh=false`이면 AI 재호출 없이 기존 보고서를 반환한다. |
+| **설명** | 현재는 유사 기업과 시장·기술 근거를 수집해 Track A 보고서를 저장한다. `force_refresh=false`이면 현재 버전의 입력과 일치하는 최신 1.1 결과를 재사용한다. |
+| **상태** | 분석 실행·목록·상세의 `status=TRACK_A_COMPLETED`는 중간 결과다. `track_b_status`는 `NOT_STARTED`, `PENDING`, `FAILED`, `COMPLETED` 중 하나다. `status=COMPLETED`는 Track B까지 마친 최종 보고서에만 사용한다. 점수와 캐시 적중 여부로 완료를 판단하지 않는다. |
 | **Request** | JSON Body (`{ "version_no": 1, "force_refresh": false }`) |
 | **Response** | **신규 분석 생성: `201 Created`** (`cached: false`) / **기존 보고서 캐시 재사용: `200 OK`** (`cached: true`) |
 | **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` 적용. `cached=true`이면 한도를 차감하지 않음) |
@@ -328,9 +349,10 @@ Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"c
   "report_id": 45,
   "idea_id": 12,
   "version_no": 1,
-  "status": "COMPLETED",
+  "status": "TRACK_A_COMPLETED",
+  "track_b_status": "NOT_STARTED",
   "cached": false,
-  "overall_score": 68,
+  "overall_score": null,
   "external_api_status": {
     "naver_trend": "ok",
     "naver_news": "ok",
@@ -355,6 +377,8 @@ Response 예시 (`200 OK`):
 ```json
 {
   "id": 45,
+  "status": "COMPLETED",
+  "track_b_status": "COMPLETED",
   "idea_title": "중소 이커머스 셀러용 AI 리뷰·CS 자동 분석 SaaS",
   "version_no": 1,
   "overall_score": 68,

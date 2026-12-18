@@ -18,6 +18,14 @@ class AccountsAuthProfileFollowTests(TestCase):
             interest_fields=["FinTech"],
         )
 
+    def test_signup_requires_explicit_stage(self):
+        response = self.client.post("/api/v1/accounts/signup/", {
+            "username": "newfounder", "email": "new@example.com", "nickname": "대표",
+            "password1": "Startup!2026", "password2": "Startup!2026",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("startup_stage", response.json()["error"]["details"])
+
     def test_signup_login_refresh_and_logout_blacklist(self):
         signup_res = self.client.post(
             "/api/v1/accounts/signup/",
@@ -48,6 +56,7 @@ class AccountsAuthProfileFollowTests(TestCase):
                 "password1": "Startup!2026",
                 "password2": "Startup!2026",
                 "nickname": "중복",
+                "startup_stage": "EARLY",
             },
             format="json",
         )
@@ -160,6 +169,7 @@ class AccountsAuthProfileFollowTests(TestCase):
                 "password1": "Startup!2026",
                 "password2": "Startup!2026",
                 "nickname": "유니코드",
+                "startup_stage": "EARLY",
             },
             format="json",
         )

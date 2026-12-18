@@ -38,7 +38,7 @@ class SignupSerializer(serializers.Serializer):
     password2 = serializers.CharField(write_only=True, min_length=8)
     nickname = serializers.CharField(max_length=50)
     startup_stage = serializers.ChoiceField(
-        choices=User.StartupStage.choices, default=User.StartupStage.PRE_STARTUP
+        choices=User.StartupStage.choices
     )
     interest_fields = serializers.JSONField(required=False, default=list)
 

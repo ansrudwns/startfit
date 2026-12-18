@@ -161,6 +161,27 @@ class TrackARecommendationTests(TestCase):
             self.schema, format_checker=jsonschema.FormatChecker()
         )
 
+    def test_nullable_handoff_preserves_snapshot_and_legacy_schema(self):
+        self.version.has_mvp = self.version.has_funding_need = None
+        self.version.applicant_context = {
+            "startup_stage": "GROWTH", "business_region": "서울",
+            "team_size": 3, "founded_on": "2025-12-01",
+        }
+        result = recommend_similar_companies(self.version, idea_embedding=None)
+        payload = build_track_a_handoff(self.version, result, idea_embedding=None)
+        self.assertEqual(payload["schema_version"], "1.1")
+        self.assertEqual(payload["applicant_context"], self.version.applicant_context)
+        self.assertNotIn("supplemental_inputs", payload)
+        self.validator.validate(payload)
+        for key in ("has_mvp", "has_funding_need"):
+            self.assertIsNone(payload["idea"][key])
+        payload["schema_version"] = "1.0"
+        self.assertFalse(self.validator.is_valid(payload))
+        payload["idea"]["has_mvp"] = False
+        self.assertFalse(self.validator.is_valid(payload))
+        legacy = json.loads(SCHEMA_PATH.with_name("track-a-handoff.example.json").read_text(encoding="utf8"))
+        self.validator.validate(legacy)
+
     def test_hybrid_scoring_balanced_top5_and_schema_validation(self):
         result = recommend_similar_companies(
             self.version,
@@ -258,6 +279,8 @@ class TrackARecommendationTests(TestCase):
             self.assertEqual(res_create.status_code, 201)
             body = res_create.json()
             self.assertFalse(body["cached"])
+            self.assertEqual(body["status"], "TRACK_A_COMPLETED")
+            self.assertEqual(body["track_b_status"], "NOT_STARTED")
             self.assertFalse(body["is_fallback"])
             self.assertEqual(body["company_scoring_mode"], "hybrid")
             self.assertEqual(body["similar_company_count"], 5)
@@ -272,6 +295,7 @@ class TrackARecommendationTests(TestCase):
             )
             self.assertEqual(res_cached.status_code, 200)
             self.assertTrue(res_cached.json()["cached"])
+            self.assertEqual(res_cached.json()["status"], "TRACK_A_COMPLETED")
             self.assertEqual(res_cached.json()["report_id"], report_id)
             self.assertEqual(mock_embed.call_count, 1)
 

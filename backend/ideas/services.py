@@ -12,20 +12,22 @@ COMPARE_FIELDS = (
     ("preparation_stage", "준비 단계"),
     ("has_funding_need", "자금 지원 필요"),
     ("has_mvp", "MVP 보유"),
+    ("supplemental_inputs", "보완 답변"),
+    ("applicant_context", "신청자 정보"),
 )
 
 AI05_SYSTEM_PROMPT = (
     "당신은 창업 아이디어 피벗 코치입니다. 두 버전(Base vs Target)의 아이디어 변경 항목과 "
     "분석 보고서·유사 기업 변화를 비교하여, 어떤 보완이 이루어졌는지와 다음 실행 과제를 "
-    "사실 기반으로 2~3문장 JSON으로 요약하십시오. 확인되지 않은 점수나 사실을 지어내지 마십시오."
+    "사실 기반으로 2~3문장 JSON으로 요약하십시오. null은 미확인이며 리스크 0건이나 해결을 뜻하지 않습니다. 확인되지 않은 점수나 사실을 지어내지 마십시오."
 )
 
 
-def _extract_high_risks(report) -> list[str]:
+def _extract_high_risks(report) -> list[str] | None:
     """Safely extract HIGH-severity risk_type codes when Track B IdeaRiskGap relation exists."""
     rel = getattr(report, "risk_gaps", None) or getattr(report, "ideariskgap_set", None)
     if rel is None:
-        return []
+        return None
     labels = []
     seen = set()
     for item in rel.all():
@@ -48,7 +50,7 @@ def _extract_high_risks(report) -> list[str]:
 
 def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
     report = get_reusable_report(idea_version)
-    if report is None:
+    if report is None or report.status != report.Status.COMPLETED:
         return (
             {
                 "version_no": idea_version.version_no,
@@ -70,9 +72,9 @@ def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
             "overall_score": report.overall_score,
             "similar_company_count": len(top_names),
             "top_company_names": top_names,
-            "high_risk_count": len(high_risks),
+            "high_risk_count": len(high_risks) if high_risks is not None else None,
         },
-        high_risks,
+        high_risks or [],
     )
 
 
@@ -115,12 +117,13 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
             "resolved_risks": [],
             "remaining_risks": [],
             "ai_diff_summary": f"입력 항목 {len(changed_fields)}개가 변경되었습니다. 분석 결과는 아직 비교할 수 없습니다.",
-            "next_focus": f"{', '.join(missing)} 분석을 먼저 실행해 주세요.",
+            "next_focus": f"{', '.join(missing)} 최종 보고서가 필요합니다.",
             "is_fallback": True,
         }
 
+    risk_available = all(snap["high_risk_count"] is not None for snap in (base_snap, target_snap))
     target_risk_set = set(target_high_risks)
-    resolved_risks = [risk for risk in base_high_risks if risk not in target_risk_set]
+    resolved_risks = [risk for risk in base_high_risks if risk_available and risk not in target_risk_set]
     remaining_risks = list(target_high_risks)
 
     if base_snap["overall_score"] is not None and target_snap["overall_score"] is not None:
@@ -138,15 +141,24 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
     is_fallback = True
 
     if use_ai:
+        prompt_changes = [
+            change if change["field"] not in {"supplemental_inputs", "applicant_context"}
+            else {"field": change["field"], "label": change["label"]}
+            for change in changed_fields
+        ]
         if before_ai is not None:
             before_ai()
+        risk_summary = (
+            f"해결된 고위험 리스크: {resolved_risks}, 잔여 고위험 리스크: {remaining_risks}"
+            if risk_available else "리스크 비교 자료 없음. 리스크 해결이나 잔여 여부를 판단하지 마세요."
+        )
         user_prompt = (
             f"아이디어명: {idea.title}\n"
             f"기준 버전(v{base_version.version_no}): {json.dumps(base_snap, ensure_ascii=False)}\n"
             f"비교 버전(v{target_version.version_no}): {json.dumps(target_snap, ensure_ascii=False)}\n"
-            f"변경 항목: {json.dumps(changed_fields, ensure_ascii=False)}\n"
+            f"변경 항목: {json.dumps(prompt_changes, ensure_ascii=False)}\n"
             f"신규 진입 유사기업: {added_companies}, 제외된 유사기업: {removed_companies}\n"
-            f"해결된 고위험 리스크: {resolved_risks}, 잔여 고위험 리스크: {remaining_risks}\n\n"
+            f"{risk_summary}\n\n"
             '출력 JSON: {"ai_diff_summary": "...", "next_focus": "..."}'
         )
         ai_res = chat_json(
@@ -176,7 +188,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
                 "분석 실행 시점이나 외부 데이터 기준 차이를 확인할 수 있습니다."
             )
 
-        if not target_version.has_mvp:
+        if target_version.has_mvp is False:
             next_focus = "핵심 기능 시제품(MVP) 검증 지표와 초기 고객 반응을 확보해 다음 버전에 반영하세요."
         else:
             next_focus = "변경된 포지셔닝을 바탕으로 유사 기업과의 차별화 가설을 고객 인터뷰로 검증하세요."

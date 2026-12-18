@@ -7,13 +7,23 @@ from ideas.models import IdeaVersion
 class AnalysisReport(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "진행 중"
+        TRACK_A_COMPLETED = "TRACK_A_COMPLETED", "Track A"
         COMPLETED = "COMPLETED", "완료"
         FAILED = "FAILED", "실패"
 
+    class TrackBStatus(models.TextChoices):
+        NOT_STARTED = "NOT_STARTED"
+        PENDING = "PENDING"
+        FAILED = "FAILED"
+        COMPLETED = "COMPLETED"
+
+    track_b_status = models.CharField(
+        max_length=20, choices=TrackBStatus.choices, default=TrackBStatus.NOT_STARTED
+    )
     idea_version = models.ForeignKey(
         IdeaVersion, on_delete=models.CASCADE, related_name="reports"
     )
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.COMPLETED)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     overall_score = models.IntegerField(blank=True, null=True)
     score_breakdown = models.JSONField(default=dict, blank=True)
     executive_summary = models.TextField(blank=True)
@@ -31,6 +41,12 @@ class AnalysisReport(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(status="COMPLETED") | models.Q(track_b_status="COMPLETED"),
+                name="final_report_requires_track_b",
+            )
+        ]
 
     def __str__(self):
         return f"Report #{self.pk} ({self.idea_version})"
