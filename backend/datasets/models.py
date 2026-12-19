@@ -117,3 +117,62 @@ class PatentSearchCacheItem(models.Model):
                 fields=["cache", "patent"], name="unique_patent_cache_item"
             ),
         ]
+
+
+class SupportProgram(models.Model):
+    class Source(models.TextChoices):
+        KSTARTUP = "KSTARTUP", "K-Startup"
+        BIZINFO = "BIZINFO", "기업마당"
+
+    class Category(models.TextChoices):
+        FUNDING = "FUNDING", "사업화·자금"
+        RND = "RND", "기술개발"
+        PROTOTYPE = "PROTOTYPE", "시제품"
+        MENTORING = "MENTORING", "멘토링·교육"
+        GLOBAL = "GLOBAL", "해외진출"
+
+    class TargetStage(models.TextChoices):
+        PRE_STARTUP = "PRE_STARTUP", "예비창업"
+        EARLY = "EARLY", "초기창업"
+        GROWTH = "GROWTH", "성장"
+        ALL = "ALL", "전체"
+
+    source_name = models.CharField(max_length=30, choices=Source.choices)
+    external_id = models.CharField(max_length=100)
+    title = models.CharField(max_length=300, db_index=True)
+    organization_name = models.CharField(max_length=150, blank=True, null=True)
+    program_category = models.CharField(max_length=30, choices=Category.choices, blank=True, null=True, db_index=True)
+    target_stage = models.CharField(max_length=30, choices=TargetStage.choices, blank=True, null=True)
+    eligibility_summary = models.TextField(blank=True)
+    apply_start_date = models.DateField(blank=True, null=True)
+    apply_end_date = models.DateField(blank=True, null=True, db_index=True)
+    is_always_open = models.BooleanField(default=False)
+    detail_url = models.URLField(max_length=500, blank=True, null=True, validators=[public_url])
+    hashtags = models.JSONField(default=list, blank=True)
+    embedding_vector = models.JSONField(blank=True, null=True)
+    source_payload = models.JSONField(default=dict, blank=True)
+    collected_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-apply_start_date", "-collected_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["source_name", "external_id"], name="unique_program_source_id"),
+        ]
+
+    @property
+    def normalization(self):
+        payload = self.source_payload if isinstance(self.source_payload, dict) else {}
+        value = payload.get("normalization", {})
+        return value if isinstance(value, dict) else {}
+
+    @property
+    def application_status(self):
+        from .services.program_status import application_status
+        return application_status(
+            self.apply_start_date, self.apply_end_date, self.is_always_open,
+            self.normalization.get("recruiting_flag"), timezone.localdate(),
+            self.normalization.get("period_valid") is True,
+        )
+
+    def __str__(self):
+        return self.title

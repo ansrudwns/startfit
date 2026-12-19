@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from .views import (
     AnalysisReportCompanyListView,
@@ -9,6 +9,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("", include("analyses.track_b.urls")),
     path("ideas/<int:idea_id>/structure/", IdeaStructureView.as_view(), name="idea-structure"),
     path("ideas/<int:idea_id>/analyze/", IdeaAnalyzeView.as_view(), name="idea-analyze"),
     path("ideas/<int:idea_id>/reports/", IdeaReportListView.as_view(), name="idea-report-list"),

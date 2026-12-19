@@ -150,20 +150,22 @@ Table datasets_supportprogram {
   source_name varchar(30) [not null, note: 'KSTARTUP | BIZINFO']
   external_id varchar(100) [not null]
   title varchar(300) [not null]
-  organization_name varchar(150) [not null]
-  program_category varchar(30) [not null, note: 'FUNDING | RND | PROTOTYPE | MENTORING | GLOBAL']
-  target_stage varchar(30) [not null, default: 'ALL']
+  organization_name varchar(150) [note: '미확인 NULL']
+  program_category varchar(30) [note: 'FUNDING | RND | PROTOTYPE | MENTORING | GLOBAL']
+  target_stage varchar(30) [note: 'PRE_STARTUP | EARLY | GROWTH | ALL, 미확인 NULL']
   eligibility_summary text [not null]
   apply_start_date date
   apply_end_date date
   is_always_open boolean [not null, default: false]
-  detail_url varchar(500) [not null]
+  detail_url varchar(500) [note: '미확인 NULL']
   hashtags json [not null]
   embedding_vector json
+  source_payload json [not null, note: 'raw 원천 필드 / normalization 정제 정보 / eligibility_source 공식 대상·제외 본문 및 근거']
   collected_at datetime [not null]
 
   indexes {
     (source_name, external_id) [unique]
+    title
     program_category
     apply_end_date
   }
@@ -210,10 +212,11 @@ Table datasets_patentsearchcache_patents {
 Table analyses_analysisreport {
   id bigint [pk, increment]
   idea_version_id bigint [not null, ref: > ideas_ideaversion.id]
-  status varchar(20) [not null, default: 'PENDING', note: 'PENDING, TRACK_A_COMPLETED, COMPLETED, FAILED. 최종 완료 시 Track B 완료 필수']
-  track_b_status varchar(20) [not null, default: 'NOT_STARTED', note: 'NOT_STARTED, PENDING, FAILED, COMPLETED']
-  track_a_handoff json [not null, note: '기본 {}. Track A 전달본']
-  overall_score int [null, note: '미산출 또는 보류']
+  status varchar(20) [not null, default: 'PENDING', note: 'TRACK_A_COMPLETED is intermediate; final COMPLETED requires Track B COMPLETED']
+  track_b_status varchar(20) [not null, default: 'NOT_STARTED']
+  track_a_handoff json [not null]
+  track_b_result json [not null, note: '{} means not persisted; immutable calculation snapshot plus source fingerprint']
+  overall_score int [note: 'NULL until final evaluation']
   score_breakdown json [not null]
   executive_summary text [not null]
   market_tech_analysis json [not null]
@@ -259,6 +262,10 @@ Table analyses_ideariskgap {
   evidence_fact text [not null]
   hypothesis_detail text [not null]
   priority_rank int [not null]
+
+  indexes {
+    (report_id, risk_type) [unique]
+  }
 }
 
 Table analyses_actionrecommendation {
@@ -267,14 +274,22 @@ Table analyses_actionrecommendation {
   risk_gap_id bigint [ref: > analyses_ideariskgap.id]
   support_program_id bigint [ref: > datasets_supportprogram.id]
   patent_id bigint [ref: > datasets_patentrecord.id]
+  task_key varchar(250) [not null]
+  task_fingerprint varchar(64) [not null]
+  details json [not null]
+  is_active boolean [not null, default: true, note: 'Unique (report_id, task_key) where active; inactive revisions retain progress']
   action_type varchar(30) [not null, note: 'SUPPORT_PROGRAM | RND_PROGRAM | PATENT_REVIEW | BENCHMARK_TASK | MARKET_VALIDATION']
   title varchar(250) [not null]
   description text [not null]
   match_reason text [not null]
-  relevance_score float [not null]
+  relevance_score float [note: 'NULL for unscored generic tasks, otherwise 0..1']
   priority_rank int [not null]
   is_completed boolean [not null, default: false]
-  completed_at datetime
+  completed_at datetime [note: 'Required iff is_completed=true']
+
+  indexes {
+    (report_id, task_key, task_fingerprint) [unique]
+  }
 }
 
 Table community_post {

@@ -410,3 +410,18 @@ class PatentSearchTests(TestCase):
         self.assertEqual(res["patents"], [])
         self.assertEqual(PatentRecord.objects.count(), 0)
         self.assertEqual(PatentSearchCache.objects.count(), 0)
+
+
+class KiprisLogRedactionTests(TestCase):
+    def test_request_exception_logs_do_not_include_authentication_urls(self):
+        from datasets.services.kipris_client import search_patents
+        error = requests.ConnectionError("https://example.test/api?ServiceKey=private-test-marker")
+        with patch.dict("os.environ", {"KIPRIS_API_KEY": "dummy-api-key"}), patch(
+            "datasets.services.kipris_client.requests.get", side_effect=error
+        ), self.assertLogs("datasets.services.kipris_client", level="WARNING") as captured:
+            result = search_patents("로그검수", use_cache=False)
+        messages = "\n".join(captured.output)
+        self.assertNotIn("private-test-marker", messages)
+        self.assertNotIn("ServiceKey", messages)
+        self.assertIn("ConnectionError", messages)
+        self.assertIsNone(result["match_count"])
