@@ -1,10 +1,12 @@
 <script setup>
-import { reactive, ref } from "vue";
+import { nextTick, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { authDestination } from "../../router";
 import { useAuthStore } from "../../stores/auth";
 import { apiError } from "../../api/client";
 import AppIcon from "./AppIcon.vue";
 import { usePreview } from "../../composables/usePreview";
+
 const props = defineProps({ signup: Boolean });
 const route = useRoute();
 const router = useRouter();
@@ -17,44 +19,76 @@ const fields = reactive({
   nickname: "",
   password2: "",
   startup_stage: "",
+  interest_fields: [],
 });
+const industries = [
+  "AI/ML",
+  "SaaS/Cloud",
+  "FinTech",
+  "Commerce/Platform",
+  "EdTech",
+  "DevTools/Infra",
+  "Security",
+  "Data/Analytics",
+  "Content/Media",
+  "Digital Health",
+];
 const busy = ref(false);
 const error = ref("");
+const errors = ref({});
+const form = ref(null);
+
+function toggleInterest(tag) {
+  errors.value.interest_fields = "";
+  const selected = fields.interest_fields;
+  fields.interest_fields = selected.includes(tag)
+    ? selected.filter((item) => item !== tag)
+    : [...selected, tag];
+}
+
+async function showErrors(details) {
+  for (const [key, messages] of Object.entries(details || {})) {
+    const name = key === "password1" ? "password" : key;
+    if (Object.hasOwn(fields, name))
+      errors.value[name] = Array.isArray(messages)
+        ? messages.join(" ")
+        : messages;
+  }
+  await nextTick();
+  form.value?.querySelector('[aria-invalid="true"]')?.focus();
+}
+
 async function submit() {
+  if (busy.value) return;
   error.value = "";
+  errors.value = {};
   if (isPreview.value) {
     error.value =
       "화면 검수 모드에서는 실제 가입·로그인을 실행하지 않아요. 상단의 검수 종료 후 이용해주세요.";
     return;
   }
   if (props.signup && fields.password !== fields.password2) {
-    error.value = "비밀번호가 일치하지 않아요.";
+    await showErrors({ password2: "비밀번호가 일치하지 않아요." });
     return;
   }
   busy.value = true;
   try {
     const payload = props.signup
       ? {
-          username: fields.username,
-          email: fields.email,
-          nickname: fields.nickname,
+          username: fields.username.trim(),
+          email: fields.email.trim(),
+          nickname: fields.nickname.trim(),
           password1: fields.password,
           password2: fields.password2,
           startup_stage: fields.startup_stage,
+          interest_fields: fields.interest_fields,
         }
-      : { username: fields.username, password: fields.password };
+      : { username: fields.username.trim(), password: fields.password };
     await auth.authenticate(props.signup ? "signup" : "login", payload);
-    const target =
-      typeof route.query.redirect === "string" &&
-      /^\/(?!\/)/.test(route.query.redirect) &&
-      !/^\/(login|signup)(\?|$)/.test(route.query.redirect)
-        ? route.query.redirect
-        : props.signup
-          ? "/ideas"
-          : "/mypage";
-    await router.replace(target);
+    await router.replace(authDestination(router, route.query.redirect));
   } catch (e) {
-    error.value = apiError(e);
+    await showErrors(e.response?.data?.error?.details);
+    if (!Object.keys(errors.value).length) error.value = apiError(e);
   } finally {
     fields.password = "";
     fields.password2 = "";
@@ -62,6 +96,7 @@ async function submit() {
   }
 }
 </script>
+
 <template>
   <section class="container inner-page auth-page">
     <div class="page-heading">
@@ -75,65 +110,177 @@ async function submit() {
         }}
       </p>
     </div>
-    <form class="panel auth-panel" @submit.prevent="submit">
+    <form
+      ref="form"
+      class="panel auth-panel"
+      :aria-busy="busy"
+      @submit.prevent="submit"
+    >
       <label class="field"
-        >아이디<input
+        >아이디
+        <input
           v-model="fields.username"
           autocomplete="username"
           maxlength="150"
-          required /></label
-      ><template v-if="signup"
-        ><label class="field"
-          >이메일<input
+          required
+          :aria-invalid="!!errors.username"
+          aria-describedby="username-error"
+          @input="errors.username = ''"
+        />
+      </label>
+      <p
+        id="username-error"
+        v-if="errors.username"
+        class="form-error"
+        role="alert"
+      >
+        {{ errors.username }}
+      </p>
+      <template v-if="signup">
+        <label class="field"
+          >이메일
+          <input
             v-model="fields.email"
             type="email"
             autocomplete="email"
-            required /></label
-        ><label class="field"
-          >닉네임<input
+            maxlength="254"
+            required
+            :aria-invalid="!!errors.email"
+            aria-describedby="email-error"
+            @input="errors.email = ''"
+          />
+        </label>
+        <p id="email-error" v-if="errors.email" class="form-error" role="alert">
+          {{ errors.email }}
+        </p>
+        <label class="field"
+          >닉네임
+          <input
             v-model="fields.nickname"
             autocomplete="nickname"
             maxlength="50"
-            required /></label></template
-      ><label class="field"
-        >비밀번호<input
+            required
+            placeholder="커뮤니티에서 사용할 이름"
+            :aria-invalid="!!errors.nickname"
+            aria-describedby="nickname-error"
+            @input="errors.nickname = ''"
+          />
+        </label>
+        <p
+          id="nickname-error"
+          v-if="errors.nickname"
+          class="form-error"
+          role="alert"
+        >
+          {{ errors.nickname }}
+        </p>
+      </template>
+      <label class="field"
+        >비밀번호
+        <input
           v-model="fields.password"
           type="password"
           :autocomplete="signup ? 'new-password' : 'current-password'"
           :minlength="signup ? 8 : undefined"
-          required /></label
-      ><template v-if="signup"
-        ><label class="field"
-          >비밀번호 확인<input
+          required
+          :aria-invalid="!!errors.password"
+          aria-describedby="password-hint password-error"
+          @input="errors.password = errors.password2 = ''"
+        />
+      </label>
+      <p
+        id="password-error"
+        v-if="errors.password"
+        class="form-error"
+        role="alert"
+      >
+        {{ errors.password }}
+      </p>
+      <template v-if="signup">
+        <p id="password-hint" class="field-hint">
+          8자 이상 입력해 주세요. 숫자만 쓰거나 개인정보와 비슷한 비밀번호는
+          사용할 수 없어요.
+        </p>
+        <label class="field"
+          >비밀번호 확인
+          <input
             v-model="fields.password2"
             type="password"
             autocomplete="new-password"
             minlength="8"
-            required /></label
-        ><label class="field"
-          >현재 창업 단계<select v-model="fields.startup_stage" required>
+            required
+            :aria-invalid="!!errors.password2"
+            aria-describedby="confirm-error"
+            @input="errors.password2 = ''"
+          />
+        </label>
+        <p
+          id="confirm-error"
+          v-if="errors.password2"
+          class="form-error"
+          role="alert"
+        >
+          {{ errors.password2 }}
+        </p>
+        <label class="field"
+          >현재 창업 단계
+          <select
+            v-model="fields.startup_stage"
+            required
+            :aria-invalid="!!errors.startup_stage"
+            aria-describedby="stage-hint stage-error"
+            @change="errors.startup_stage = ''"
+          >
             <option disabled value="">직접 선택해주세요</option>
-            <option value="PRE_STARTUP">예비 창업</option>
-            <option value="EARLY">초기 창업</option>
-            <option value="GROWTH">성장 단계</option>
-            <option value="ETC">기타</option></select
-          ><span class="field-hint"
-            >준비 단계에 맞는 지원을 검토할 때 참고해요.</span
-          ></label
-        ></template
-      >
+            <option value="PRE_STARTUP">창업 준비 중</option>
+            <option value="EARLY">초기 사업 운영 중</option>
+            <option value="GROWTH">성장·확장 중</option>
+            <option value="ETC">다른 상황이에요</option>
+          </select>
+        </label>
+        <p
+          id="stage-error"
+          v-if="errors.startup_stage"
+          class="form-error"
+          role="alert"
+        >
+          {{ errors.startup_stage }}
+        </p>
+        <p id="stage-hint" class="field-hint">
+          현재 단계에 맞는 지원사업을 검토할 때 참고해요.
+        </p>
+        <fieldset class="field auth-interests">
+          <legend>
+            관심 분야<span class="optional-label">선택 · 복수 선택 가능</span>
+          </legend>
+          <div>
+            <button
+              v-for="tag in industries"
+              :key="tag"
+              type="button"
+              :aria-pressed="fields.interest_fields.includes(tag)"
+              @click="toggleInterest(tag)"
+            >
+              {{ tag }}
+            </button>
+          </div>
+          <p v-if="errors.interest_fields" class="form-error" role="alert">
+            {{ errors.interest_fields }}
+          </p>
+        </fieldset>
+      </template>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button
         class="button button-primary full-width"
         type="submit"
         :disabled="busy"
       >
-        {{ busy ? "확인하고 있어요…" : signup ? "회원가입" : "로그인"
+        {{ busy ? "확인하고 있어요…" : signup ? "가입하고 시작하기" : "로그인"
         }}<AppIcon :size="17" />
       </button>
       <p class="auth-switch">
-        {{ signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?"
-        }}<RouterLink
+        {{ signup ? "이미 계정이 있나요?" : "아직 계정이 없나요?" }}
+        <RouterLink
           :to="{ path: signup ? '/login' : '/signup', query: route.query }"
           >{{ signup ? "로그인" : "회원가입" }}</RouterLink
         >

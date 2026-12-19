@@ -31,11 +31,28 @@ Table accounts_user_following {
   }
 }
 
+// 아래 대화 초안과 추가 버전 관리 필드는 후속 구현 설계
+Table ideas_ideadraft {
+  id uuid [pk, note: '초안별 UUID']
+  user_id bigint [not null, ref: > accounts_user.id]
+  title varchar(150) [not null, default: '']
+  conversation json [not null, note: 'messages와 summary']
+  inputs json [not null, note: '검토 중인 부분 입력과 보완 응답']
+  revision int [not null, default: 1]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+
+  indexes {
+    (user_id, updated_at)
+  }
+}
+
 Table ideas_startupidea {
   id bigint [pk, increment]
   user_id bigint [not null, ref: > accounts_user.id]
   title varchar(150) [not null]
-  latest_version_no int [not null, default: 1]
+  latest_version_no int [not null, default: 1, note: '남아 있는 최신 버전']
+  last_issued_version_no int [not null, default: 1, note: '발급 이력 최댓값. 삭제 시 유지']
   created_at datetime [not null]
   updated_at datetime [not null]
 
@@ -48,14 +65,20 @@ Table ideas_ideaversion {
   id bigint [pk, increment]
   idea_id bigint [not null, ref: > ideas_startupidea.id]
   version_no int [not null]
+  revision int [not null, default: 1]
+  analysis_started_at datetime [note: '최초 분석 시작 시각']
+  conversation json [not null, note: '비공개 대화와 요약. 기존 버전은 빈 객체']
+  source_draft_id uuid [unique, note: '최초 등록 중복 방지용 UUID. FK 아님']
   problem_statement text [not null]
   solution_summary text [not null]
   target_customer varchar(200) [not null]
   core_technology varchar(200)
   revenue_model varchar(100)
   preparation_stage varchar(30) [not null, default: 'IDEA', note: 'IDEA | PROTOTYPE | MVP | REVENUE']
-  has_funding_need boolean [not null, default: true]
-  has_mvp boolean [not null, default: false]
+  has_funding_need boolean [null, note: '비용 미산정은 null']
+  has_mvp boolean [null, note: '미확인은 null']
+  supplemental_inputs json [not null, note: '기본 {}. 버전별 보완 답변 및 확인 항목']
+  applicant_context json [not null, note: '기본 {}. 버전 생성 시 신청자 문맥']
   structured_keywords json [not null]
   search_queries json [not null, note: 'patent_queries & trend_queries']
   missing_fields json [not null]
@@ -198,7 +221,7 @@ Table analyses_analysisreport {
   executive_summary text [not null]
   market_tech_analysis json [not null]
   evaluation_rationale json [not null]
-  trend_snapshot json [note: '네이버 데이터랩 월별 상대지수(0~100)']
+  trend_snapshot json [null, note: '네이버 데이터랩 월별 상대지수(0~100)']
   external_api_status json [not null, note: '병렬 API 호출 상태 및 Fallback 기록']
   roadmap_summary json [not null]
   data_sources_used json [not null]

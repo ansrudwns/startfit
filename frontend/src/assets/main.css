@@ -316,6 +316,24 @@ textarea {
   background: #9c6ce9;
   transform: translateY(-2px);
 }
+.hero .start-idea {
+  margin-top: 32px;
+  min-width: 168px;
+}
+#app:has(.idea-chat) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+#app:has(.idea-chat) main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#app:has(.idea-chat) .site-footer {
+  display: none;
+}
 .feature-labels {
   display: flex;
   align-items: center;
@@ -1032,6 +1050,46 @@ textarea {
 }
 .auth-panel .full-width {
   margin-top: 30px;
+}
+.auth-notice {
+  background: #21192e;
+  color: #e4d4fc;
+  font-size: 13px;
+  text-align: center;
+  padding: 12px 20px;
+}
+.auth-notice button {
+  margin-left: 12px;
+}
+.auth-panel [aria-invalid="true"] {
+  border-color: #e78da4;
+}
+.auth-interests {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin-inline: 0;
+}
+.auth-interests div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+.auth-interests button {
+  border: 1px solid #403947;
+  border-radius: 20px;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.auth-interests button:hover,
+.auth-interests [aria-pressed="true"] {
+  border-color: var(--purple);
+}
+.auth-interests [aria-pressed="true"] {
+  background: #362058;
+  color: #efdeff;
 }
 .auth-switch {
   font-size: 12px;

@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
 import { usePreview } from "../../composables/usePreview";
@@ -15,6 +15,10 @@ const active = computed(() =>
       : "home",
 );
 const dev = import.meta.env.DEV;
+const authQuery = computed(() =>
+  ["login", "signup"].includes(route.name) ? route.query : {},
+);
+const leaving = ref(false);
 function review() {
   router.push({ path: route.path, query: { ...route.query, preview: "1" } });
 }
@@ -23,10 +27,13 @@ async function leave() {
     await router.replace({ name: "home", query: { preview: "0" } });
     return;
   }
+  if (leaving.value) return;
+  leaving.value = true;
   try {
     await auth.logout();
+    await router.replace("/");
   } finally {
-    await router.push("/");
+    leaving.value = false;
   }
 }
 </script>
@@ -60,15 +67,20 @@ async function leave() {
       <div class="account-nav">
         <template v-if="isPreview || auth.user"
           ><RouterLink to="/mypage" class="quiet-link">마이페이지</RouterLink
-          ><button class="quiet-button" @click="leave">
+          ><button class="quiet-button" :disabled="leaving" @click="leave">
             {{ isPreview ? "검수 종료" : "로그아웃" }}
           </button></template
         >
         <template v-else
           ><button v-if="dev" class="review-trigger" @click="review">
             화면 검수</button
-          ><RouterLink to="/login" class="quiet-link">로그인</RouterLink
-          ><RouterLink to="/signup" class="button button-outline button-small"
+          ><RouterLink
+            :to="{ path: '/login', query: authQuery }"
+            class="quiet-link"
+            >로그인</RouterLink
+          ><RouterLink
+            :to="{ path: '/signup', query: authQuery }"
+            class="button button-outline button-small"
             >회원가입</RouterLink
           ></template
         >

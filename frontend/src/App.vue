@@ -1,6 +1,8 @@
 <script setup>
 import { usePreview } from "./composables/usePreview";
 import AppHeader from "./components/common/AppHeader.vue";
+import { useAuthStore } from "./stores/auth";
+const auth = useAuthStore();
 const { isPreview } = usePreview();
 </script>
 <template>
@@ -12,6 +14,10 @@ const { isPreview } = usePreview();
     >
   </div>
   <main id="main" tabindex="-1">
+    <p v-if="!isPreview && auth.notice" role="status" class="auth-notice">
+      {{ auth.notice }}
+      <button class="quiet-button" @click="auth.notice = ''">닫기</button>
+    </p>
     <RouterView v-slot="{ Component }"
       ><Transition name="page" mode="out-in"
         ><component :is="Component" /></Transition

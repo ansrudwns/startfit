@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, ref } from "vue";
+import IdeaChatView from "./IdeaChatView.vue";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "../stores/workspace";
 import { usePreview } from "../composables/usePreview";
@@ -68,7 +69,8 @@ function save() {
 }
 </script>
 <template>
-  <section class="container inner-page form-page">
+  <IdeaChatView v-if="route.name === 'idea-new'" />
+  <section v-else class="container inner-page form-page">
     <RouterLink to="/ideas" class="back-link"
       ><AppIcon name="back" :size="16" />내 아이디어</RouterLink
     >

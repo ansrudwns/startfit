@@ -63,5 +63,9 @@
 
 ## 편집 원본 및 이미지
 
-- [전체 사용자 원본](source/StartFit_Use%20Case_전체_사용자.drawio) · [이미지](assets/StartFit_Use%20Case_전체_사용자.drawio.png)
-- [추천시스템 원본](source/StartFit_Use%20Case_추천시스템.drawio) · [이미지](assets/StartFit_Use%20Case_추천시스템.drawio.png)
+- [전체 사용자 원본](source/StartFit_Use%20Case_전체_사용자.drawio) · [이미지](assets/StartFit_Use%20Case_전체_사용자.png)
+- [추천시스템 원본](source/StartFit_Use%20Case_추천시스템.drawio) · [이미지](assets/StartFit_Use%20Case_추천시스템.png)
+
+## 아이디어 입력·관리 시나리오
+
+공개 랜딩에서 기능을 선택하고 인증이 필요하면 해당 목적지로 복귀한다. 새 아이디어는 P05에서 대화와 비공개 초안 복구, 답변 정정·삭제, 저장 후 분석을 진행한다. P06에서 분석 전 본문 수정, 새 버전 복사·저장, 버전과 연결 보고서 삭제를 구분한다. 상세 조건은 [화면설계](13_화면설계.md)와 [입력 정책](policies/19_창업자_아이디어_입력_정책.md)을 따른다.
