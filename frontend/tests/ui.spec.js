@@ -14,6 +14,18 @@ test("비로그인 사용자의 비공개 화면은 로그인으로 안내한다
 test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복귀한다", async ({
   page,
 }) => {
+  let revision = 0;
+  await page.route("**/api/v1/ideas/drafts/**", (route) => {
+    const request = route.request();
+    if (request.method() === "GET")
+      return route.fulfill({ json: { results: [], next: null, count: 0 } });
+    const body = request.postDataJSON();
+    if (request.method() === "PATCH") expect(body.revision).toBe(revision);
+    return route.fulfill({
+      status: request.method() === "POST" ? 201 : 200,
+      json: { ...body, revision: ++revision },
+    });
+  });
   await page.route("**/api/v1/accounts/login/", async (route) =>
     route.fulfill({
       json: {
@@ -53,6 +65,8 @@ test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복�
   await expect(
     page.getByRole("heading", { name: "처음 도울 판매자는 누구인가요?" }),
   ).toBeVisible();
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  expect(revision).toBeGreaterThan(1);
 });
 
 test("빌드에서는 preview 쿼리로 인증을 우회하지 못한다", async ({ page }) => {
