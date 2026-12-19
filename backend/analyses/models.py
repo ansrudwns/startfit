@@ -35,6 +35,7 @@ class AnalysisReport(models.Model):
     data_sources_used = models.JSONField(default=list, blank=True)
     analysis_limitations = models.TextField(blank=True)
     track_a_handoff = models.JSONField(default=dict, blank=True)
+    track_b_result = models.JSONField(default=dict, blank=True)
     ai_model_used = models.CharField(max_length=50, blank=True, default="")
     is_fallback = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -86,3 +87,7 @@ class SimilarCompanyMatch(models.Model):
 
     def __str__(self):
         return f"#{self.rank_order} {self.company.company_name} ({self.similarity_score:.3f})"
+
+
+# Register the dedicated Track B models with the analyses application.
+from .track_b.models import ActionRecommendation, IdeaRiskGap  # noqa: E402,F401
