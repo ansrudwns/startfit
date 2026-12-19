@@ -22,7 +22,7 @@
 
 ## 2. 전체 ERD 다이어그램
 
-> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 후속 작업이며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
+> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 ideas/0004에 반영됐으며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
 
 ```mermaid
 %%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
@@ -374,7 +374,7 @@ erDiagram
 
 ### 4.2 `ideas` 앱
 
-#### `ideas_ideadraft` (`IdeaDraft`, 후속 구현)
+#### `ideas_ideadraft` (`IdeaDraft`, ideas/0003)
 
 | 필드 | 타입 | 제약 | 의미 |
 | --- | --- | --- | --- |
@@ -396,7 +396,7 @@ erDiagram
 | `user_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL`, `INDEX` | 아이디어 작성자 |
 | `title` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL` | 창업 아이디어 제목 |
 | `latest_version_no` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 1` | 현재 남아 있는 최대 버전 번호 |
-| `last_issued_version_no` | INT | NOT NULL, 기본 1 | 후속 구현. 마지막 발급 번호이며 삭제해도 감소하지 않음 |
+| `last_issued_version_no` | INT | NOT NULL, 기본 1 | ideas/0004. 마지막 발급 번호이며 삭제해도 감소하지 않음 |
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최초 등록 일시 |
 | `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최종 수정 일시 |
 
@@ -406,10 +406,10 @@ erDiagram
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 버전 고유 ID |
 | `idea_id` | `ForeignKey(StartupIdea)` / `BIGINT` | `FK -> ideas_startupidea.id`, `NOT NULL` | 상위 아이디어 (`UNIQUE(idea_id, version_no)`) |
 | `version_no` | `PositiveIntegerField` / `INT` | `NOT NULL` | 버전 번호 (`v1`, `v2`, ...) |
-| `revision` | INT | NOT NULL, 기본 1 | 후속 구현. 본문 편집 시 증가하는 충돌 검사용 값 |
-| `analysis_started_at` | DATETIME | NULL | 후속 구현. 최초 분석 실행을 확정한 시각. 실행 후 실패해도 유지 |
-| `conversation` | JSON | NOT NULL, 기존 행 기본 {} | 후속 구현. 해당 버전의 대화 원문·AI 정리 내용 |
-| `source_draft_id` | UUID | NULL, UNIQUE | 후속 구현. 최초 등록된 v1에서만 원본 초안 식별자를 보관. 초안 제거 후에도 조회하므로 FK는 두지 않음 |
+| `revision` | INT | NOT NULL, 기본 1 | ideas/0003. 본문 편집 시 증가하는 충돌 검사용 값 |
+| `analysis_started_at` | DATETIME | NULL | ideas/0003. 최초 분석 실행을 확정한 시각. 실행 후 실패해도 유지 |
+| `conversation` | JSON | NOT NULL, 기존 행 기본 {} | ideas/0003. 해당 버전의 대화 원문·AI 정리 내용 |
+| `source_draft_id` | UUID | NULL, UNIQUE | ideas/0003. 최초 등록된 v1에서만 원본 초안 식별자를 보관. 초안 제거 후에도 조회하므로 FK는 두지 않음 |
 | `problem_statement` | `TextField` / `TEXT` | `NOT NULL` | 해결하려는 고객 문제 및 배경 |
 | `solution_summary` | `TextField` / `TEXT` | `NOT NULL` | 제안 솔루션 및 핵심 기능 |
 | `target_customer` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 목표 고객 및 세그먼트 (예: B2B 초기 스타트업) |

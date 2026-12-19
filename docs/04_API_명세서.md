@@ -52,9 +52,9 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (Method + URL 기준 SCRUM-22 작업본 50개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 SCRUM-23 작업본 51개)
 
-> 기존 43개와 [초안·버전 계약](#draft-version-contract) 중 초안 6개 및 버전 PATCH를 포함한다. 개별 버전 DELETE는 SCRUM-23에서 진행한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
+> 기존 43개와 [초안·버전 계약](#draft-version-contract)의 초안 6개 및 버전 PATCH·DELETE를 포함한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -322,6 +322,7 @@ Response 예시 (`200 OK`):
 | **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
 | **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
 | **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 최종 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. 리스크 조회가 불가능하면 건수는 `null`이다. 정상 조회 후 고위험이 없을 때만 0이다. |
+| **추천 과제 변화** | 두 최종 보고서의 Track B 결과가 유효하면 `recommendation_changes`에 활성 과제의 추가·제외·변경 제목 목록(`added`, `removed`, `updated`)을 반환한다. 과제 키로 대조하고 제목 또는 지문이 바뀐 항목을 변경으로 분류한다. 자료가 부족하면 `null`이다. |
 | **인증 필요 여부** | 필요 (소유자 전용). AI 요약을 요청할 때만 `ai_analysis` 한도를 차감한다. |
 
 Response 예시 (`GET /compare/`, `200 OK`):
@@ -650,13 +651,13 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 검증: 백엔드 전체 회귀 376건 및 최종 추천·선택·버전 응답 26건 통과. 기존 전체 검사 이후 보완한 AI 붙여쓰기·구형 신규 필드 null·새 버전 응답 경로를 최종 26건으로 확인했다. 개발 검수 HTML의 데스크톱/모바일·3개 입력·상세·지난 모집/예정 구분을 브라우저에서 확인했다. 실제 DB의 다른 28개 테이블·원래 공고 payload/비출처 필드·벡터 134개 보존을 대조했다.
 
-## 전화 합의에 따른 대화형 입력 및 버전 관리 · 후속 구현
+## 전화 합의에 따른 대화형 입력 및 버전 관리
 
 | 동작 | 현행 계약과 후속 구현 범위 |
 | --- | --- |
-| 대화 이어쓰기 | 9a는 질문 문구만 생성한다. 소유자 전용 원문·AI 정리 내용의 자동저장과 복구, 정정·삭제 시 양쪽 동기화가 필요하다. |
+| 대화 이어쓰기 | 9a의 질문 생성과 별개로 소유자 전용 초안에 대화와 정리 내용을 함께 저장하고 복구한다. |
 | 저장하고 분석 시작 | 저장 성공 후 동일 버전으로 구조화·분석한다. 저장 실패 시 분석을 중단하고 분석 실패 시 저장된 버전에서 재시도한다. |
-| 버전 복사·수정 | 새 버전 선택 즉시 내용을 복사해 저장하고 분석 시작 전에는 같은 버전을 편집한다. 현재 PATCH는 제목 전용이다. 입력 변경 시 과거 구조화·임베딩을 재사용하지 않는다. |
+| 버전 복사·수정 | 새 버전 선택 즉시 내용을 복사해 저장하고 분석 시작 전에는 같은 버전을 편집한다. 아이디어 PATCH는 제목을, 버전 PATCH는 분석 전 본문을 수정한다. 입력 변경 시 과거 구조화·임베딩을 재사용하지 않는다. |
 | 버전 삭제 | 현재 아이디어 전체 삭제와 구분한다. 소유자 확인과 삭제 범위 안내 후 선택 버전 및 연결 보고서를 함께 삭제한다. 다른 버전 번호·보고서는 유지한다. |
 | 초안 목록·삭제 | 새 대화는 독립적으로 자동저장한다. 소유자만 여러 초안을 조회하고 선택한 초안을 이어 쓰거나 삭제한다. |
 | 번호 발급 | 삭제된 버전 번호는 재사용하지 않는다. v3 삭제 직후 생성 요청에는 v4를 발급한다. |
@@ -666,7 +667,7 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 <a id="draft-version-contract"></a>
 
-### 초안·버전 API 계약 · SCRUM-22에서 개별 버전 삭제 외 7개 메서드 구현
+### 초안·버전 API 계약 · SCRUM-22·23에서 8개 메서드 구현
 
 아래 표는 초안과 버전 관리의 8개 메서드다. 분석 요청과 제목 수정은 기존 호출과의 호환을 위해 revision 생략을 허용하며 새 화면은 조회한 revision을 보낸다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
 
@@ -679,7 +680,7 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 | DELETE | `ideas/drafts/{draft_id}/` | 마지막으로 읽은 revision을 쿼리에 지정 | 204 선택 초안만 삭제 |
 | POST | `ideas/drafts/{draft_id}/submit/` | revision | 201 아이디어와 v1 저장. 완료된 동일 초안 재요청은 200 기존 식별자 |
 | PATCH | `ideas/{idea_id}/versions/{version_no}/` | revision, 변경된 입력·대화 | 200 갱신된 버전 상세와 새 revision |
-| DELETE (예정) | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
+| DELETE | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
 
 #### 초안 자동저장과 이어쓰기
 
@@ -715,8 +716,8 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 - 아이디어 상세의 각 버전에 revision과 analysis_started_at을 추가한다. 대화 원문과 요약은 소유자 전용 GET ideas/{idea_id}/ 응답의 versions 항목에서만 제공한다. 목록과 공개 요약에서는 제외한다. 편집 요청 예시는 `{"revision": 2, "target_customer": "온라인 판매자"}`이다. 변경된 답변에 연결된 conversation과 supplemental_inputs도 함께 갱신한다. 제목은 기존 아이디어 PATCH를 사용한다. 소유자·번호·분석 상태·서버 파생 데이터는 입력으로 받지 않는다.
 - 분석 전 변경분을 기존 입력과 합쳐 전체를 검증한다. 같은 버전 번호를 유지하면서 revision을 증가시키고 구조화 결과와 임베딩을 초기화한다. 오래된 revision으로 시작한 구조화 결과는 반영하지 않는다. structure 요청에도 version_no와 revision을 포함한다. 제목이 바뀌면 각 버전의 revision을 증가시켜 이전 제목으로 진행 중인 요청과 구별한다. 편집과 분석 실행이 겹치면 서버가 시작 여부와 revision을 한 트랜잭션 안에서 검사한다.
 - analyze의 후속 요청에는 version_no, revision, force_refresh를 보낸다. 권한·입력·요청 한도 검사에서 거절되면 처음부터 실행되지 않은 버전은 계속 편집할 수 있다. 실제 분석을 시작할 때 analysis_started_at을 기록한다. 이후 결과가 하나도 저장되지 않은 채 실패해도 본문 PATCH는 409 ANALYSIS_STARTED다.
-- **같은 입력으로 재시도**하면 같은 버전으로 analyze만 다시 부른다. **답변을 변경**하면 원본 보존을 안내하고 확인받은 뒤 기존 POST ideas/{idea_id}/versions/에 변경을 반영한 전체 입력과 새 대화 내용을 보낸다. 후속 계약은 conversation을 추가로 받는다. 필수값을 지웠다면 해당 값만 보완한 뒤 저장한다. 취소하면 호출하지 않는다. 새 버전은 revision 1, analysis_started_at null로 시작한다.
-- 버전 생성은 해당 아이디어의 마지막 발급 번호에서 1을 더한다. v3 삭제 후 v2가 최신이면 다음 번호는 v4다. 삭제 시 남은 버전을 다시 번호 매기지 않는다. 남은 버전이 하나면 개별 DELETE는 409 LAST_VERSION을 반환한다. 전체 삭제를 다시 확인한 경우에만 기존 DELETE ideas/{idea_id}/를 호출한다. 이 흐름에서는 확인한 마지막 버전 번호를 expected_last_version_no 쿼리로 보내 서버가 버전 수와 번호를 재확인한다. 도중에 다른 버전이 생기면 409 VERSION_SET_CHANGED로 중단한다.
+- **같은 입력으로 재시도**하면 같은 버전으로 analyze만 다시 부른다. **답변을 변경**하면 원본 보존을 안내하고 확인받은 뒤 기존 POST ideas/{idea_id}/versions/에 변경을 반영한 전체 입력과 새 대화 내용을 보낸다. conversation은 선택 입력이다. source_version_no와 source_revision을 함께 보내면 복사할 원본과 수정 번호를 검사한다. 필수값을 지웠다면 해당 값만 보완한 뒤 저장한다. 취소하면 호출하지 않는다. 새 버전은 revision 1, analysis_started_at null로 시작한다.
+- 버전 생성은 해당 아이디어의 마지막 발급 번호에서 1을 더한다. v3 삭제 후 v2가 최신이면 다음 번호는 v4다. 삭제 시 남은 버전을 다시 번호 매기지 않는다. 남은 버전이 하나면 개별 DELETE는 409 LAST_VERSION을 반환한다. 전체 삭제를 다시 확인한 경우에만 기존 DELETE ideas/{idea_id}/를 호출한다. 이 흐름에서는 확인한 마지막 버전 번호를 expected_last_version_no 쿼리로, 수정 번호를 revision 쿼리로 보내 서버가 버전 수와 번호를 재확인한다. 도중에 다른 버전이 생기면 409 VERSION_SET_CHANGED로 중단한다.
 
 #### 오류 처리
 

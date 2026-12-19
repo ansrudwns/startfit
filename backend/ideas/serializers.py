@@ -1,9 +1,11 @@
+from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import F
 from rest_framework import serializers
 
 from analyses.models import AnalysisReport
 from ideas.models import IdeaVersion, StartupIdea
+from ideas.revisions import check_revision
 from ideas.validators import validate_version_choices
 
 
@@ -53,6 +55,16 @@ class StrictInputSerializer(serializers.Serializer):
             if unknown:
                 raise serializers.ValidationError({key: "지원하지 않는 필드입니다." for key in unknown})
         return super().to_internal_value(data)
+
+
+class Message(StrictInputSerializer):
+    role = serializers.ChoiceField(choices=["user", "assistant"])
+    content = serializers.CharField(max_length=10000, trim_whitespace=False)
+
+
+class Conversation(StrictInputSerializer):
+    messages = Message(many=True)
+    summary = serializers.CharField(allow_blank=True)
 
 
 class SupplementalAnswerSerializer(StrictInputSerializer):
@@ -300,14 +312,28 @@ class IdeaUpdateSerializer(serializers.Serializer):
 
 
 class IdeaVersionCreateSerializer(VersionInputSerializer):
+    conversation = Conversation(required=False)
+    source_version_no = serializers.IntegerField(min_value=1, required=False)
+    source_revision = serializers.IntegerField(min_value=1, required=False)
+
+    def validate(self, attrs):
+        if ("source_version_no" in attrs) != ("source_revision" in attrs):
+            raise serializers.ValidationError("복사할 버전과 수정 번호를 함께 지정해 주세요.")
+        return super().validate(attrs)
+
     def create(self, validated_data):
         idea = self.context["idea"]
         with transaction.atomic():
-            locked = StartupIdea.objects.select_for_update().get(pk=idea.pk)
-            next_no = locked.latest_version_no + 1
+            locked = get_object_or_404(StartupIdea.objects.select_for_update(), pk=idea.pk)
+            if "source_version_no" in validated_data:
+                source = get_object_or_404(locked.versions.select_for_update(),
+                                           version_no=validated_data["source_version_no"])
+                check_revision(source, validated_data["source_revision"])
+            next_no = max(locked.last_issued_version_no, locked.latest_version_no) + 1
             version = IdeaVersion.objects.create(
                 idea=locked,
                 version_no=next_no,
+                conversation=validated_data.get("conversation", {}),
                 **self.snapshot(validated_data, locked.user),
                 problem_statement=validated_data["problem_statement"].strip(),
                 solution_summary=validated_data["solution_summary"].strip(),
@@ -319,5 +345,6 @@ class IdeaVersionCreateSerializer(VersionInputSerializer):
                 has_mvp=validated_data["has_mvp"],
             )
             locked.latest_version_no = next_no
-            locked.save(update_fields=["latest_version_no", "updated_at"])
+            locked.last_issued_version_no = next_no
+            locked.save(update_fields=["latest_version_no", "last_issued_version_no", "updated_at"])
         return version

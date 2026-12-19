@@ -10,18 +10,8 @@ from rest_framework.views import APIView
 from analyses.serializers import StrictIntegerField
 from .models import IdeaDraft, IdeaVersion, StartupIdea
 from .revisions import Conflict, check_revision
-from .serializers import (IdeaCreateSerializer, PrivateVersionSerializer,
+from .serializers import (Conversation, IdeaCreateSerializer, PrivateVersionSerializer,
                           StrictInputSerializer, VersionInputSerializer)
-
-
-class Message(StrictInputSerializer):
-    role = serializers.ChoiceField(choices=["user", "assistant"])
-    content = serializers.CharField(max_length=10000, trim_whitespace=False)
-
-
-class Conversation(StrictInputSerializer):
-    messages = Message(many=True)
-    summary = serializers.CharField(allow_blank=True)
 
 
 class Revision(StrictInputSerializer):
@@ -196,3 +186,17 @@ class VersionEditView(APIView):
         version.save()
         idea.save(update_fields=["updated_at"])
         return Response(PrivateVersionSerializer(version).data)
+
+    @transaction.atomic
+    def delete(self, request, idea_id, version_no):
+        idea = owned(get_object_or_404(StartupIdea.objects.select_for_update(), pk=idea_id), request.user)
+        version = get_object_or_404(idea.versions.select_for_update(), version_no=version_no)
+        check_revision(version, validated(Revision, request.query_params)["revision"])
+        latest = (idea.versions.exclude(pk=version.pk).order_by("-version_no")
+                  .values_list("version_no", flat=True).first())
+        if latest is None:
+            raise Conflict("LAST_VERSION", "마지막 버전이에요. 아이디어 전체 삭제 여부를 확인해 주세요.")
+        version.delete()
+        idea.latest_version_no = latest
+        idea.save(update_fields=["latest_version_no", "updated_at"])
+        return Response(status=204)

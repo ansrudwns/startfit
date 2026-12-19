@@ -19,6 +19,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const isEdit = route.name === "idea-edit";
 const version = ref(null);
+const copiedFrom = history.state?.copiedFrom;
 const loading = ref(isEdit);
 const loadError = ref("");
 const showDrafts = ref(!isEdit);
@@ -115,9 +116,17 @@ async function resume(id) {
       isEdit ? "/ideas/" + route.params.id + "/" : "/ideas/drafts/" + id + "/",
     );
     const source = isEdit
-      ? data.versions.find((v) => v.version_no === data.latest_version_no)
+      ? data.versions.find(
+          (v) =>
+            v.version_no ===
+            Number(route.query.version ?? data.latest_version_no),
+        )
       : data.inputs;
     if (isEdit) {
+      if (!source) {
+        loadError.value = "선택한 버전이 없어요. 목록에서 다시 확인해 주세요.";
+        return;
+      }
       if (source.analysis_started_at || source.last_analysis_status) {
         loadError.value =
           "분석이 시작된 아이디어는 원본을 보존해요. 새 버전에서 수정해 주세요.";
@@ -351,6 +360,7 @@ async function save() {
     await router.replace({
       name: "idea-detail",
       params: { id },
+      query: isEdit ? { version: version.value.version_no } : {},
       state: { startAnalysis: !isPreview.value && !isEdit },
     });
   } catch (err) {
@@ -375,7 +385,10 @@ async function save() {
     </div>
     <template v-else>
       <div class="progress">
-        <span>{{ current ? "아이디어 정리" : "답변 확인" }}</span>
+        <span
+          >{{ isEdit ? "v" + version.version_no + " · " : ""
+          }}{{ current ? "아이디어 정리" : "답변 확인" }}</span
+        >
         <progress
           :max="interview.length"
           :value="answered.size"
@@ -437,6 +450,10 @@ async function save() {
         </div>
         <div v-else class="review">
           <p v-if="summary" class="hint">{{ summary }}</p>
+          <p v-if="isEdit && copiedFrom" role="status" class="hint">
+            v{{ copiedFrom }}의 답변을 v{{ version.version_no }}에 복사해
+            저장했어요. 비용과 자격 정보가 지금도 같은지 확인해 주세요.
+          </p>
           <h2>답변을 이렇게 정리했어요.</h2>
           <p class="hint">수정할 항목을 누르면 다시 답할 수 있어요.</p>
           <button
