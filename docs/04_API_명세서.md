@@ -192,7 +192,7 @@ Response 예시 (`200 OK`):
 | --- | --- |
 | **Method** | `GET`, `PATCH` (프로필) / `POST` (팔로우 토글) |
 | **Endpoint** | `/api/v1/accounts/me/` · `/api/v1/accounts/users/{username}/` · `/api/v1/accounts/users/{username}/follow/` |
-| **설명** | 내 프로필(이메일·창업단계·관심분야·북마크 수) 조회/수정, 타 사용자 공개 프로필 조회, 팔로우/언팔로우 상태 토글. |
+| **설명** | 내 프로필 조회 및 부분 수정. 아이디·이메일·가입일·통계는 읽기 전용. 닉네임·창업 단계·관심 분야·소개만 수정 가능. 관심 분야는 빈 배열, 소개는 빈 문자열로 지울 수 있다. 타 사용자 공개 프로필 조회 및 팔로우 토글 지원. |
 | **Request** | `PATCH /me/`: `{"nickname": "김대표", "startup_stage": "EARLY", "bio": "B2B AI SaaS 준비 중"}` |
 | **Response** | `200 OK` (팔로우 토글 시 `{"target_username": "founder_lee", "is_following": true, "follower_count": 14}`) |
 | **인증 필요 여부** | 필요 (`/me/`, `/follow/`), 선택 (`/users/{username}/`) |

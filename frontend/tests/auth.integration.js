@@ -24,7 +24,9 @@ test("가입과 로그인, 세션 복원, 로그아웃, 원래 보호 화면 복
   await stage.selectOption("EARLY");
   const signup = page.getByRole("button", { name: "가입하고 시작하기" });
   await signup.scrollIntoViewIfNeeded();
+  const created = page.waitForResponse("**/api/v1/accounts/signup/");
   await signup.click();
+  expect((await created).status()).toBe(201);
   await expect(page).toHaveURL("/ideas/new");
   await expect(page.getByLabel("평가할 아이디어")).toBeVisible();
 
@@ -80,4 +82,100 @@ test("만료된 세션에서 보호 화면에 접근하면 로그인으로 안�
   await expect(page).toHaveURL(/\/login\?redirect=/);
   await expect(page.getByText(/로그인이 만료됐어요/)).toBeVisible();
   expect(await refresh(page)).toBeNull();
+});
+
+test("마이페이지 프로필 변경·취소·재시도와 선택 항목 삭제", async ({
+  page,
+}) => {
+  const username = "profile_" + Date.now();
+  const email = username + "@example.org";
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email,
+      password1: password,
+      password2: password,
+      nickname: "기존대표",
+      startup_stage: "EARLY",
+      interest_fields: ["AI/ML"],
+    },
+  });
+  expect(signup.status()).toBe(201);
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    (await signup.json()).refresh,
+  );
+  const patches = [];
+  let reads = 0;
+  await page.route("**/api/v1/accounts/me/", async (route) => {
+    const request = route.request();
+    if (request.method() === "GET") reads++;
+    if (request.method() === "PATCH") {
+      patches.push(request.postDataJSON());
+      if (patches.length === 1)
+        return route.fulfill({
+          status: 503,
+          json: { detail: "잠시 후 다시 시도해주세요." },
+        });
+    }
+    await route.continue();
+  });
+  await page.goto("/mypage");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const nickname = page.getByLabel("닉네임", { exact: true });
+  const bio = page.getByLabel("소개", { exact: true });
+  await expect(page.getByText(email)).toBeVisible();
+  expect(reads).toBe(1);
+  await page.getByRole("link", { name: "StartFit 홈" }).click();
+  await expect(page.getByRole("link", { name: "시작하기" })).toBeVisible();
+  await page.getByRole("link", { name: "마이페이지" }).click();
+  await expect(page.getByText(email)).toBeVisible();
+  expect(reads).toBe(2);
+  await button("프로필 수정").click();
+  await nickname.fill("변경취소");
+  await button("AI/ML").click();
+  await button("취소").click();
+  await button("프로필 수정").click();
+  await expect(nickname).toHaveValue("기존대표");
+  await expect(button("AI/ML")).toHaveAttribute("aria-pressed", "true");
+  await nickname.fill("   ");
+  await button("저장").click();
+  await expect(page.getByRole("alert")).toContainText("닉네임");
+  expect(patches).toHaveLength(0);
+  await nickname.fill(" 새대표 ");
+  await page.getByRole("combobox").selectOption("GROWTH");
+  await button("FinTech").click();
+  await bio.fill("결제 서비스 개발 중");
+  await button("저장").click();
+  await expect(page.getByRole("alert")).toContainText("다시 시도");
+  await expect(bio).toHaveValue("결제 서비스 개발 중");
+  await button("저장").click();
+  await expect(
+    page.getByRole("heading", { name: "새대표님의 공간" }),
+  ).toBeVisible();
+  expect(patches[1]).toEqual({
+    nickname: "새대표",
+    startup_stage: "GROWTH",
+    interest_fields: ["AI/ML", "FinTech"],
+    bio: "결제 서비스 개발 중",
+  });
+  await page.reload();
+  await expect(page.getByText("성장·확장 중")).toBeVisible();
+  expect(reads).toBe(3);
+  await expect(page.getByText("AI/ML, FinTech")).toBeVisible();
+  await expect(page.getByText("결제 서비스 개발 중")).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button("프로필 수정").click();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await button("AI/ML").click();
+  await button("FinTech").click();
+  await bio.fill("");
+  await button("저장").click();
+  await expect(page.getByText("미선택")).toBeVisible();
+  expect(patches[2]).toEqual({ interest_fields: [], bio: "" });
 });

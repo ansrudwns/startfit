@@ -63,6 +63,23 @@ test("빌드에서는 preview 쿼리로 인증을 우회하지 못한다", async
 });
 
 test.describe("개발 전용 화면 검수", () => {
+  test("검수용 마이페이지는 실제 프로필을 요청하지 않는다", async ({
+    page,
+  }) => {
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/accounts/me/"))
+        requests.push(request.method());
+    });
+    await page.goto("/mypage?preview=1");
+    await expect(
+      page.getByText(/실제 프로필을 조회하거나 수정하지 않아요/),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "프로필 수정" })).toHaveCount(
+      0,
+    );
+    expect(requests).toEqual([]);
+  });
   test.skip(production, "검수 모드는 개발 서버 전용");
 
   test("순수 검정과 데스크톱 여백, 상단 내비게이션을 적용한다", async ({
