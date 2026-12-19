@@ -539,7 +539,7 @@ Response 예시 (`200 OK`):
 | **Method** | `GET` (목록) / `POST` (작성) |
 | **Endpoint** | `/api/v1/community/posts/` |
 | **설명** | IT 창업자 커뮤니티 게시글 목록을 카테고리(`category=FREE,QNA,TIP,TEAM`), 태그(`tag`), 검색어(`q`)로 필터 조회하거나 새 게시글을 작성한다. |
-| **Request** | `GET` Query: `?category=QNA&tag=AI/ML&sort=latest` / `POST`: JSON Body (`category`, `title`, `content`, `tags`) |
+| **Request** | `GET` Query: `?category=QNA&tag=AI/ML&sort=latest` / `POST`: JSON Body (`category`, `title`, `content`, `tags`, 선택 `public_summary`) |
 | **Response** | `200 OK` (`GET`) / `201 Created` (`POST`: 생성된 게시글 상세) |
 | **인증 필요 여부** | 목록 조회·글 작성 모두 필요 (`Bearer <access_token>`). 비로그인 요청은 `401 Unauthorized`. |
 
@@ -553,6 +553,10 @@ Request 예시 (`POST`):
 }
 ```
 
+목록은 `page` 기준 기본 12건이며 `count`, `next`, `previous`, `results`를 반환한다. `mine=true`, `bookmarked=true`, `sort=latest|likes`를 조합할 수 있다.
+
+`public_summary`는 작성자가 직접 입력해 회원에게 공개하는 문자열이다. 비공개 아이디어·보고서 원문은 자동으로 가져오지 않는다. 생성 시 생략하면 빈 문자열, 수정 시 생략하면 기존 값 유지, 공유 해제 시 빈 문자열로 PATCH한다.
+
 #### 16. 게시글 상세·수정·삭제 / 좋아요·북마크 토글 / 댓글 API
 | 항목 | 내용 |
 | --- | --- |
@@ -560,7 +564,7 @@ Request 예시 (`POST`):
 | **Endpoint** | `/api/v1/community/posts/{post_id}/` · `/like/` · `/bookmark/` · `/comments/` · `/api/v1/community/comments/{comment_id}/` |
 | **설명** | 게시글 상세 열람(조회수 +1), 작성자 수정/삭제, 좋아요/북마크 토글, 댓글 및 대댓글 CRUD. |
 | **Request** | `POST /comments/`: `{"content": "초기 실증은 테크노파크 연계 과제를 먼저 노려보시는 걸 추천합니다.", "parent_id": null}` |
-| **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) |
+| **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) / 삭제 시 `204 No Content`. 댓글 삭제 시 하위 답글도 삭제된다. |
 | **인증 필요 여부** | 게시글·댓글 조회, 좋아요·북마크 토글, 댓글 작성 및 게시글·댓글 수정·삭제 모두 필요 (`Bearer <access_token>`). 수정·삭제는 작성자만 가능하다. 비로그인 요청은 `401 Unauthorized`, 로그인 사용자의 타인 글·댓글 수정·삭제 요청은 `403 Forbidden`. |
 
 <a id="track-b-storage-api"></a>

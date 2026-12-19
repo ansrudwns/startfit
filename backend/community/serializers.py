@@ -84,6 +84,7 @@ class CommunityPostSerializer(serializers.ModelSerializer):
             "title",
             "content",
             "tags",
+            "public_summary",
             "view_count",
             "like_count",
             "bookmark_count",

@@ -20,7 +20,11 @@ const { isPreview } = usePreview();
     </p>
     <RouterView v-slot="{ Component }"
       ><Transition name="page" mode="out-in"
-        ><component :is="Component" /></Transition
+        ><component
+          :is="Component"
+          :key="
+            $route.path.startsWith('/community') ? $route.fullPath : undefined
+          " /></Transition
     ></RouterView>
   </main>
   <footer class="site-footer">

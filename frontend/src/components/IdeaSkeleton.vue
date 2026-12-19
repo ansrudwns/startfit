@@ -1,9 +1,8 @@
+<script setup>
+defineProps({ label: { type: String, default: "아이디어를 불러오고 있어요" } });
+</script>
 <template>
-  <div
-    class="panel detail-panel placeholder"
-    role="status"
-    aria-label="아이디어를 불러오고 있어요"
-  >
+  <div class="panel detail-panel placeholder" role="status" :aria-label="label">
     <div v-for="n in 3" :key="n" aria-hidden="true"><i></i><i></i></div>
   </div>
 </template>
