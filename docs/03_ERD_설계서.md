@@ -22,7 +22,7 @@
 
 ## 2. 전체 ERD 다이어그램
 
-> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안 및 버전 관리 항목은 구현 예정이며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
+> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 후속 작업이며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
 
 ```mermaid
 %%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
@@ -634,7 +634,7 @@ erDiagram
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 작성 일시 |
 | `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수정 일시 |
 
-## 대화형 입력 확정 정책 · 구현 예정
+## 대화형 입력 확정 정책 · 초안 이관 및 편집 보호 반영
 
 소유자별 초안과 정식 버전을 구분하고 대화 원문과 AI 정리 내용을 해당 초안 또는 버전에 연결한다. 선택한 버전과 연결 보고서를 함께 삭제하기 전에 범위를 확인받는다. 남은 버전은 번호와 보고서를 유지한다. 삭제된 버전은 비교·목록에서 제외한다. 세부 흐름은 [입력 정책 4절](./policies/19_창업자_아이디어_입력_정책.md)을 따른다.
 

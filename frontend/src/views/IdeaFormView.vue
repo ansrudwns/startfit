@@ -13,7 +13,7 @@ const step = ref(0);
 const error = ref("");
 const steps = ["아이디어 확인", "문제와 고객", "준비 상황"];
 const heading = ref(null);
-if (route.name === "idea-edit") {
+if (isPreview.value && route.name === "idea-edit") {
   const existing = workspace.ideas.find((idea) => idea.id === route.params.id);
   if (existing) workspace.draft = { ...existing };
 }
@@ -57,11 +57,7 @@ async function next() {
 function save() {
   error.value = validate();
   if (error.value) return;
-  if (!isPreview.value) {
-    error.value =
-      "현재는 화면 구현 단계예요. 실제 아이디어 저장은 API 연동 후 사용할 수 있어요.";
-    return;
-  }
+  if (!isPreview.value) return;
   const id = workspace.savePreview(
     route.name === "idea-edit" ? route.params.id : undefined,
   );
@@ -69,7 +65,10 @@ function save() {
 }
 </script>
 <template>
-  <IdeaChatView v-if="route.name === 'idea-new'" />
+  <IdeaChatView
+    v-if="!isPreview || route.name === 'idea-new'"
+    :key="route.fullPath"
+  />
   <section v-else class="container inner-page form-page">
     <RouterLink to="/ideas" class="back-link"
       ><AppIcon name="back" :size="16" />내 아이디어</RouterLink

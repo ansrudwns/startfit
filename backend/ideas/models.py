@@ -27,6 +27,10 @@ class IdeaVersion(models.Model):
 
     idea = models.ForeignKey(StartupIdea, on_delete=models.CASCADE, related_name="versions")
     version_no = models.PositiveIntegerField(default=1)
+    revision = models.PositiveIntegerField(default=1)
+    conversation = models.JSONField(default=dict, blank=True)
+    source_draft_id = models.UUIDField(null=True, unique=True, editable=False)
+    analysis_started_at = models.DateTimeField(null=True, editable=False)
     problem_statement = models.TextField()
     solution_summary = models.TextField()
     target_customer = models.CharField(max_length=200)
@@ -53,3 +57,17 @@ class IdeaVersion(models.Model):
 
     def __str__(self):
         return f"{self.idea.title} v{self.version_no}"
+
+
+class IdeaDraft(models.Model):
+    id = models.UUIDField(primary_key=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    title = models.CharField(max_length=150, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    conversation = models.JSONField(default=dict)
+    inputs = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]

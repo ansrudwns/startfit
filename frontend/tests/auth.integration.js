@@ -179,3 +179,80 @@ test("마이페이지 프로필 변경·취소·재시도와 선택 항목 삭�
   await expect(page.getByText("미선택")).toBeVisible();
   expect(patches[2]).toEqual({ interest_fields: [], bio: "" });
 });
+
+test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정 및 삭제", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const username = "idea_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "창업자",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    (await signup.json()).refresh,
+  );
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const send = async (name, value) => {
+    const field = page.getByRole("textbox", { name, exact: true });
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  let analyses = 0;
+  await page.route("**/ideas/*/analyze/", async (route) => {
+    analyses++;
+    await route.fulfill({
+      status: 503,
+      json: { error: { message: "분석 서버 점검 중" } },
+    });
+  });
+  await page.goto("/ideas/new");
+  await send("평가할 아이디어", "문의 분류 서비스");
+  await send("아이디어 이름", "분류 도우미");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /분류 도우미/ }).click();
+  await send("목표 고객", "판매자");
+  await send("해결하려는 문제", "반복 문의");
+  await button("건너뛰기").click();
+  await button("건너뛰기").click();
+  await button("아이디어 단계").click();
+  await button("나중에 답할게요").click();
+  await button("아직 필요한 비용을 계산해보지 않았어요").click();
+  page.once("dialog", (d) => d.accept());
+  await send("답변 변경 요청", "목표 고객 지워줘");
+  await send("목표 고객", "소상공인");
+  await button("저장하고 분석 시작").click();
+  await expect(page.getByRole("alert")).toContainText("분석 서버 점검 중", {
+    timeout: 15000,
+  });
+  expect(analyses).toBe(1);
+  await expect(page.getByText("소상공인", { exact: true })).toBeVisible();
+  await button("제목 수정").click();
+  await page.getByLabel("아이디어 이름").fill("문의 도우미");
+  await button("저장").click();
+  await expect(
+    page.getByRole("heading", { name: "문의 도우미" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "내용 수정" }).click();
+  await button("목표 고객 수정").click();
+  await send("목표 고객", "고객 지원팀");
+  await button("수정 저장").click();
+  await expect(
+    page.locator("dd").filter({ hasText: "고객 지원팀" }),
+  ).toBeVisible();
+  expect(analyses).toBe(1);
+  page.once("dialog", (d) => d.accept());
+  await button("아이디어 삭제").click();
+  await expect(page).toHaveURL("/ideas");
+  await expect(page.getByText("첫 아이디어를 남겨보세요")).toBeVisible();
+});

@@ -9,6 +9,10 @@ def api_exception_handler(exc, context):
     data = response.data
     detail = data.get("detail") if isinstance(data, dict) else None
     status_code = response.status_code
+    if status_code == 409 and isinstance(detail, str):
+        response.data = {"error": {"code": detail.code.upper(), "message": str(detail),
+                                   "details": getattr(exc, "conflict_details", {})}}
+        return response
     if isinstance(detail, str):
         code = getattr(detail, "code", "error").upper()
         message = str(detail)

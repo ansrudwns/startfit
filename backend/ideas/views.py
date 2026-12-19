@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import OuterRef, Prefetch, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
@@ -10,6 +11,7 @@ from rest_framework.views import APIView
 from analyses.models import AnalysisReport
 from startfit.permissions import IsIdeaOwner
 
+from .revisions import check_revision
 from .models import IdeaVersion, StartupIdea
 from .serializers import (
     IdeaCreateSerializer,
@@ -24,6 +26,7 @@ from .services import compare_idea_versions, draft_questions
 
 class DraftQuestionSerializer(serializers.Serializer):
     solution_summary = serializers.CharField(max_length=10000)
+    extract = serializers.BooleanField(default=False)
 
 
 class DraftQuestionView(APIView):
@@ -39,6 +42,9 @@ class DraftQuestionView(APIView):
         serializer = DraftQuestionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         super().check_throttles(request)
+        if serializer.validated_data["extract"]:
+            result = draft_questions(serializer.validated_data["solution_summary"], extract=True)
+            return Response(result or {"questions": {}, "inputs": {}, "summary": ""})
         questions = draft_questions(serializer.validated_data["solution_summary"])
         return Response({"questions": questions})
 
@@ -61,7 +67,9 @@ def _ideas_queryset():
         .values("pk")[:1]
     )
     version_qs = IdeaVersion.objects.annotate(
-        annotated_latest_report_id=Subquery(version_report_sq)
+        annotated_latest_report_id=Subquery(version_report_sq),
+        last_analysis_status=Subquery(AnalysisReport.objects.filter(idea_version_id=OuterRef("pk"))
+                                      .order_by("-created_at", "-pk").values("status")[:1])
     ).order_by("version_no")
     return StartupIdea.objects.annotate(
         annotated_latest_report_id=Subquery(idea_report_sq)
@@ -95,8 +103,12 @@ class IdeaDetailView(APIView):
         idea = self._get_idea(request, idea_id)
         return Response(IdeaDetailSerializer(idea).data, status=status.HTTP_200_OK)
 
+    @transaction.atomic
     def patch(self, request, idea_id):
-        idea = self._get_idea(request, idea_id)
+        idea = get_object_or_404(StartupIdea.objects.select_for_update(), pk=idea_id)
+        self.check_object_permissions(request, idea)
+        if isinstance(request.data, dict) and "revision" in request.data:
+            check_revision(idea.versions.get(version_no=idea.latest_version_no), request.data["revision"])
         serializer = IdeaUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.update(idea, serializer.validated_data)

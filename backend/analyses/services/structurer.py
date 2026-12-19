@@ -1,3 +1,5 @@
+from ideas.revisions import save_derived
+from ideas.privacy import mask_contacts
 import re
 
 from .ai_client import DEFAULT_CHAT_MODEL, chat_json
@@ -184,7 +186,7 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
         )
         ai_payload = chat_json(
             AI01_SYSTEM_PROMPT,
-            user_prompt,
+            mask_contacts(user_prompt),
             model=DEFAULT_CHAT_MODEL,
             max_tokens=800,
         )
@@ -257,7 +259,7 @@ def structure_idea_version(idea_version, *, use_ai: bool = True) -> dict:
     if keywords_changed and idea_version.embedding_vector is not None:
         idea_version.embedding_vector = None
         update_fields.append("embedding_vector")
-    idea_version.save(update_fields=update_fields)
+    save_derived(idea_version, update_fields)
 
     return {
         "idea_id": idea.pk,
