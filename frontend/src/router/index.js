@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
+import { watch } from "vue";
 import { useAuthStore } from "../stores/auth";
 
 export const routes = [
@@ -111,18 +112,31 @@ export function createAppRouter(pinia) {
     routes,
     scrollBehavior: () => ({ top: 0 }),
   });
-  router.beforeEach((to, from) => {
+  const auth = useAuthStore(pinia);
+  watch(
+    () => auth.user,
+    (user, previous) => {
+      if (!previous || user) return;
+      const current = router.currentRoute.value;
+      if (auth.expired && !current.meta.public)
+        router.replace({
+          name: "login",
+          query: { redirect: current.fullPath },
+        });
+    },
+  );
+  router.beforeEach(async (to, from) => {
     if (!to.matched.length) return { name: "home", query: to.query };
     const requestedPreview =
       to.query.preview === "1" ||
       (to.query.preview === undefined && from.query.preview === "1");
     if (import.meta.env.DEV && requestedPreview && to.query.preview !== "1")
       return { ...to, query: { ...to.query, preview: "1" } };
-    if (
-      !to.meta.public &&
-      !(import.meta.env.DEV && requestedPreview) &&
-      !useAuthStore(pinia).user
-    ) {
+    if (import.meta.env.DEV && requestedPreview) return;
+    await auth.restore();
+    if (auth.user && ["signup", "login"].includes(to.name))
+      return { name: "mypage" };
+    if (!to.meta.public && !auth.user) {
       return { name: "login", query: { redirect: to.fullPath } };
     }
   });

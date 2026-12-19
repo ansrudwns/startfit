@@ -11,7 +11,9 @@ test("비로그인 사용자의 비공개 화면은 로그인으로 안내한다
   ).toBeVisible();
 });
 
-test("홈에서 작성한 아이디어는 로그인 이동 중 유지된다", async ({ page }) => {
+test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복귀한다", async ({
+  page,
+}) => {
   await page.route("**/api/v1/accounts/login/", async (route) =>
     route.fulfill({
       json: {
@@ -22,17 +24,35 @@ test("홈에서 작성한 아이디어는 로그인 이동 중 유지된다", as
     }),
   );
   await page.goto("/");
-  await page
-    .getByLabel("평가할 아이디어", { exact: true })
-    .fill("반복 문의를 분류하는 서비스");
-  await page.getByRole("button", { name: "아이디어 평가 시작" }).click();
+  await expect(page.getByLabel("평가할 아이디어")).toHaveCount(0);
+  await page.getByRole("link", { name: "시작하기" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.getByLabel("아이디", { exact: true }).fill("tester");
   await page.getByLabel("비밀번호", { exact: true }).fill("test-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
-  await expect(page.getByLabel("아이디어 설명", { exact: false })).toHaveValue(
-    "반복 문의를 분류하는 서비스",
+  await expect(page).toHaveURL(/\/ideas\/new/);
+  await expect(page.getByLabel("평가할 아이디어")).toBeVisible();
+  await page.getByRole("link", { name: "StartFit 홈" }).click();
+  await page.getByRole("link", { name: "시작하기" }).click();
+  await expect(page).toHaveURL(/\/ideas\/new/);
+  await page.route("**/api/v1/ideas/draft-questions/", (route) =>
+    route.fulfill({
+      json: {
+        questions: { target_customer: "처음 도울 판매자는 누구인가요?" },
+      },
+    }),
   );
+  await page.getByLabel("평가할 아이디어").fill("문의 분류 서비스");
+  await page.getByRole("button", { name: "아이디어 보내기" }).click();
+  await expect(page.getByText("문의 분류 서비스")).toBeVisible();
+  await expect(
+    page.getByText("아이디어에 맞는 질문을 준비하고 있어요…"),
+  ).toHaveCount(0);
+  await page.getByRole("textbox", { name: "아이디어 이름" }).fill("셀러메이트");
+  await page.getByRole("button", { name: "답변 보내기" }).click();
+  await expect(
+    page.getByRole("heading", { name: "처음 도울 판매자는 누구인가요?" }),
+  ).toBeVisible();
 });
 
 test("빌드에서는 preview 쿼리로 인증을 우회하지 못한다", async ({ page }) => {
@@ -73,25 +93,36 @@ test.describe("개발 전용 화면 검수", () => {
         requests.push(request.url());
     });
     await page.goto("/?preview=1");
+    await page.getByRole("link", { name: "시작하기" }).click();
+    await expect(page.locator(".home-services")).toHaveCount(0);
+    for (const [name, text] of [
+      ["평가할 아이디어", "판매자 반복 문의를 분류해주는 서비스"],
+      ["아이디어 이름", "셀러메이트"],
+      ["목표 고객", "1인 온라인 판매자"],
+      ["해결하려는 문제", "반복 문의에 시간이 오래 걸려요"],
+    ]) {
+      const input = page.getByRole("textbox", { name });
+      await input.fill(text);
+      await input.press("Enter");
+    }
+    await page.getByRole("button", { name: "건너뛰기" }).click();
+    await page.getByRole("button", { name: "건너뛰기" }).click();
+    await page.getByRole("button", { name: "아이디어 단계" }).click();
+    await page.getByRole("button", { name: "있어요", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("다시 확인");
+    await page.getByRole("button", { name: "나중에 답할게요" }).click();
     await page
-      .getByLabel("평가할 아이디어", { exact: true })
-      .fill("판매자 반복 문의를 분류해주는 서비스");
-    await page.getByRole("button", { name: "아이디어 평가 시작" }).click();
-    await page.getByLabel("아이디어 이름", { exact: false }).fill("셀러메이트");
-    await page.getByRole("button", { name: "다음", exact: true }).click();
+      .getByRole("button", { name: "아직 필요한 비용을 계산해보지 않았어요" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "답변을 이렇게 정리했어요." }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "목표 고객 수정" }).click();
     await page
-      .getByLabel("해결하려는 문제", { exact: false })
-      .fill("반복 문의 대응에 시간이 오래 걸려요");
-    await page
-      .getByLabel("목표 고객", { exact: false })
-      .fill("1인 온라인 판매자");
-    await page.getByRole("button", { name: "다음", exact: true }).click();
-    await page
-      .getByRole("combobox", { name: "현재 준비 단계", exact: true })
-      .selectOption("IDEA");
-    await page
-      .getByLabel("아직 필요한 비용을 계산해보지 않았어요", { exact: true })
-      .check();
+      .getByRole("textbox", { name: "목표 고객" })
+      .fill("소규모 온라인 판매자");
+    await page.getByRole("button", { name: "답변 보내기" }).click();
+    await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
     await page.getByRole("button", { name: "검수용으로 저장" }).click();
     await expect(
       page.getByRole("heading", { name: "셀러메이트" }),

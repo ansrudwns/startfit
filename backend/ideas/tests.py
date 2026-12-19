@@ -37,6 +37,24 @@ class IdeaCrudVersionCompareTests(TestCase):
         self.owner = User.objects.create_user(username="owner1", password="Password!123")
         self.other = User.objects.create_user(username="other1", password="Password!123")
 
+    def test_draft_questions_are_private_validated_and_do_not_create_ideas(self):
+        url = "/api/v1/ideas/draft-questions/"
+        payload = {"solution_summary": "온라인 판매자의 문의를 분류하는 서비스"}
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 401)
+        self.client.force_authenticate(user=self.owner)
+        with patch("ideas.services.chat_json") as chat:
+            self.assertEqual(self.client.post(url, {"solution_summary": " "}, format="json").status_code, 400)
+            chat.assert_not_called()
+            question = "어떤 판매자부터 도울까요?"
+            chat.return_value = {"target_customer": question, "core_technology": 42,
+                                 "problem_statement": "https://example.com?", "has_mvp": "보유 중인가요?"}
+            response = self.client.post(url, payload, format="json")
+            self.assertEqual(response.json(), {"questions": {"target_customer": question}})
+            self.assertNotIn(self.owner.username, chat.call_args.args[1])
+            chat.return_value = None
+            self.assertEqual(self.client.post(url, payload, format="json").json(), {"questions": {}})
+        self.assertFalse(StartupIdea.objects.exists())
+
     def test_version_answer_history(self):
         self.client.force_authenticate(user=self.owner)
         data = {"problem_statement": "문제", "solution_summary": "해결", "target_customer": "고객",

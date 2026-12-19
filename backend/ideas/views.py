@@ -1,6 +1,6 @@
 from django.db.models import OuterRef, Prefetch, Subquery
 from django.shortcuts import get_object_or_404
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -19,7 +19,28 @@ from .serializers import (
     IdeaVersionCreateSerializer,
     IdeaVersionSerializer,
 )
-from .services import compare_idea_versions
+from .services import compare_idea_versions, draft_questions
+
+
+class DraftQuestionSerializer(serializers.Serializer):
+    solution_summary = serializers.CharField(max_length=10000)
+
+
+class DraftQuestionView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "ai_analysis"
+
+    def check_throttles(self, request):
+        # Only count valid submissions, as for the other AI endpoints.
+        return
+
+    def post(self, request):
+        serializer = DraftQuestionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        super().check_throttles(request)
+        questions = draft_questions(serializer.validated_data["solution_summary"])
+        return Response({"questions": questions})
 
 
 def _ideas_queryset():

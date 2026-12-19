@@ -1,28 +1,6 @@
 <script setup>
-import { ref } from "vue";
-import { useRouter } from "vue-router";
-import { useWorkspaceStore } from "../stores/workspace";
 import { samplePosts, categories } from "../data/preview";
 import AppIcon from "../components/common/AppIcon.vue";
-const router = useRouter();
-const workspace = useWorkspaceStore();
-const idea = ref("");
-const error = ref("");
-function start() {
-  if (!idea.value.trim()) {
-    error.value = "평가할 아이디어를 한 문장 이상 적어주세요.";
-    return;
-  }
-  error.value = "";
-  workspace.startDraft(idea.value);
-  router.push("/ideas/new");
-}
-function onKey(event) {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-    event.preventDefault();
-    start();
-  }
-}
 </script>
 <template>
   <div class="container home-page">
@@ -35,35 +13,9 @@ function onKey(event) {
         유사 기업과 시장 근거를 바탕으로<br class="mobile-break" />
         가능성과 리스크를 살펴보세요.
       </p>
-      <form class="idea-composer" @submit.prevent="start">
-        <label for="home-idea" class="sr-only">평가할 아이디어</label>
-        <textarea
-          id="home-idea"
-          v-model="idea"
-          placeholder="어떤 고객의, 어떤 문제를 해결하는 아이디어인가요?"
-          maxlength="10000"
-          :aria-invalid="Boolean(error)"
-          :aria-describedby="error ? 'home-error' : 'composer-help'"
-          @keydown="onKey"
-          @input="error = ''"
-        ></textarea>
-        <div class="composer-bottom">
-          <span id="composer-help"
-            >한 문장으로 시작해도 괜찮아요<span class="keyboard-hint">
-              · Shift + Enter 줄바꿈</span
-            ></span
-          ><button
-            class="send-button"
-            type="submit"
-            aria-label="아이디어 평가 시작"
-          >
-            <AppIcon name="send" :size="23" />
-          </button>
-        </div>
-      </form>
-      <p v-if="error" id="home-error" class="form-error" role="alert">
-        {{ error }}
-      </p>
+      <RouterLink to="/ideas/new" class="button button-primary start-idea">
+        시작하기 <AppIcon :size="20" />
+      </RouterLink>
       <div class="feature-labels">
         <span>유사 기업 비교</span><i></i><span>리스크 진단</span><i></i
         ><span>맞춤 지원사업</span>
