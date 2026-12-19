@@ -478,6 +478,12 @@ Response 예시 (`200 OK`):
 | **Response** | `200 OK` (공고명, 주관기관, 접수 시작/마감일, 대상 단계, `detail_url` 및 출처 표기 반환) |
 | **인증 필요 여부** | 불필요 (공개 API) |
 
+구현 범위(SCRUM-25, 2026-12-18): 공개 읽기 전용 목록/상세이며 POST/PATCH는 제공하지 않는다. 목록 기본값은 전체(마감 공고 포함), active_only=true/1일 때 접수 중만 조회한다. false/0도 허용하며 다른 불리언 값·잘못된 category/stage는 400이다. category에 GLOBAL도 포함하고, stage는 해당 단계와 명시된 ALL을 포함한다. NULL 단계는 적격/ALL로 추정하지 않는다. page/page_size로 페이지 조회한다(기본 12, 최대 100).
+
+응답은 source_name, external_id, title, organization_name, program_category, target_stage, eligibility_summary, apply_start_date, apply_end_date, is_always_open, detail_url, hashtags, collected_at, source_url, description, support_summary와 application_status, reference_note, needs_review를 포함한다. 기관·분류·단계·원문 URL 미확인은 NULL이다. source_payload 원문 JSON과 embedding_vector는 공개 응답에 포함하지 않는다.
+
+application_status는 OPEN/CLOSED/SCHEDULED/UNKNOWN이며 현재 한국 날짜와 저장한 공식 기간·모집 표시로 계산한다. 날짜만 있을 때 마감 당일은 포함하되 실제 마감 시각은 원문 확인 대상이다. CLOSED의 reference_note는 '지난 모집 참고 · 다음 일정 미확인'이다. SCHEDULED는 공식 미래 접수일이며 예측이 아니다. 접수 상태와 신청자 자격 판정은 구분한다. 자동 수집 예약과 모집 시기 예측은 구현하지 않았다.
+
 #### 14. 선행 특허 검색 API (DB 캐시 + KIPRIS Plus Proxy)
 | 항목 | 내용 |
 | --- | --- |
@@ -541,3 +547,91 @@ Request 예시 (`POST`):
 | **Request** | `POST /comments/`: `{"content": "초기 실증은 테크노파크 연계 과제를 먼저 노려보시는 걸 추천합니다.", "parent_id": null}` |
 | **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) |
 | **인증 필요 여부** | 게시글·댓글 조회, 좋아요·북마크 토글, 댓글 작성 및 게시글·댓글 수정·삭제 모두 필요 (`Bearer <access_token>`). 수정·삭제는 작성자만 가능하다. 비로그인 요청은 `401 Unauthorized`, 로그인 사용자의 타인 글·댓글 수정·삭제 요청은 `403 Forbidden`. |
+
+<a id="track-b-storage-api"></a>
+
+### Track B 결과 저장·하위 조회·완료 체크 구현 계약 · 2026-12-19
+
+3.3절의 리스크·추천·완료 경로를 구현했다. 종합 보고서 상세/자동 분석 실행은 기존 구현을 유지하며, 현재 Track B 결과는 아래 전용 경로로 조회한다. 모든 경로는 JWT 인증·아이디어 소유자 전용이다. 비소유자/없는 ID는 404, 미인증은 401이다.
+
+| Method | Endpoint | 요청 및 응답 |
+| --- | --- | --- |
+| POST | /api/v1/reports/{report_id}/track-b/ | 본문 {} 또는 {"force_refresh":true,"programs_requested":false}. 두 옵션은 선택 boolean. 새 저장/재계산 201, 저장본 재사용 200·cached=true |
+| GET | /api/v1/reports/{report_id}/track-b/ | report_id/status/track_b_status/result_available/result_is_current/result, risk_assessments/risk_gaps/recommendations/program_recommendations |
+| GET | /api/v1/reports/{report_id}/risks/ | 공통 상태 필드 및 risk_assessments/risk_gaps. 확인된 리스크 행에 실제 id/report_id 포함 |
+| GET | /api/v1/reports/{report_id}/recommendations/ | 공통 상태 필드 및 recommendations/program_recommendations. 기본 현재 과제, ?include_inactive=true로 이전 과제도 포함 |
+| PATCH | /api/v1/recommendations/{rec_id}/ | 정확히 {"is_completed":true} 또는 false. 현재 과제 정보와 서버가 기록한 completed_at 반환 |
+
+POST는 저장 1.1 보고서와 버전 응답을 서버에서 읽고 계산한다. 클라이언트가 계산한 결과·점수·소유자·자원 FK·완료 시각 등 다른 키는 400이다. 직접 전달하는 공고 조건 검토/특허 관련성 검토는 이 공개 요청에 포함하지 않는다.
+
+미실행/최초 저장 실패의 목록과 result는 null이고 result_available=false이다. 계산이 정상 완료된 실제 0건만 []이다. risk_assessments는 5개 상태와 질문/부족 근거를 유지하고 risk_gaps에는 CONFIRMED_GAP만 저장한다. 일반 자원은 risk_gap_id=null, 적합도를 계산하지 않은 일반 과제는 relevance_score=null이다.
+
+result_is_current는 저장 당시의 Track A와 버전 입력 해시 일치 및 Track B 완료 여부이며, 공고가 지금도 접수 중이라는 뜻은 아니다. 공고 검토 시각·원문·마감은 저장 스냅샷으로 제공하고 과거 마감 경과는 deadline_note로 안내한다. 새 공고 재검토는 초안 force_refresh로 요청한다.
+
+같은 내용의 과제는 재계산 후 id와 is_completed/completed_at을 유지한다. 완료 기준·설명 등 작업 내용이 바뀌면 새 미완료 행이며 이전 행은 is_active=false로 보존한다. 근거·순위만 바뀌어도 체크는 유지한다. 이전 과제 체크는 409, true 반복은 시각 보존, false는 시각 null이다. 별도 보고서/버전에 완료 체크를 복사하지 않는다.
+
+저장은 원자적이며 실패 시 부분 결과를 남기지 않는다. 최초 실패의 track_b_status는 FAILED, 기존 성공본의 재계산 실패는 기존 성공본/체크를 보존한다. 검증 오류 400, Track A 미완료·진행 중·최종 갱신 충돌 409, 저장 실패 503이다.
+
+Track B 저장은 track_b_status=COMPLETED까지만 갱신한다. status=TRACK_A_COMPLETED와 overall_score는 유지한다. 최종 status=COMPLETED인 보고서는 저장본 조회/캐시 재사용·과제 체크만 가능하며 강제 재계산/선택 변경은 새 분석 보고서가 필요하다. 종합 평가/AI-04/화면 연결 완료를 뜻하지 않는다.
+
+검증: 신규 저장/API 37건 포함 전체 백엔드 261건 통과(2026-12-19). 로컬 DB 백업 후 analyses/0003 적용, 기존 26개 테이블의 원래 행과 공고 134건/벡터 보존을 확인했다. 최종 사용자 흐름·화면 통합 검증은 아직 수행하지 않았다.
+
+### 개별 특허 추천·검토 과제 응답 확장 · 2026-12-19
+
+기존 Track B 저장/조회/완료 경로를 재사용한다. 새 공개 입력·경로·모델 필드는 추가하지 않는다. GET /reports/{id}/track-b/의 result에 아래 필드를 보관하고, GET /reports/{id}/recommendations/에도 patent_recommendations/patent_review_summary를 반환한다.
+
+| 필드 | 의미 |
+| --- | --- |
+| patent_plan_version | 개별 과제 계획 구현 형식. 현재 patent-tasks-0.1 |
+| patent_checks | 전달된 출원번호별 식별 대조, LINKED/MISSING_RECORD/IDENTITY_MISMATCH/SOURCE_CONFLICT, 관련 검토 상태·스냅샷·과제 포함/보류 사유 |
+| patent_recommendations | 최대 5개 참고/검토 후보. patent_id/application_no/task_key/review_status/risk_type/match_reason/patent_snapshot/review/근거 해시 |
+| patent_review_summary | 조회 상태, source_coverage_status, relevance_review_status, 검색/전달/검토/관련/DB 연결 건수, task_count/deferred_task_count |
+| recommendations[].patent_id | 같은 보고서의 전달 ID·출원번호·KIPRIS_PLUS 출처를 대조한 실제 FK. 삭제 시 null |
+| recommendations[].patent_snapshot | 제목·초록·IPC·출원인·출원일·법적 상태·출처 URL/시각·검색어의 당시 스냅샷 |
+| recommendations[].patent_review | 기존 근거 있는 서버 검토. 미확인 상태를 관련 확정으로 승격하지 않음 |
+
+미검토 후보는 UNREVIEWED로 표시하고 관련 건수나 확정 리스크에 넣지 않는다. CONFIRMED_RELATED도 기술 차별화 리스크가 확정되지 않았다면 risk_gap_id=null이다. NOT_RELATED는 참고 과제를 만들지 않는다. 과제 수 제한과 전체 관련 고유 특허 집계는 별개다.
+
+source_coverage_status는 COMPLETE/PARTIAL/UNAVAILABLE/NOT_REQUESTED, relevance_review_status는 COMPLETE/PARTIAL/NOT_STARTED다. 검색 실패의 전체 건수 null과 정상 0건을 구별한다. 미실행/구형 저장본의 신규 필드도 null이며, 기록된 공고/특허 스냅샷은 현재 원본의 접수·법적 상태를 확정하지 않는다.
+
+동일 원문/검토 근거면 완료 체크를 유지하고, 실제 과제 내용/판정 근거가 바뀌면 새 과제를 만든다. 이전 과제는 비활성 이력으로 남긴다. FK 삭제 후에도 스냅샷과 과거 체크를 보관한다. 본문으로 patent_id/patent_relevance/원문/완료 시각을 보내면 400이다.
+
+서버 통합 전용 store_saved_report의 선택 인자 patent_relevance만 기존 검토 객체를 받는다. 원본/버전이 바뀌면 기존 판정 자동 상속을 하지 않으며 최종 보고서는 새 검토 반영을 위해 새 분석이 필요하다.
+
+검증(2026-12-19): 신규 특허 35건·기존 저장 37건의 연결 검사와 전체 백엔드 296건 통과. makemigrations --check --dry-run 변경 없음. 실제 DB의 원래 26개 테이블 행과 공고 134건/벡터를 기존 백업 해시와 읽기 전용으로 대조해 보존을 확인했다. 최종 사용자 흐름·화면 통합 검증은 별도다.
+
+### 복합 공고 조건과 보완 출처 응답 · 2026-12-19
+
+기존 Track B 경로/공개 요청을 유지한다. source_payload.eligibility_source는 수집 서버 전용이며 공개 datasets 응답에 원천 payload를 노출하지 않는다. Track B는 검증된 공식 본문을 포함한 스냅샷으로 판단하고 보완 후 실제 문서 URL을 사용한다.
+
+review.conditions는 기존 leaf({field,op,value,label,evidence_quote})와 group({join:ALL/ANY,conditions,label,evidence_quote})를 지원한다. 중첩·노드 수를 제한하고 인용은 공고/부모 그룹 원문 안에 있어야 한다. GT/LT는 미만/초과를 보존한다. 불명확한 혼합 연결·모순·기준일은 보류한다.
+
+program_checks.condition_results는 leaf의 field/matched/evidence_quote와 그룹 경로를 유지하며 condition_groups에 ALL/ANY의 판정을 기록한다. 미확인 갈래를 false로 바꾸지 않고, 이미 충족된 OR의 다른 갈래를 추가 질문하지 않는다. 독립된 제외 목록의 명확한 필요 조건만 부분 적용하고 나머지는 program.remaining_conditions로 남긴다.
+
+condition_parsing.source_provenance는 공식 문서 URL·조회 시각·해시·누락 본문을 제공한다. 원문/첨부의 추가 검토가 필요한 상태를 자격 일치로 승격하지 않는다. 현재 추천 목록은 아래 관련 공고 우선 추천 절을 따른다. PARTIAL을 MATCHED로 바꾸지는 않는다.
+
+검수 시 실자료 전체 판독 완료 0/134, 추가 확인 134임을 구별한다. 확보한 공식 원문 134건·보완한 제외대상 66건과 자격 확정 건수는 다르다. 기존 저장·권한·완료 API 검증 포함 백엔드 352건 통과. [원문 보완/검수 안내](../backend/README.md#condition-source-review).
+
+<a id="program-discovery"></a>
+
+### 관련 공고 추천·선택 상세 응답 · 2026-12-19
+
+사용자 승인에 따라 위 ‘MATCHED만 순위 계산’ 정책을 대체한다. 기존 POST track-b 요청 본문은 그대로 유지하며 소유자 전용 GET을 추가한다.
+
+| Method | Endpoint | 계약 |
+| --- | --- | --- |
+| GET | /api/v1/reports/{report_id}/programs/{program_id}/ | 저장된 추천/지난 모집/공식 예정 공고의 상세와 조건 확인 질문. 소유자 전용, 미인증 401·비소유자/미저장 공고/미실행 404. 읽기 전용 |
+
+Track B/추천 목록 응답에 reference_programs/upcoming_programs/program_discovery_summary를 추가한다. 새 실행 전/구형 스냅샷은 null이며 새 정책으로 정상 계산한 실제 0건은 []다. result에 program_discovery_version=program-discovery-1.0을 보관한다.
+
+program_recommendations는 relevance_score로 정렬한 RECOMMENDED 공고다. eligibility_status가 NEEDS_REVIEW여도 관련성이 있으면 포함되며, 이는 신청 자격 확정이 아니다. INELIGIBLE/CLOSED와 주관기관 모집은 현재 추천에서 제외한다. category/단계/기간 미확인 값을 임의 확정하지 않는다. 카드의 condition_summary는 짧은 안내·사용자 확인 필드·원문 확인 필드·질문 수를 제공하며 전체 질문은 선택 상세에서 표시한다.
+
+선택 상세 응답: program/eligibility_status/condition_summary/questions/question_messages/source_items_to_verify/source_note/condition_results/answer_flow와 report_id/result_is_current/detail_note다. 저장 당시 원문과 판정을 사용하므로 result_is_current가 현재 접수/자격을 보증하지 않는다.
+
+questions 항목은 field/label/why_needed/evidence_quote/input_type/options/answer_statuses/response_key/response_path/save_path를 제공한다. 원문에서 확인된 조건의 필요한 미응답만 질문하며 UNKNOWN/NONE과 충족된 OR의 다른 갈래는 다시 묻지 않는다. 공고 원문 문제는 source_items_to_verify로 별도 표시한다. 추가 개인정보를 필수로 받는 새 회원/입력 계약은 없다.
+
+기존 POST /ideas/{id}/versions/에서 supplemental_inputs.responses[response_key]={answer_status,value}로 저장한다. response_key의 점은 JSON 키의 일부다. save_path가 있는 기본 context 필드는 같은 값으로 맞춘다. save_path=null인 requirement_*/industry는 보완 응답만 저장하고 허용되지 않는 applicant_context 필드를 만들지 않는다. 창업 단계는 기존 가입/프로필 스냅샷을 따른다. 새 버전 분석으로 재검토하며 이전 결과는 보존한다.
+
+공고 조건 결과에 label/op/expected를 추가해 질문 유형과 원문 근거를 연결한다. 조건 미확인 추천의 실행 과제는 ‘지원 내용 살펴보기’이고 MATCHED 과제는 ‘신청 준비’다. 기존 완료 체크·이력/권한·원자적 저장·최종 보고서 불변 계약은 유지한다.
+
+검증: 백엔드 전체 회귀 376건 및 최종 추천·선택·버전 응답 26건 통과. 기존 전체 검사 이후 보완한 AI 붙여쓰기·구형 신규 필드 null·새 버전 응답 경로를 최종 26건으로 확인했다. 개발 검수 HTML의 데스크톱/모바일·3개 입력·상세·지난 모집/예정 구분을 브라우저에서 확인했다. 실제 DB의 다른 28개 테이블·원래 공고 payload/비출처 필드·벡터 134개 보존을 대조했다.

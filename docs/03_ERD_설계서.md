@@ -160,6 +160,7 @@ erDiagram
         varchar detail_url
         json hashtags
         json embedding_vector
+        json source_payload
         datetime collected_at
     }
 
@@ -196,6 +197,9 @@ erDiagram
         bigint id PK
         bigint idea_version_id FK
         varchar status
+        varchar track_b_status
+        json track_a_handoff
+        json track_b_result
         int overall_score
         json score_breakdown
         text executive_summary
@@ -242,6 +246,10 @@ erDiagram
         bigint risk_gap_id FK
         bigint support_program_id FK
         bigint patent_id FK
+        varchar task_key
+        varchar task_fingerprint
+        json details
+        boolean is_active
         varchar action_type
         varchar title
         text description
@@ -428,16 +436,17 @@ erDiagram
 | `source_name` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 출처 (`KSTARTUP`, `BIZINFO`) |
 | `external_id` | `CharField(100)` / `VARCHAR(100)` | `NOT NULL` | 공고 원천 ID (`UNIQUE(source_name, external_id)`) |
 | `title` | `CharField(300)` / `VARCHAR(300)` | `NOT NULL`, `INDEX` | 지원사업 공고명 |
-| `organization_name` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL` | 소관부처 및 수행기관명 |
-| `program_category` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `INDEX` | 분류 (`FUNDING`, `RND`, `PROTOTYPE`, `MENTORING`, `GLOBAL`) |
-| `target_stage` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'ALL'` | 지원 대상 단계 (`PRE_STARTUP`, `EARLY`, `GROWTH`, `ALL`) |
+| `organization_name` | `CharField(150)` / `VARCHAR(150)` | `NULL`, `BLANK` | 확인 가능한 기관명. 원문 미확인은 NULL |
+| `program_category` | `CharField(30)` / `VARCHAR(30)` | `NULL`, `BLANK`, `INDEX` | `FUNDING`, `RND`, `PROTOTYPE`, `MENTORING`, `GLOBAL`. 유형 미확인은 NULL |
+| `target_stage` | `CharField(30)` / `VARCHAR(30)` | `NULL`, `BLANK` | `PRE_STARTUP`, `EARLY`, `GROWTH`, `ALL`. ALL은 명시적으로 전체일 때만, 미확인은 NULL |
 | `eligibility_summary` | `TextField` / `TEXT` | `NOT NULL` | 지원 내용 및 신청 자격 요약 |
 | `apply_start_date` | `DateField` / `DATE` | `NULL` | 접수 시작일 |
 | `apply_end_date` | `DateField` / `DATE` | `NULL`, `INDEX` | 접수 마감일 |
 | `is_always_open` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 상시 모집 여부 |
-| `detail_url` | `URLField(500)` / `VARCHAR(500)` | `NOT NULL` | 원문 공고 URL |
+| `detail_url` | `URLField(500)` / `VARCHAR(500)` | `NULL`, `BLANK` | 검증한 HTTP(S) 원문 URL, 없거나 잘못된 값은 NULL |
 | `hashtags` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 공고 해시태그 목록 |
 | `embedding_vector` | `JSONField` / `JSON` | `NULL` | 추천 매칭용 임베딩 벡터 |
+| `source_payload` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | raw 원천 필드·normalization 정제 정보·eligibility_source 공식 대상/제외 원문 근거 |
 | `collected_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수집 일시 |
 
 #### ⑧ `datasets_patentrecord` (`PatentRecord` — 특허 본문 고유 엔티티)
@@ -481,13 +490,16 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 종합 분석 보고서 ID |
 | `idea_version_id` | `ForeignKey(IdeaVersion)` / `BIGINT` | `FK -> ideas_ideaversion.id`, `NOT NULL`, `INDEX` | 분석 대상 아이디어 버전 |
-| `status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'COMPLETED'` | 보고서 생성 상태 (`PENDING`, `COMPLETED`, `FAILED`) |
-| `overall_score` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 종합 사업성·준비도 점수 (0~100) |
+| `status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'PENDING'` | `PENDING`·`TRACK_A_COMPLETED`·`COMPLETED`·`FAILED`. 최종 완료는 Track B 완료 필수 |
+| `track_b_status` | `CharField(20)` | `NOT NULL`, `DEFAULT 'NOT_STARTED'` | Track B의 NOT_STARTED/PENDING/FAILED/COMPLETED |
+| `track_a_handoff` | `JSONField` | `DEFAULT {}` | 같은 버전의 Track A 원본 |
+| `track_b_result` | `JSONField` | `DEFAULT {}` | 5개 판단·공고 검토/추천·입력/출처·저장 해시 스냅샷. {}는 미저장 |
+| `overall_score` | `IntegerField` / `INT` | `NULL` | 종합 사업성·준비도 점수. Track B 저장만으로 채우지 않음 |
 | `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 세부 항목 점수 (`market`, `differentiation`, `tech_readiness`, `funding_fit`) |
 | `executive_summary` | `TextField` / `TEXT` | `NOT NULL` | 보고서 핵심 요약 |
 | `market_tech_analysis` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 시장·기술 분석 결과 (Fact vs Hypothesis 구조 포함) |
 | `evaluation_rationale` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 평가 근거 목록 (근거 유형, 출처, 설명) |
-| `trend_snapshot` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 네이버 데이터랩 월별 검색 관심도 상대지수(0~100) 스냅샷 |
+| `trend_snapshot` | `JSONField` / `JSON` | `NULL` | 네이버 데이터랩 월별 검색 관심도 상대지수(0~100) 스냅샷 |
 | `external_api_status` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 병렬 외부 API 호출 상태 (`{"naver_trend": "ok", "naver_news": "ok", "kipris": "cache_hit"}`) |
 | `roadmap_summary` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 우선 실행 로드맵 (1주차/1개월/3개월 단위) |
 | `data_sources_used` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 실제 참조된 외부 데이터 출처 및 기준일 목록 |
@@ -531,11 +543,15 @@ erDiagram
 | `risk_gap_id` | `ForeignKey(IdeaRiskGap)` / `BIGINT` | `FK -> analyses_ideariskgap.id`, `NULL` | 연결된 리스크 항목 |
 | `support_program_id` | `ForeignKey(SupportProgram)` / `BIGINT` | `FK -> datasets_supportprogram.id`, `NULL` | 추천 정부 지원사업 (해당 시) |
 | `patent_id` | `ForeignKey(PatentRecord)` / `BIGINT` | `FK -> datasets_patentrecord.id`, `NULL` | 추천 선행 특허 (해당 시) |
+| `task_key` | `CharField(250)` | `NOT NULL` | 보고서 안에서 동일한 작업의 안정 키 |
+| `task_fingerprint` | `CharField(64)` | `NOT NULL` | 작업 유형·제목·설명·완료 기준·자원 ID 해시 |
+| `details` | `JSONField` | `DEFAULT {}` | 완료 기준·관련 리스크·선행 과제·추천 당시 공고 스냅샷 |
+| `is_active` | `BooleanField` | `DEFAULT TRUE` | 현재 과제. 이전 내용은 false로 보관 |
 | `action_type` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL` | 과제 유형 (`SUPPORT_PROGRAM`, `RND_PROGRAM`, `PATENT_REVIEW`, `BENCHMARK_TASK`, `MARKET_VALIDATION`) |
 | `title` | `CharField(250)` / `VARCHAR(250)` | `NOT NULL` | 실행 과제 제목 |
 | `description` | `TextField` / `TEXT` | `NOT NULL` | 구체적 실행 가이드 |
 | `match_reason` | `TextField` / `TEXT` | `NOT NULL` | 리스크-과제 매칭 근거 설명 |
-| `relevance_score` | `FloatField` / `FLOAT` | `NOT NULL` | 추천 적합도 점수 (0.0 ~ 1.0) |
+| `relevance_score` | `FloatField` / `FLOAT` | `NULL` | 계산한 지원사업 적합도 0~1. 수치가 없는 일반 과제는 null |
 | `priority_rank` | `PositiveIntegerField` / `INT` | `NOT NULL` | 노출 우선순위 |
 | `is_completed` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 사용자의 과제 실행 완료 체크 여부 |
 | `completed_at` | `DateTimeField` / `DATETIME` | `NULL` | 완료 체크 일시 |
@@ -571,3 +587,15 @@ erDiagram
 | `content` | `TextField` / `TEXT` | `NOT NULL` | 피드백 댓글 본문 |
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 작성 일시 |
 | `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수정 일시 |
+
+## Track B 저장 구현 제약 · 2026-12-19
+
+analyses/0003은 기존 analyses/0002 및 datasets/0003 이후 적용한다. 확정 리스크만 IdeaRiskGap에 저장하며 (report, risk_type)은 유일하다. 보류/정상 상태와 질문은 track_b_result에 보존한다.
+
+과제의 (report, task_key, task_fingerprint)는 유일하고, is_active=true인 (report, task_key)도 유일하다. true 완료는 completed_at 필수, false는 null이며 적합도는 null 또는 0~1이다. 같은 보고서의 리스크만 서버에서 연결한다. 일반 자원은 risk_gap=null이다.
+
+같은 내용의 과제는 완료 체크를 유지한다. 변경/제거된 내용은 비활성으로 보관하고 새 보고서에는 체크를 상속하지 않는다. 공고/특허 삭제는 FK만 SET_NULL이고 당시 설명/공고 스냅샷은 보존한다. 개별 patent FK는 같은 Track A의 ID·출원번호·KIPRIS_PLUS 출처를 대조해 연결한다. 미검토와 관련 확정을 구별하며 당시 원문/검토 근거는 details에 보존한다. 모델·마이그레이션 추가 없이 기존 FK/JSON을 사용한다. 조회/상태/실패 계약은 [API 명세](04_API_명세서.md#track-b-storage-api)를 따른다.
+
+### 공식 공고 원문 보완 저장 · 2026-12-19
+
+추가 테이블 없이 SupportProgram.source_payload.eligibility_source를 사용한다. source URL/공고 ID·기준 원천 해시·조회 시각·문서 해시·대상/제외 본문·첨부 목록을 보관한다. 원천 raw/normalization과 벡터·collected_at은 유지한다. 원천 변경 시 과거 보완 자료를 검토에 재사용하지 않는다. 상세 계약은 [검수 안내](../backend/README.md#condition-source-review)를 따른다.
