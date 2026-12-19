@@ -8,8 +8,9 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .models import StartupCompany
+from .models import StartupCompany, SupportProgram
 from .serializers import (
+    SupportProgramSerializer,
     PatentRecordSerializer,
     StartupCompanyDetailSerializer,
     StartupCompanySerializer,
@@ -98,3 +99,46 @@ class PatentSearchView(APIView):
                 "results": PatentRecordSerializer(result["patents"], many=True).data,
             }
         )
+
+
+class SupportProgramList(ListAPIView):
+    queryset = SupportProgram.objects.all()
+    serializer_class = SupportProgramSerializer
+    permission_classes = [AllowAny]
+    pagination_class = CompanyPagination
+
+    def get_queryset(self):
+        from django.utils import timezone
+        from .services.program_status import active_condition
+
+        queryset = super().get_queryset()
+        params = self.request.query_params
+        term = params.get("q", "").strip()
+        if term:
+            queryset = queryset.filter(
+                Q(title__icontains=term) | Q(eligibility_summary__icontains=term)
+                | Q(organization_name__icontains=term)
+            )
+        for param, field, choices in (
+            ("category", "program_category", SupportProgram.Category.values),
+            ("stage", "target_stage", SupportProgram.TargetStage.values),
+        ):
+            values = [value.strip().upper() for value in params.get(param, "").split(",") if value.strip()]
+            if values:
+                if set(values).difference(choices):
+                    raise ValidationError({param: ["지원하는 분류·단계 값을 입력해주세요."]})
+                if param == "stage":
+                    values = list(set(values) | {SupportProgram.TargetStage.ALL})
+                queryset = queryset.filter(**{f"{field}__in": values})
+        active = params.get("active_only", "false").strip().lower()
+        if active not in {"true", "false", "1", "0"}:
+            raise ValidationError({"active_only": ["true 또는 false를 입력해주세요."]})
+        if active in {"true", "1"}:
+            queryset = queryset.filter(active_condition(timezone.localdate()))
+        return queryset
+
+
+class SupportProgramDetail(RetrieveAPIView):
+    queryset = SupportProgram.objects.all()
+    serializer_class = SupportProgramSerializer
+    permission_classes = [AllowAny]

@@ -177,7 +177,7 @@ def search_patents(
             "patents": [],
         }
     except (requests.RequestException, ET.ParseError, ValueError) as exc:
-        logger.warning("KIPRIS API failed for keyword=%s: %s", cleaned, exc)
+        logger.warning("KIPRIS API failed for keyword=%s: %s", cleaned, type(exc).__name__)
         local = _local_patent_fallback(cleaned, limit)
         if local:
             return {
