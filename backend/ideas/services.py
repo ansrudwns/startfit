@@ -28,6 +28,12 @@ def _extract_high_risks(report) -> list[str] | None:
     rel = getattr(report, "risk_gaps", None) or getattr(report, "ideariskgap_set", None)
     if rel is None:
         return None
+    # An empty real table is not evidence that Track B actually ran.
+    from django.db.models.manager import BaseManager
+    if isinstance(rel, BaseManager):
+        from analyses.track_b.storage import result_current
+        if not result_current(report):
+            return None
     labels = []
     seen = set()
     for item in rel.all():

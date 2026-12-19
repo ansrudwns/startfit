@@ -69,3 +69,54 @@
 | --- | --- | --- | --- |
 | frontend/, README.md, 13_화면설계.md, 14_WBS_일정관리.md | 사용자 확인 시안 → Vue UI 기반: 순수 검정·보라, 상단 캡슐 메뉴, 좌우 여백, 평가 중심 문구, 입력/커뮤니티 검수 흐름과 실행 안내 | 사용자 구현 요청. 직접 검수하며 커밋하지 말라는 지시 반영 | 15개 뷰·17개 경로. API/ERD/공통 계약 및 백엔드 미변경. 검수 모드는 개발 전용 가상 데이터이며 실제 저장·평가 미연결. Vite 빌드 통과, 개발 Chrome 8건·배포 빌드 3건 통과(환경별 전용 검사는 제외), 375px 가로 넘침 없음. 실제 백엔드 통합 미검증 |
 | 13_화면설계.md, 14_WBS_일정관리.md, frontend/README.md | 기본 UI 사용자 검수 완료 기록 및 기능 브랜치·develop MR 공유 요청 반영, 개발 서버 포트 사용 중 안내 추가 | 사용자가 검수 완료 후 브랜치 업로드와 develop 병합을 요청 | 기존 Vite 빌드·개발 Chrome 8건·배포 Chrome 3건 통과. 실제 저장·평가 연결은 후속 개발이며 구현 완료로 표시하지 않음 |
+
+| 09_팀구성_역할분담.md, 14_WBS_일정관리.md, policies/17_분석_추천_연동_가이드.md | 기존 기능별 풀스택 분담에 전체 프론트·회원·일반 API 이관 및 Track B 서버 집중 재배분 제안, WBS 대응·입출력 경계·전달 문구 추가 | 구소현의 업무 경감·회원/화면 이관 요청 및 문경준 Track A 완료 전달 | 문경준 수락·일정 미확인으로 제안 표시. 기존 요구사항·15개 화면·17개 경로·공통 계약·코드 유지. 외부 전송·커밋·push 없음 |
+
+| backend/datasets/services/kstartup_client.py·kstartup_normalizer.py, management/commands/collect_support_programs.py, test_kstartup_collection.py, backend/README.md, 14_WBS_일정관리.md, policies/17_분석_추천_연동_가이드.md | SCRUM-24 K-Startup v02 페이지 수집·정제·신규 JSON 스냅샷·오프라인 재정제 및 출처/미확인/중복/실패 처리 구현 | 구소현 담당 개발 진행 요청 | 신규 테스트 16건·datasets 회귀 31건 통과. 실제 114건/2페이지, 정제 114·제외/중복 0, 추가 확인 112. DB 적재·임베딩·모델/API 계약 변경 및 커밋/push 없음 |
+
+| backend/datasets 모델·0003_supportprogram·program_importer/program_status·import_support_programs·읽기 API·test_support_programs, backend/README.md, 03_ERD_설계서.md, source/erd.dbml, 04_API_명세서.md, 14_WBS_일정관리.md, policies/17_분석_추천_연동_가이드.md | SCRUM-25 공고 원자적 적재/갱신·미확인 보존·과거 공고 조회 구현, 분류/단계/기관/링크 NULL 및 source_payload 실제 계약 동기화 | 사용자 승인: 규모 확대 없이 DB 적재·과거 참고·수집 시각 보존 진행 | datasets 49건 통과, 마이그레이션 누락 없음, 로컬 134건 적재/조회·동일 파일 중복 없음. 자동 예약·9시 정책·예측·알림·임베딩 생성·커밋/push 없음 |
+| 09_팀구성_역할분담.md, 14_WBS_일정관리.md | develop/로컬 수신 시점과 MR !9·!11, 프론트 이력, 재배분 대비 API·UI 잔여 범위 점검표 추가 | 사용자가 팀원 프론트 작업 및 이미 수신한 코드의 중복·누락 확인 요청 | 최신 fetch·전체 원격/MR 확인. e9851a9와 c63783e 커밋 트리 동일, 별도 프론트 미확인. 수신 API 기존 25건 통과. 로컬 공고/역할 변경 보존, 기능 코드·병합·커밋/push·외부 메시지/Jira 수정 없음 |
+
+
+| AGENTS.md, 00_프로젝트_공통지침.md, 09_팀구성_역할분담.md, 14_WBS_일정관리.md, policies/17_분석_추천_연동_가이드.md | 수신 점검 후 사용자 승인 현행 담당 명시: 경준 전체 화면 연결/일반 API 보완/최종 통합, 소현 공고 데이터/Track B 서버·정책. 이전 분담은 기록으로 보존하고 개발 보류 해제 | 사용자 요청: 담당 내용을 적고 본인 개발 재개 | 확인된 별도 구현 중복 없음, 공통 입력/보고서 계약은 공동 연결. 경준 직접 수락·Jira 변경·외부 전달을 완료로 표시하지 않음 |
+| backend/datasets/services/program_embeddings.py, management/commands/embed_support_programs.py, services/program_importer.py, test_program_embeddings.py, backend/README.md, policies/17 및 14번 | SCRUM-26 공고 임베딩: 공용 GMS 512차원/기존 JSON 재사용, 해시·버전·상태·신규/변경분 처리·한도/재개/실패 보존·동시 원문 변경 검증, 재적재 메타데이터 보존 | 사용자 승인 공고 데이터 후속 개발 | 신규 13건 포함 datasets 62건 통과·마이그레이션 추가 없음. 실제 134건 저장, 반복 생성 0/유효 134, 모집/마감 스냅샷 재적재 변경 0. 새 테이블·스케줄러·예측·커밋/push 없음 |
+
+
+| 09_팀구성_역할분담.md | 누락·추가/공유 경계를 SCRUM-26 완료 후 재점검: null·보완 입력·버전 문맥, 가입 단계 기본값, Track A 전용 완료/캐시/비교를 실연결 전 보완 항목으로 구분. 독립 리스크 계산은 진행 가능하며 실제 저장/최종 통합은 동기화 후 연결 | 사용자 요청: 다음 개발 전 확인, 경준 담당 코드 수정 금지 | 관찰 동작 10개 재현(DB 쓰기·외부 AI 호출 없음), 원격 develop c63783e 유지. 경준 소스·모델·마이그레이션·공통 스키마 수정 없이 문서만 갱신 |
+
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| backend/analyses/track_b (신규 contracts/risks/demo), analyses/test_track_b_risks.py, backend/README.md, 09·14·policies/17~18 MD | 소현 담당 독립 리스크 진단 구현: 현행 A 1.0/같은 버전·본문·출처 검증, 5대 규칙·보류/추가 질문·확정 위험 준비값, 기본값/응답 상태/근거 범위 보존·판정 재현성 및 개발용 실행 예시 | 사용자 요청: 경준 API 보완을 기다리지 않고 본인 리스크 엔진 진행. 상대 코드 수정 금지 유지 | 신규 43건·전체 백엔드 130건 통과, demo/마이그레이션 정합성 확인. 기존 경준 소스·모델·공통 스키마 미변경. 자격/추천·자동 특허 관련성 판정·보고서 저장/실입력 연결·커밋/push 미실행 |
+
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| backend/analyses/track_b/programs.py·recommendations.py·program_data.py·program_demo.py, analyses/test_track_b_programs.py, backend/README.md, 09·14·policies/17 MD | 자격/접수 상태→기존 가중치 정렬→중복 병합/선행 실행 과제의 독립 로직·읽기 어댑터·가상 검수 구현 | 사용자 요청: 경준의 입력 정책/Track A 1.1 병합 전 다른 본인 작업 진행. pull 대기 | 신규 34/전체 164건 통과·추가 마이그레이션 없음. 로컬 134건 읽기 확인·벡터/DB 보존, 조건 미검토 114/과거 참고 20. 조건 의미 추출·단계 매핑·완료 체크/실제 저장은 미구현. 경준 기존 코드·pull·커밋/push 미변경 |
+
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| 현재 기능 브랜치, docs/04_API_명세서.md, 로컬 DB | SCRUM-51 develop 7268b10 fast-forward 수신, API 명세 양쪽 변경 보존, 수신 마이그레이션 2개 적용 | 사용자 요청: 병합 완료된 입력 정책/상태/1.1 변경을 받아 후속 진행 | 작업 파일 36개 백업·해시 확인, DB 사전 백업·행 수 및 공고 134/벡터 보존. 새 커밋/push 없음 |
+| backend/analyses/track_b/contracts.py·saved_inputs.py·service.py, test_track_b_risks.py·test_track_b_saved_inputs.py, backend/README.md, AGENTS.md, 09·14·policies/17 MD | 소현 모듈의 공유 1.1/null·명시적 false 수신, 실제 저장 responses·비용 별칭·선택 메타·버전 신청자 정보→소유자 확인 후 진단/추천 계산 연결 | 수신한 SCRUM-51 API와 기존 독립 로직의 입력 형식 동기화 | 실제 API 저장/Track A 1.1 연동 14개 포함 전체 185개 통과, 추가 모델 마이그레이션 없음. 받은 공통 API/모델/실행·스키마 변경 없음. 현재 읽기 전용 계산이며 결과/완료 저장·최종 통합은 후속 |
+
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| analyses/track_b/condition_reader.py, programs.py·program_data.py·recommendations.py·service.py, analyses/test_condition_reader.py, datasets/management/commands/read_support_program_conditions.py, backend/README.md, AGENTS.md, 09·14·policies/17 MD | 소현 공고 조건 문자 판독: 원문 역할/해시·명시 조건·비강제 단서·미판독/예외/우대 분리, 광역 지역 별칭 비교·단계 내부 재사용·읽기 검수 보고서와 기존 계산 연결 | 사용자 요청: 공고 조건 판독부터 진행, 최종 통합 검증은 나중에 수행 | 판독 39/기능 회귀 224건 통과. 실제 134건에서 단서 179회/PARTIAL 134/확정 적용 조건 0. 미제공 제외·복합 조건은 보류. DB/벡터 보존·경준 공통 코드 및 모델/최종 저장/완료/화면 미변경, 최종 E2E·커밋/push 없음 |
+
+## 2026-12-19
+
+| 변경 대상 | 변경 내용 | 사유 및 근거 | 연관 문서·검증 상태 |
+| --- | --- | --- | --- |
+| backend/analyses/track_b/models.py·storage.py·api.py·urls.py, analyses/models.py·urls.py·migrations/0003, ideas/services.py | 읽기 전용 계산 → 원자적 결과/확정 리스크/실행 과제 저장·소유자 조회·완료 체크. 같은 작업 체크 보존·변경 내용 비활성 이력·실패 롤백·최종 보고서 갱신 차단. 비교는 저장된 유효 결과만 집계 | 사용자 '하던거하자', SCRUM-48~50 결과/API 단계 | 신규 37건 포함 전체 261건 통과. 최초 회귀에서 비교의 미실행 0건 문제 발견·보완 후 재검증 |
+| 03_ERD_설계서.md·source/erd.dbml, 04_API_명세서.md, policies/17_분석_추천_연동_가이드.md, backend/README.md | track_b_result 및 리스크/과제 제약·내용 해시/이력·일반 과제 적합도 null·소유자 API/재계산/실패 계약 반영 | 기존 결과/완료 설계를 실제 구현에 동기화 | analyses/0003 적용 순서 명시. 로컬 DB 백업 후 적용, 기존 26개 테이블의 원래 행·공고 134건/벡터 보존 |
+| 09_팀구성_역할분담.md, 14_WBS_일정관리.md, AGENTS.md | 저장/완료 API 진행 상태 및 남은 특허/복합 조건·최종 평가/화면 연결 구분 | 경준 일반 API·프론트·Track A/최종 평가 범위 보존 | 최종 사용자 흐름/화면 E2E·이슈 전체 Done·Jira 변경·커밋/push·외부 메시지 없음 |
+| backend/analyses/track_b/patents.py·service.py·recommendations.py·storage.py·api.py, test_track_b_patents.py | 일반 특허 과제 → 출원번호·출처·DB ID 대조 및 개별 후보/참고 과제, 실제 patent FK 저장·원문/검토 근거 스냅샷·완료 이력. 중복/충돌·미검토/관련 확정·범위/보류를 구별 | 사용자 개별 특허/추천 과제 연결 요청, SCRUM-50 | 신규 35건·기존 저장 37건과 전체 백엔드 296건 통과. 모델/마이그레이션·Track A·경준 일반/종합 실행/프론트 변경 없음 |
+| backend/README.md, 03_ERD_설계서.md, 04_API_명세서.md, 05_추천_기능_설계서.md, policies/17_분석_추천_연동_가이드.md | 기존 FK/JSON 사용, 조회 필드·내부 검토 인자·후보/관련 판정·과제 제한/전체 집계·구형 초안/최종본 보존 계약 동기화 | 실제 구현과 전달 경계 명시 | makemigrations 변경 없음. 실제 DB 원래 26개 테이블 행·공고 134건/벡터를 읽기 전용 해시로 보존 확인 |
+| 09_팀구성_역할분담.md, 14_WBS_일정관리.md, AGENTS.md | 개별 특허 연결 완료와 남은 복합 공고 원문/조건·최종 평가/보고서/화면 연결·마지막 통합 검증 구분 | 사용자 잔여 범위 질문에 맞춰 현재 상태 갱신 | 자동 의미 관련성 분류·전체 제품 Done·Jira 변경·커밋/push·외부 메시지·최종 화면 E2E 없음 |
+| datasets/services/program_sources.py·program_importer.py, enrich_support_program_sources 명령, track_b/compound_conditions.py·condition_reader.py·programs.py·program_data.py, 관련 테스트 | API에 누락된 공식 대상/제외 본문 보완·원천 해시 결속·캐시/보존·명시적 ALL/ANY/제외 부정·엄격 경계·독립 제외 항목의 필요 조건/질문·불명확한 예외 보류 | 사용자 복합 조건·원문 보완 및 전체 검수 요청 | 실자료 134건 연결/실패 0·제외 66건 보완. 전체 판독 완료 0건/추가 확인 134건·적용 개별 조건 5개. 자동 자격 추천 완성으로 과장하지 않음 |
+| datasets/services/kipris_client.py·tests.py | 요청 예외 문자열 → 예외 종류만 로그에 기록. 인증 URL/키 출력 위험 보완 | 전체 검수에서 확인한 실제 로그 노출 가능성 | 조회/캐시/응답 유지, 로그 비노출 회귀 포함 백엔드 352건 통과 |
+| backend/README.md, 03_ERD_설계서.md·source/erd.dbml, 04_API_명세서.md, 09_팀구성_역할분담.md, 14_WBS_일정관리.md, policies/17_분석_추천_연동_가이드.md, AGENTS.md | 실제 구현·미제공/보류·검수 범위와 승인 전 commit/push 금지 상태 기록. 로컬 검수 HTML/JSON 생성 | 사용자 검수 뒤 push 지시 | 프론트 빌드·개발 8/배포 3 화면 검사, Python 50개 구문·알려진 키 형식·Git 제외, 기존 공고/벡터와 타 28개 테이블 보존 확인. 실제 AI 포함 최종 통합은 별도 |
+| Track B 추천·선택 상세 API, 04·05·09·13·17 및 backend/README | 관련 공고 우선 추천과 신청 자격 확인을 분리. 조건 PARTIAL/미분류·단계 미확인을 추천 차단에서 제외하고 명백한 부적격·마감·기관 모집만 현재 추천 제외. 관심 공고 선택 후 질문·기존 새 버전 API 답변 흐름 연결. 지난 모집/예정 분리 | 사용자가 모든 공고를 추가 확인으로만 표시하는 방식 개선 승인 | 전체 회귀 376건·최종 추천 26건 및 검수 HTML 브라우저 확인, 기존 DB·벡터 보존. 프론트/오케스트레이터 변경·commit/push 없음 |
+| backend/README·09·14·17·AGENTS | 사용자 검수 승인 후 기능 브랜치 공유/인수 기준과 상세 개발 내용, 마이그레이션·데이터 준비·API 연결 순서를 정리 | 사용자 요청: 브랜치 생성·상세 개발 내용 작성·develop 반영 | 최종 백엔드 378건 통과, Git 제외 자료 보존. 실제 MR/병합 상태는 GitLab 기록, 화면/보고서 및 최종 통합 검증은 후속 |
