@@ -1,3 +1,6 @@
+from django.db import transaction
+from django.utils import timezone
+from ideas.revisions import check_revision
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -42,6 +45,7 @@ class IdeaStructureView(APIView):
             idea=idea,
             version_no=version_no,
         )
+        check_revision(idea_version, serializer.validated_data.get("revision", idea_version.revision))
         validate_stored_choices(idea_version)
         super().check_throttles(request)
         result = structure_idea_version(idea_version)
@@ -65,14 +69,19 @@ class IdeaAnalyzeView(APIView):
         version_no = serializer.validated_data.get("version_no", idea.latest_version_no)
         force_refresh = serializer.validated_data.get("force_refresh", False)
 
-        idea_version = get_object_or_404(
-            IdeaVersion.objects.select_related("idea", "idea__user"),
-            idea=idea,
-            version_no=version_no,
-        )
-        validate_stored_choices(idea_version)
-        if force_refresh or get_reusable_report(idea_version) is None:
-            super().check_throttles(request)
+        # Keep network calls outside the transaction. A rejected request must not freeze editing.
+        with transaction.atomic():
+            idea_version = get_object_or_404(
+                IdeaVersion.objects.select_for_update().select_related("idea", "idea__user"),
+                idea=idea, version_no=version_no,
+            )
+            check_revision(idea_version, serializer.validated_data.get("revision", idea_version.revision))
+            validate_stored_choices(idea_version)
+            if force_refresh or get_reusable_report(idea_version) is None:
+                super().check_throttles(request)
+                if not idea_version.analysis_started_at:
+                    idea_version.analysis_started_at = timezone.now()
+                    idea_version.save(update_fields=["analysis_started_at"])
 
         report, cached = run_idea_analysis(idea_version, force_refresh=force_refresh)
         summary = AnalysisReportSummarySerializer(report).data

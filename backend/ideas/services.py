@@ -1,11 +1,12 @@
 import json
+from .privacy import mask_contacts
 import logging
 
 from analyses.services.ai_client import DEFAULT_CHAT_MODEL, chat_json
 from analyses.services.orchestrator import get_reusable_report
 
 
-def draft_questions(description):
+def draft_questions(description, *, extract=False):
     """Personalize wording only. The client owns field order, choices and validation."""
     keys = ("target_customer", "problem_statement", "core_technology", "revenue_model")
     prompt = (
@@ -17,20 +18,38 @@ def draft_questions(description):
         "core_technology는 핵심 기능, revenue_model은 과금 방식을 질문합니다. "
         "이 네 키와 질문 문자열 값만 JSON 객체로 반환하세요."
     )
+    if extract:
+        prompt += (" 추가로 inputs 객체에 사용자가 직접 밝힌 네 항목과 서비스 이름(title)만 원문에서 그대로 발췌하세요."
+                   " 불명확하거나 추론한 값은 생략하세요. summary에는 설명의 짧은 요약을 담으세요.")
     try:
-        result = chat_json(prompt, json.dumps({"idea": description}, ensure_ascii=False),
+        result = chat_json(prompt, json.dumps({"idea": mask_contacts(description)}, ensure_ascii=False),
                            max_tokens=420, timeout=5)
     except Exception:
         logging.getLogger(__name__).warning("Draft questions unavailable")
         return {}
     if not isinstance(result, dict):
         return {}
-    return {
+    questions = {
         key: text.strip() for key in keys
         if isinstance(text := result.get(key), str)
         and 4 <= len(text.strip()) <= 140 and text.strip().endswith("?")
         and not any(part in text.lower() for part in ("http", "www.", "\n", "@", "비밀번호", "전화번호", "연락처"))
     }
+
+    if not extract:
+        return questions
+    raw = result.get("inputs")
+    inputs = {}
+    if isinstance(raw, dict):
+        for key in (*keys, "title"):
+            value = raw.get(key)
+            if (isinstance(value, str) and value.strip() and value in mask_contacts(description)
+                    and "[비공개]" not in value and len(value) <= {"title": 150, "revenue_model": 100}.get(key, 200)):
+                inputs[key] = value.strip()
+    summary = result.get("summary")
+    return {"questions": questions, "inputs": inputs,
+            "summary": mask_contacts(summary)[:500] if isinstance(summary, str) else ""}
+
 
 COMPARE_FIELDS = (
     ("problem_statement", "해결 문제"),

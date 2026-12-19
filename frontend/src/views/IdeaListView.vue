@@ -1,15 +1,20 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, watch } from "vue";
 import { useWorkspaceStore } from "../stores/workspace";
 import { usePreview } from "../composables/usePreview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
+import IdeaSkeleton from "../components/IdeaSkeleton.vue";
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const items = ref([]);
 const loading = ref(false);
 const error = ref("");
+let ticket = 0;
 async function load() {
+  const active = ++ticket;
+  error.value = "";
+  loading.value = false;
   if (isPreview.value) {
     items.value = workspace.ideas;
     return;
@@ -17,14 +22,14 @@ async function load() {
   loading.value = true;
   try {
     const { data } = await api.get("/ideas/");
-    items.value = data.results || data;
+    if (active === ticket) items.value = data.results || data;
   } catch (e) {
-    error.value = apiError(e);
+    if (active === ticket) error.value = apiError(e);
   } finally {
-    loading.value = false;
+    if (active === ticket) loading.value = false;
   }
 }
-onMounted(load);
+watch(isPreview, load, { immediate: true });
 </script>
 <template>
   <section class="container inner-page">
@@ -41,9 +46,7 @@ onMounted(load);
         ><AppIcon name="plus" :size="17" />새 아이디어</RouterLink
       >
     </div>
-    <p v-if="loading" class="loading-state" role="status">
-      아이디어를 불러오고 있어요.
-    </p>
+    <div v-if="loading" class="idea-grid"><IdeaSkeleton /><IdeaSkeleton /></div>
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
       <button
@@ -84,8 +87,9 @@ onMounted(load);
           {{ item.solution_summary || item.current_version?.solution_summary }}
         </p>
         <div class="idea-card-bottom">
-          <span>{{ item.preview ? "서버에 저장되지 않음" : "비공개" }}</span
-          ><AppIcon :size="18" /></div
+          <span>{{
+            item.preview ? "서버에 저장되지 않음" : "비공개"
+          }}</span><AppIcon :size="18" /></div
       ></RouterLink>
     </div>
   </section>

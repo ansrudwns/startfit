@@ -8,6 +8,7 @@ from wsgiref.simple_server import make_server
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 os.environ.update(
     DJANGO_SETTINGS_MODULE="startfit.settings",
+    GMS_API_KEY="",
     DJANGO_SQLITE_PATH=":memory:",
     DJANGO_SECRET_KEY=secrets.token_urlsafe(48),
     DJANGO_ALLOWED_HOSTS="127.0.0.1",

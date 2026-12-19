@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import F
 from rest_framework import serializers
 
 from analyses.models import AnalysisReport
@@ -26,7 +27,7 @@ class IdeaVersionSerializer(serializers.ModelSerializer):
         model = IdeaVersion
         fields = (
             "id",
-            "version_no",
+            "version_no", "revision", "analysis_started_at",
             "problem_statement",
             "solution_summary",
             "target_customer",
@@ -212,8 +213,15 @@ class IdeaListSerializer(serializers.ModelSerializer):
         )
 
 
+class PrivateVersionSerializer(IdeaVersionSerializer):
+    last_analysis_status = serializers.CharField(read_only=True, default=None)
+
+    class Meta(IdeaVersionSerializer.Meta):
+        fields = IdeaVersionSerializer.Meta.fields + ("conversation", "last_analysis_status")
+
+
 class IdeaDetailSerializer(serializers.ModelSerializer):
-    versions = IdeaVersionSerializer(many=True, read_only=True)
+    versions = PrivateVersionSerializer(many=True, read_only=True)
     latest_report_id = serializers.SerializerMethodField()
 
     def get_latest_report_id(self, obj):
@@ -285,6 +293,7 @@ class IdeaUpdateSerializer(serializers.Serializer):
         instance.save(update_fields=["title", "updated_at"])
         # The shared title feeds both AI-01 and the embedding for every version.
         instance.versions.update(
+            revision=F("revision") + 1,
             structured_keywords={}, search_queries={}, missing_fields=[], embedding_vector=None
         )
         return instance

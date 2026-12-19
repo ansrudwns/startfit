@@ -1,3 +1,4 @@
+from ideas.revisions import check_revision, save_derived
 from django.db import transaction
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
@@ -106,7 +107,7 @@ def run_idea_analysis(
         if is_valid_embedding(fetched):
             idea_embedding = fetched
             idea_version.embedding_vector = fetched
-            idea_version.save(update_fields=["embedding_vector"])
+            save_derived(idea_version, ["embedding_vector"])
 
     recommendation_result = recommend_similar_companies(
         idea_version,
@@ -154,6 +155,8 @@ def run_idea_analysis(
     )
 
     with transaction.atomic():
+        current = type(idea_version).objects.select_for_update().get(pk=idea_version.pk)
+        check_revision(current, idea_version.revision)
         report = AnalysisReport.objects.create(
             idea_version=idea_version,
             status=AnalysisReport.Status.TRACK_A_COMPLETED,

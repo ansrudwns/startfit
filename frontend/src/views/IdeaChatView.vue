@@ -1,13 +1,31 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
-import { useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "../stores/workspace";
 import { api, apiError } from "../api/client";
 import { usePreview } from "../composables/usePreview";
 import { blankDraft } from "../data/preview";
-import { interview, registrationPayload } from "../data/interview";
+import { interview } from "../data/interview";
 import AppIcon from "../components/common/AppIcon.vue";
 
+import { useIdeaDraft } from "../composables/useIdeaDraft";
+import { restoreInputs, snapshot, command } from "../data/ideaInputs";
+import DraftList from "../components/DraftList.vue";
+import IdeaSkeleton from "../components/IdeaSkeleton.vue";
+import { onMounted } from "vue";
+
+import { useAuthStore } from "../stores/auth";
+const auth = useAuthStore();
+const route = useRoute();
+const isEdit = route.name === "idea-edit";
+const version = ref(null);
+const loading = ref(isEdit);
+const loadError = ref("");
+const showDrafts = ref(!isEdit);
+const answered = reactive(new Set());
+const summary = ref("");
+const { state, failure, conflict, restore, flush, submit, unsaved } =
+  useIdeaDraft();
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
@@ -15,7 +33,7 @@ const draft = reactive(blankDraft());
 const step = ref(0);
 const editing = ref(null);
 const current = computed(() => interview[editing.value ?? step.value]);
-const initial = computed(() => step.value === 0);
+const initial = computed(() => !answered.size && editing.value === null);
 const input = ref("");
 const error = ref("");
 const saving = ref(false);
@@ -38,10 +56,33 @@ async function prepareQuestions() {
   try {
     const { data } = await api.post(
       "/ideas/draft-questions/",
-      { solution_summary: draft.solution_summary },
+      { solution_summary: draft.solution_summary, extract: true },
       { signal: pending.signal, timeout: 12000 },
     );
-    if (!pending.signal.aborted) personalized.value = data.questions || {};
+    if (pending.signal.aborted || saving.value) return;
+    personalized.value = data.questions || {};
+    if (editing.value !== null || isEdit || initial.value || !auth.user) return;
+    summary.value = data.summary || "";
+    for (const field of interview.slice(1, 6)) {
+      const value = data.inputs?.[field.key];
+      if (
+        !answered.has(field.key) &&
+        !(current.value?.key === field.key && input.value) &&
+        value &&
+        draft.solution_summary.includes(value)
+      ) {
+        prompts[field.key] = field.label + " · 설명에서 확인했어요";
+        draft[field.key] = value;
+        answered.add(field.key);
+      }
+    }
+    if (current.value && !input.value && personalized.value[current.value.key])
+      ask();
+    if (current.value && answered.has(current.value.key)) {
+      advance();
+      await scrollToLatest();
+    }
+    persist();
   } catch {
     // 입력은 AI 응답 여부와 무관하게 기본 질문으로 계속할 수 있다.
   } finally {
@@ -49,6 +90,89 @@ async function prepareQuestions() {
   }
 }
 
+function body() {
+  return snapshot(
+    draft,
+    answered,
+    prompts,
+    version.value?.supplemental_inputs,
+    summary.value,
+  );
+}
+function persist() {
+  if (!isPreview.value && !isEdit) flush(body());
+}
+function advance() {
+  const index = interview.findIndex((f) => !answered.has(f.key));
+  step.value = index < 0 ? interview.length : index;
+  ask();
+}
+async function resume(id) {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const { data } = await api.get(
+      isEdit ? "/ideas/" + route.params.id + "/" : "/ideas/drafts/" + id + "/",
+    );
+    const source = isEdit
+      ? data.versions.find((v) => v.version_no === data.latest_version_no)
+      : data.inputs;
+    if (isEdit) {
+      if (source.analysis_started_at || source.last_analysis_status) {
+        loadError.value =
+          "분석이 시작된 아이디어는 원본을 보존해요. 새 버전에서 수정해 주세요.";
+        return;
+      }
+      version.value = { ...source, title: data.title };
+    } else restore(data);
+    Object.assign(draft, restoreInputs(data.title, source));
+    const conversation = isEdit ? source.conversation : data.conversation;
+    const messages = conversation?.messages || [];
+    let pos = 0;
+    for (const field of interview) {
+      const key =
+        { mvp_answer: "has_mvp", funding_answer: "has_funding_need" }[
+          field.key
+        ] || field.key;
+      if (
+        (key === "title" ? data.title : key in source) &&
+        (field.optional || draft[field.key])
+      ) {
+        answered.add(field.key);
+        if (field.key !== "solution_summary") {
+          prompts[field.key] =
+            messages[pos]?.role === "assistant"
+              ? messages[pos].content
+              : field.question;
+          pos++;
+        }
+        pos++;
+      }
+    }
+    const saved = conversation?.summary || "";
+    summary.value = saved.includes("아이디어 설명 · ")
+      ? saved.split("아이디어 설명 · ")[0].trim()
+      : saved;
+    showDrafts.value = false;
+    advance();
+  } catch (e) {
+    loadError.value = apiError(e);
+  } finally {
+    loading.value = false;
+    scrollToLatest();
+  }
+}
+onMounted(() => {
+  if (isEdit) resume();
+});
+onBeforeRouteLeave(async (to) => {
+  if (isPreview.value || to.name === "login" || !auth.user) return;
+  request?.abort();
+  generating.value = false;
+  if (unsaved()) await flush();
+  if (unsaved())
+    return confirm("저장되지 않은 답변이 있어요. 이 화면에서 나갈까요?");
+});
 function display(field) {
   return field.choices?.[draft[field.key]] || draft[field.key] || "건너뜀";
 }
@@ -84,8 +208,42 @@ function cancelEdit() {
 
 async function answer(value) {
   const field = current.value;
-  if (!field || saving.value) return;
+  if (saving.value) return;
   value = value.trim();
+  const action = !initial.value && editing.value === null && command(value);
+  if (action) {
+    const target = interview[action.index];
+    if (
+      !target ||
+      !answered.has(target.key) ||
+      (isEdit && target.key === "title")
+    ) {
+      error.value =
+        "어떤 답변을 바꿀까요? 해당 답변 옆의 수정 버튼을 선택해 주세요.";
+      return;
+    }
+    input.value = "";
+    if (action.remove) {
+      if (!confirm(target.label + " 답변을 삭제하고 다시 답할까요?")) return;
+      answered.delete(target.key);
+      draft[target.key] = blankDraft()[target.key];
+      request?.abort();
+      generating.value = false;
+      summary.value = "";
+      if (target.key === "mvp_answer") draft.has_mvp = null;
+      if (target.key === "funding_answer") draft.has_funding_need = null;
+      advance();
+      persist();
+      await scrollToLatest();
+      return;
+    }
+    edit(action.index);
+    return;
+  }
+  if (!field || (field.choices && !Object.hasOwn(field.choices, value))) {
+    error.value = "수정하거나 삭제할 답변을 알려주세요.";
+    return;
+  }
   if (!value && !field.optional) {
     error.value = "답변을 입력해 주세요.";
     return;
@@ -95,7 +253,16 @@ async function answer(value) {
     : null;
   const stage =
     field.key === "preparation_stage" ? value : draft.preparation_stage;
-  const mvp = field.key === "mvp_answer" ? value : draft.mvp_answer;
+  let mvp = field.key === "mvp_answer" ? value : draft.mvp_answer;
+  if (
+    field.key === "preparation_stage" &&
+    ((stage === "MVP" && mvp === "NONE") ||
+      (stage === "IDEA" && mvp === "ANSWERED"))
+  ) {
+    answered.delete("mvp_answer");
+    draft.has_mvp = null;
+    draft.mvp_answer = mvp = "UNANSWERED";
+  }
   if (
     (stage === "MVP" && mvp === "NONE") ||
     (stage === "IDEA" && mvp === "ANSWERED")
@@ -107,6 +274,12 @@ async function answer(value) {
   }
   const changed = draft[field.key] !== value;
   draft[field.key] = value;
+  answered.add(field.key);
+  if (changed && editing.value !== null) {
+    request?.abort();
+    generating.value = false;
+    summary.value = "";
+  }
   if (field.key === "mvp_answer")
     draft.has_mvp = { ANSWERED: true, NONE: false }[value] ?? null;
   if (field.key === "funding_answer")
@@ -114,19 +287,20 @@ async function answer(value) {
   if (
     changed &&
     field.key === "solution_summary" &&
-    step.value < interview.length
+    !isEdit &&
+    editing.value === null &&
+    step.value === 0
   )
     prepareQuestions();
   error.value = "";
   if (editing.value !== null) {
     editing.value = null;
     input.value = pendingInput;
-    if (changed && field.key === "solution_summary") ask();
   } else {
     input.value = "";
-    step.value++;
-    ask();
   }
+  advance();
+  persist();
   await nextTick();
   if (firstTop !== null && !reduced.matches) {
     const distance = firstTop - dock.value.getBoundingClientRect().top;
@@ -157,19 +331,44 @@ async function save() {
       workspace.draft = { ...draft };
       id = workspace.savePreview();
     } else {
-      const { data } = await api.post("/ideas/", registrationPayload(draft));
-      id = data.id;
+      if (isEdit) {
+        const { inputs, conversation } = body();
+        const v = version.value;
+        await api.patch(
+          "/ideas/" + route.params.id + "/versions/" + v.version_no + "/",
+          { ...inputs, conversation, revision: v.revision },
+        );
+        id = route.params.id;
+      } else {
+        const result = await submit();
+        if (!result) {
+          saving.value = false;
+          return;
+        }
+        id = result.idea_id;
+      }
     }
-    await router.replace({ name: "idea-detail", params: { id } });
+    await router.replace({
+      name: "idea-detail",
+      params: { id },
+      state: { startAnalysis: !isPreview.value && !isEdit },
+    });
   } catch (err) {
-    error.value = apiError(err);
+    error.value =
+      err.response?.status === 409
+        ? err.response.data.error.message
+        : apiError(err);
     saving.value = false;
   }
 }
 </script>
 
 <template>
-  <section class="idea-chat" :class="{ initial }">
+  <IdeaSkeleton v-if="loading" />
+  <div v-else-if="loadError" class="panel empty-state" role="alert">
+    {{ loadError }} <RouterLink to="/ideas">목록으로</RouterLink>
+  </div>
+  <section v-else class="idea-chat" :class="{ initial }">
     <div v-if="initial" class="opening">
       <h1>{{ current.question }}</h1>
       <p>{{ current.hint }}</p>
@@ -179,10 +378,10 @@ async function save() {
         <span>{{ current ? "아이디어 정리" : "답변 확인" }}</span>
         <progress
           :max="interview.length"
-          :value="step"
+          :value="answered.size"
           aria-label="답변 진행 상황"
         />
-        <span>{{ step }} / {{ interview.length }}</span>
+        <span>{{ answered.size }} / {{ interview.length }}</span>
       </div>
       <div
         class="thread"
@@ -191,25 +390,28 @@ async function save() {
         aria-label="아이디어 대화"
         aria-live="polite"
       >
-        <template
-          v-for="(field, index) in interview.slice(0, step)"
-          :key="field.key"
+        <template v-for="(field, index) in interview" :key="field.key">
+          <template v-if="answered.has(field.key)">
+            <div v-if="index" class="guide past">
+              <p>{{ prompts[field.key] || field.question }}</p>
+            </div>
+            <div class="reply">
+              <p>{{ display(field) }}</p>
+              <button
+                type="button"
+                :disabled="
+                  saving ||
+                  editing !== null ||
+                  (isEdit && field.key === 'title')
+                "
+                :aria-label="field.label + ' 수정'"
+                @click="edit(index)"
+              >
+                수정
+              </button>
+            </div>
+          </template></template
         >
-          <div v-if="index" class="guide past">
-            <p>{{ prompts[field.key] }}</p>
-          </div>
-          <div class="reply">
-            <p>{{ display(field) }}</p>
-            <button
-              type="button"
-              :disabled="saving || editing !== null"
-              :aria-label="field.label + ' 수정'"
-              @click="edit(index)"
-            >
-              수정
-            </button>
-          </div>
-        </template>
         <div v-if="current" class="guide latest" :key="current.key">
           <div>
             <span class="speaker">{{
@@ -223,16 +425,24 @@ async function save() {
             <h2>
               {{ editing !== null ? current.question : prompts[current.key] }}
             </h2>
-            <p class="hint">{{ current.hint }}</p>
+            <p class="hint">
+              {{
+                current.optional || current.key === "mvp_answer"
+                  ? "선택"
+                  : "필수"
+              }}
+              · {{ current.hint }}
+            </p>
           </div>
         </div>
         <div v-else class="review">
+          <p v-if="summary" class="hint">{{ summary }}</p>
           <h2>답변을 이렇게 정리했어요.</h2>
           <p class="hint">수정할 항목을 누르면 다시 답할 수 있어요.</p>
           <button
             v-for="(field, index) in interview"
             :key="field.key"
-            :disabled="saving"
+            :disabled="saving || (isEdit && field.key === 'title')"
             @click="edit(index)"
           >
             <span>{{ field.label }}</span><strong>{{ display(field) }}</strong
@@ -242,6 +452,13 @@ async function save() {
       </div>
     </template>
     <div ref="dock" class="dock">
+      <div v-if="state" class="actions" role="status">
+        {{ failure || state }}
+        <RouterLink v-if="conflict" to="/ideas/new" target="_blank"
+          >최신본 확인</RouterLink
+        >
+        <button v-else-if="failure" @click="flush()">다시 시도</button>
+      </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <div v-if="editing !== null" class="actions">
         <span>{{ current.label }} 수정 중</span>
@@ -260,7 +477,9 @@ async function save() {
               ? "저장하고 있어요…"
               : isPreview
                 ? "검수용으로 저장"
-                : "아이디어 저장"
+                : isEdit
+                  ? "수정 저장"
+                  : "저장하고 분석 시작"
           }}<AppIcon :size="17" />
         </button>
       </div>
@@ -314,13 +533,33 @@ async function save() {
           </button>
         </div>
       </form>
+      <form
+        v-if="(!current || current.choices) && !isPreview && editing === null"
+        class="actions"
+        @submit.prevent="answer(input)"
+      >
+        <input
+          aria-label="답변 변경 요청"
+          v-model="input"
+          placeholder="예: 목표 고객 수정할래"
+        />
+        <button type="submit" :disabled="saving || !input.trim()">
+          보내기
+        </button>
+      </form>
       <p v-if="initial && !isPreview" class="footnote">
-        보내면 AI가 설명을 바탕으로 질문을 준비해요. 개인정보는 적지 마세요.
+        입력한 아이디어는 비공개로 자동저장돼요. AI가 질문을 준비하니 개인정보는
+        적지 마세요.
       </p>
       <p v-else-if="generating" class="footnote" role="status">
         아이디어에 맞는 질문을 준비하고 있어요…
       </p>
     </div>
+    <DraftList
+      v-if="initial && !isPreview && showDrafts"
+      @start="showDrafts = false"
+      @resume="resume"
+    />
   </section>
 </template>
 

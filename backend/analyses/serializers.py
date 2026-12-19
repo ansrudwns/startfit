@@ -17,10 +17,12 @@ class StrictIntegerField(serializers.IntegerField):
 
 
 class StructureRequestSerializer(serializers.Serializer):
+    revision = StrictIntegerField(min_value=1, required=False)
     version_no = StrictIntegerField(min_value=1, required=False)
 
 
 class AnalyzeRequestSerializer(serializers.Serializer):
+    revision = StrictIntegerField(min_value=1, required=False)
     version_no = StrictIntegerField(min_value=1, required=False)
     force_refresh = serializers.BooleanField(required=False, default=False)
 

@@ -26,7 +26,7 @@
 | `401 Unauthorized` | 인증 실패 또는 토큰 만료 | JWT 누락, 만료된 Access Token |
 | `403 Forbidden` | 접근 권한 없음 | 타인의 비공개 아이디어/보고서 조회 또는 타인 글 수정 시도 |
 | `404 Not Found` | 대상 자원 없음 | 존재하지 않는 `idea_id`, `report_id`, `post_id` |
-| `409 Conflict` | 후속 설계의 상태 충돌 | 오래된 저장본, 이미 시작된 분석, 마지막 버전 삭제 등 |
+| `409 Conflict` | 저장 및 분석 상태 충돌 | 오래된 저장본, 이미 시작된 분석, 마지막 버전 삭제 등 |
 | `429 Too Many Requests` | 요청 한도 초과 | 사용자별 AI 호출 한도 또는 특허 검색 한도 초과 |
 | `502 Bad Gateway` | 외부 API 장애 (Fallback 미보유 시) | 외부 공공/AI 게이트웨이 타임아웃 |
 
@@ -52,9 +52,9 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (Method + URL 기준 develop 6b36926 기준 42개, SCRUM-20 통합본 43개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 SCRUM-22 작업본 50개)
 
-> 21~23·26~27과 20a~20c는 공고 및 Track B 서버에 구현됐다. 9a는 SCRUM-20 브랜치에 추가했다. [초안·버전 8개 메서드](#draft-version-contract)는 후속 설계로 위 집계에서 제외한다. Track B 저장 및 조회와 분석 실행에서의 자동 호출·최종 평가는 구분한다.
+> 기존 43개와 [초안·버전 계약](#draft-version-contract) 중 초안 6개 및 버전 PATCH를 포함한다. 개별 버전 DELETE는 SCRUM-23에서 진행한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -234,7 +234,7 @@ Request 예시:
   }
 }
 ```
-**등록 전 대화형 질문 생성** — `POST /api/v1/ideas/draft-questions/`에 `solution_summary`(1~10,000자)만 전송한다. 사용자 인증이 필요하며 유효한 요청은 AI 호출 한도에 포함한다. 작업본은 GMS 전송 전 개인정보 마스킹 보완이 필요하며 아이디어를 저장하지 않는다. 응답의 `questions` 객체에는 `target_customer`, `problem_statement`, `core_technology`, `revenue_model`별 질문이 포함될 수 있다. 누락되거나 생성에 실패한 질문은 화면에서 기본 문구로 대체한다.
+**등록 전 대화형 질문 생성** — `POST /api/v1/ideas/draft-questions/`에 `solution_summary`(1~10,000자)를 전송한다. 선택값 `extract: true`를 추가하면 응답에 원문과 대조한 `inputs`(제목·고객·문제·기술·수익모델)와 `summary`가 추가된다. 사용자 인증이 필요하며 유효한 요청은 AI 호출 한도에 포함한다. 질문 생성 시 이메일·전화번호·주민번호·URL 형식을 마스킹한다. 원문 전체의 비식별화를 보장하지 않는다. 이 요청 자체는 저장하지 않는다. 응답의 `questions` 객체에는 `target_customer`, `problem_statement`, `core_technology`, `revenue_model`별 질문이 포함될 수 있다. 누락되거나 생성에 실패한 질문은 화면에서 기본 문구로 대체한다.
 
 **아이디어 등록과 새 버전 생성에 같은 입력 규칙을 적용한다.**
 
@@ -666,9 +666,9 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 <a id="draft-version-contract"></a>
 
-### 초안·버전 API 계약 · 구현 예정
+### 초안·버전 API 계약 · SCRUM-22에서 개별 버전 삭제 외 7개 메서드 구현
 
-아래 표는 새로 설계한 8개 메서드다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
+아래 표는 초안과 버전 관리의 8개 메서드다. 분석 요청과 제목 수정은 기존 호출과의 호환을 위해 revision 생략을 허용하며 새 화면은 조회한 revision을 보낸다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
 
 | 메서드 | 상대 경로 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
@@ -679,7 +679,7 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 | DELETE | `ideas/drafts/{draft_id}/` | 마지막으로 읽은 revision을 쿼리에 지정 | 204 선택 초안만 삭제 |
 | POST | `ideas/drafts/{draft_id}/submit/` | revision | 201 아이디어와 v1 저장. 완료된 동일 초안 재요청은 200 기존 식별자 |
 | PATCH | `ideas/{idea_id}/versions/{version_no}/` | revision, 변경된 입력·대화 | 200 갱신된 버전 상세와 새 revision |
-| DELETE | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
+| DELETE (예정) | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
 
 #### 초안 자동저장과 이어쓰기
 
