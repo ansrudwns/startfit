@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { authDestination } from "../../router";
 import { useAuthStore } from "../../stores/auth";
 import { apiError } from "../../api/client";
 import AppIcon from "./AppIcon.vue";
@@ -45,15 +46,6 @@ function toggleInterest(tag) {
     : [...selected, tag];
 }
 
-function destination() {
-  const path = route.query.redirect;
-  if (typeof path === "string" && /^\/(?![\/\\])/.test(path)) {
-    const target = router.resolve(path);
-    if (target.matched.length && !target.meta.public) return target.fullPath;
-  }
-  return props.signup ? "/ideas" : "/mypage";
-}
-
 async function showErrors(details) {
   for (const [key, messages] of Object.entries(details || {})) {
     const name = key === "password1" ? "password" : key;
@@ -93,7 +85,7 @@ async function submit() {
         }
       : { username: fields.username.trim(), password: fields.password };
     await auth.authenticate(props.signup ? "signup" : "login", payload);
-    await router.replace(destination());
+    await router.replace(authDestination(router, route.query.redirect));
   } catch (e) {
     await showErrors(e.response?.data?.error?.details);
     if (!Object.keys(errors.value).length) error.value = apiError(e);

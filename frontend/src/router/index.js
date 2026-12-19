@@ -2,6 +2,16 @@ import { createRouter, createWebHistory } from "vue-router";
 import { watch } from "vue";
 import { useAuthStore } from "../stores/auth";
 
+// 시작하기와 일반 인증은 P05로, 보호 화면에서 넘어온 경우만 원래 위치로 복귀한다.
+export function authDestination(router, redirect) {
+  if (typeof redirect === "string" && /^\/(?![\/\\])/.test(redirect)) {
+    const target = router.resolve(redirect);
+    if (target.matched.length && !target.meta.public && target.query.preview !== "1")
+      return target.fullPath;
+  }
+  return { name: "idea-new" };
+}
+
 export const routes = [
   {
     path: "/",
@@ -135,7 +145,7 @@ export function createAppRouter(pinia) {
     if (import.meta.env.DEV && requestedPreview) return;
     await auth.restore();
     if (auth.user && ["signup", "login"].includes(to.name))
-      return { name: "mypage" };
+      return authDestination(router, to.query.redirect);
     if (!to.meta.public && !auth.user) {
       return { name: "login", query: { redirect: to.fullPath } };
     }
