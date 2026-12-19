@@ -7,6 +7,7 @@ class StartupIdea(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="ideas"
     )
     title = models.CharField(max_length=150)
+    last_issued_version_no = models.PositiveIntegerField(default=1)
     latest_version_no = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

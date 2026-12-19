@@ -132,6 +132,28 @@ def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
     )
 
 
+def _recommendation_diff(base, target):
+    from analyses.models import AnalysisReport
+    from analyses.track_b.storage import result_current
+
+    if not base["report_id"] or not target["report_id"]:
+        return None
+    reports = AnalysisReport.objects.in_bulk([base["report_id"], target["report_id"]])
+    tasks = []
+    for snap in (base, target):
+        report = reports.get(snap["report_id"])
+        if not report or not result_current(report):
+            return None
+        tasks.append({r.task_key: (r.task_fingerprint, r.title)
+                      for r in report.recommendations.filter(is_active=True).order_by("priority_rank", "pk")})
+    old, new = tasks
+    return {
+        "added": [v[1] for k, v in new.items() if k not in old],
+        "removed": [v[1] for k, v in old.items() if k not in new],
+        "updated": [v[1] for k, v in new.items() if k in old and old[k] != v],
+    }
+
+
 def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = True, before_ai=None) -> dict:
     """Compare two IdeaVersions and summarize changes via AI-05 (with deterministic fallback)."""
     changed_fields = []
@@ -161,6 +183,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
         "target_version": target_snap,
         "comparison_available": not missing,
         "changed_fields": changed_fields,
+        "recommendation_changes": _recommendation_diff(base_snap, target_snap),
     }
     if missing:
         return {
@@ -217,7 +240,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
         )
         ai_res = chat_json(
             AI05_SYSTEM_PROMPT,
-            user_prompt,
+            mask_contacts(user_prompt),
             model=DEFAULT_CHAT_MODEL,
             max_tokens=500,
         )

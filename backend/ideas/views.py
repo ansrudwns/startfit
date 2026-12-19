@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from analyses.models import AnalysisReport
 from startfit.permissions import IsIdeaOwner
 
-from .revisions import check_revision
+from .revisions import Conflict, check_revision
 from .models import IdeaVersion, StartupIdea
 from .serializers import (
     IdeaCreateSerializer,
@@ -115,8 +115,18 @@ class IdeaDetailView(APIView):
         refreshed = _ideas_queryset().get(pk=idea.pk)
         return Response(IdeaDetailSerializer(refreshed).data, status=status.HTTP_200_OK)
 
+    @transaction.atomic
     def delete(self, request, idea_id):
-        idea = self._get_idea(request, idea_id)
+        idea = get_object_or_404(StartupIdea.objects.select_for_update(), pk=idea_id)
+        self.check_object_permissions(request, idea)
+        expected = request.query_params.get("expected_last_version_no")
+        if expected is not None:
+            number = serializers.IntegerField(min_value=1).run_validation(expected)
+            if list(idea.versions.values_list("version_no", flat=True)) != [number]:
+                raise Conflict("VERSION_SET_CHANGED", "버전 목록이 바뀌었어요. 다시 확인해 주세요.")
+            if "revision" in request.query_params:
+                revision = serializers.IntegerField(min_value=1).run_validation(request.query_params["revision"])
+                check_revision(idea.versions.get(version_no=number), revision)
         idea.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

@@ -251,8 +251,84 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
     page.locator("dd").filter({ hasText: "고객 지원팀" }),
   ).toBeVisible();
   expect(analyses).toBe(1);
-  page.once("dialog", (d) => d.accept());
+  page.on("dialog", (d) => d.accept());
   await button("아이디어 삭제").click();
   await expect(page).toHaveURL("/ideas");
   await expect(page.getByText("첫 아이디어를 남겨보세요")).toBeVisible();
+});
+
+test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", async ({ page }) => {
+  test.setTimeout(60000);
+  const username = "version_" + Date.now();
+  const res = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      nickname: "테스터",
+      startup_stage: "EARLY",
+      password1: password,
+      password2: password,
+    },
+  });
+  const { access, refresh } = await res.json();
+  const created = await page.request.post("/api/v1/ideas/", {
+    headers: { Authorization: "Bearer " + access },
+    data: {
+      title: "문의 도우미",
+      solution_summary: "분류 서비스",
+      problem_statement: "반복 문의",
+      target_customer: "판매자",
+      preparation_stage: "IDEA",
+      has_funding_need: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    refresh,
+  );
+  await page.goto("/ideas/" + id);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const select = page.getByLabel("아이디어 버전");
+  await expect(select).toHaveValue("1");
+  page.on("dialog", (d) => d.accept());
+  await button("새 버전").click();
+  await expect(page.getByText(/v1의 답변을 v2/)).toBeVisible();
+  await button("목표 고객 수정").click();
+  const input = page.getByRole("textbox", { name: "목표 고객", exact: true });
+  await input.fill("온라인 브랜드");
+  await input.press("Enter");
+  await button("수정 저장").click();
+  await expect(select).toHaveValue("2");
+  await page.getByRole("link", { name: "버전 비교" }).click();
+  await expect(page.getByText("판매자 → 온라인 브랜드")).toBeVisible();
+  await expect(page.getByText(/최종 보고서가 필요/)).toBeVisible();
+  await expect(page.getByText("종합 점수")).toHaveCount(0);
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("link", { name: "v1 상세·분석" }).click();
+  await expect(page.locator("dd").filter({ hasText: "판매자" })).toBeVisible();
+  await select.selectOption("2");
+  await expect(
+    page.locator("dd").filter({ hasText: "온라인 브랜드" }),
+  ).toBeVisible();
+  const calls = [];
+  await page.route("**/ideas/*/analyze/", async (r) => {
+    calls.push(r.request().postDataJSON());
+    await r.fulfill({ json: { status: "TRACK_A_COMPLETED", report_id: 101 } });
+  });
+  await button("분석 시작").click();
+  await button("재분석").click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]).toMatchObject({ version_no: 2, force_refresh: true });
+  await button("버전 삭제").click();
+  await expect(select).toHaveValue("1");
+  await button("새 버전").click();
+  await expect(page.getByText(/v1의 답변을 v3/)).toBeVisible();
 });

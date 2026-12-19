@@ -15,6 +15,17 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const item = ref(null);
+const versions = ref([]);
+const latest = ref(null);
+const selectedNumber = computed(() =>
+  route.query.version == null
+    ? latest.value?.version_no
+    : Number(route.query.version),
+);
+const detailPath = computed(() => "/ideas/" + route.params.id);
+const canRefresh = computed(() =>
+  ["TRACK_A_COMPLETED", "COMPLETED"].includes(item.value?.last_analysis_status),
+);
 const error = ref("");
 const loading = ref(true);
 const title = ref("");
@@ -47,10 +58,18 @@ const heading = computed(
 );
 let ticket = 0;
 function apply(data) {
-  const latest = data.versions.find(
+  versions.value = data.versions;
+  latest.value = data.versions.find(
     (v) => v.version_no === data.latest_version_no,
   );
-  item.value = { ...latest, id: data.id, title: data.title };
+  const selected = data.versions.find(
+    (v) => v.version_no === selectedNumber.value,
+  );
+  if (!selected) {
+    error.value = "선택한 버전이 없어요. 아이디어 목록에서 다시 확인해 주세요.";
+    return;
+  }
+  item.value = { ...selected, id: data.id, title: data.title };
   title.value = data.title;
 }
 async function load() {
@@ -70,7 +89,11 @@ async function load() {
       const { data } = await api.get("/ideas/" + id + "/");
       if (active !== ticket) return;
       apply(data);
-      if (history.state?.startAnalysis) {
+      if (!item.value) return;
+      if (history.state?.refreshVersion === item.value.version_no) {
+        history.replaceState({ ...history.state, refreshVersion: null }, "");
+        if (canRefresh.value) runAnalysis();
+      } else if (history.state?.startAnalysis) {
         history.replaceState({ ...history.state, startAnalysis: false }, "");
         if (!locked.value) runAnalysis();
       }
@@ -81,7 +104,9 @@ async function load() {
     if (active === ticket) loading.value = false;
   }
 }
-watch(() => [route.params.id, isPreview.value], load, { immediate: true });
+watch(() => [route.params.id, route.query.version, isPreview.value], load, {
+  immediate: true,
+});
 async function manage(remove = false) {
   if (progress.value) return;
   const active = ticket;
@@ -104,7 +129,7 @@ async function manage(remove = false) {
     } else {
       const { data } = await api.patch(url, {
         title: title.value.trim(),
-        revision: item.value.revision,
+        revision: latest.value.revision,
       });
       if (active === ticket) {
         apply(data);
@@ -121,12 +146,128 @@ async function manage(remove = false) {
     if (active === ticket) progress.value = "";
   }
 }
+async function copyVersion() {
+  const v = item.value;
+  if (
+    progress.value ||
+    !confirm(
+      "v" +
+        v.version_no +
+        "의 답변과 대화를 새 버전으로 저장할까요? 기존 버전과 보고서는 유지돼요.",
+    )
+  )
+    return;
+  const active = ticket;
+  progress.value = "새 버전을 저장하고 있어요…";
+  issue.value = "";
+  const {
+    problem_statement,
+    solution_summary,
+    target_customer,
+    core_technology,
+    revenue_model,
+    preparation_stage,
+    has_mvp,
+    has_funding_need,
+    supplemental_inputs,
+    conversation,
+  } = v;
+  const { business_region, founded_on, team_size } = v.applicant_context || {};
+  try {
+    const { data } = await api.post(detailPath.value + "/versions/", {
+      source_version_no: v.version_no,
+      source_revision: v.revision,
+      problem_statement,
+      solution_summary,
+      target_customer,
+      core_technology,
+      revenue_model,
+      preparation_stage,
+      has_mvp,
+      has_funding_need,
+      supplemental_inputs,
+      applicant_context: { business_region, founded_on, team_size },
+      conversation: conversation?.messages ? conversation : undefined,
+    });
+    if (active === ticket)
+      await router.push({
+        path: detailPath.value + "/edit",
+        query: { version: data.version_no },
+        state: { copiedFrom: v.version_no },
+      });
+  } catch (e) {
+    if (active === ticket)
+      issue.value =
+        e.response?.data?.error?.message && e.response.status === 409
+          ? e.response.data.error.message
+          : apiError(e);
+  } finally {
+    if (active === ticket) progress.value = "";
+  }
+}
+async function deleteVersion() {
+  const v = item.value;
+  if (
+    progress.value ||
+    !confirm(
+      "v" +
+        v.version_no +
+        "와 연결된 보고서·추천·실행 과제를 삭제할까요? 복구할 수 없어요.",
+    )
+  )
+    return;
+  const active = ticket;
+  const url = detailPath.value + "/";
+  progress.value = "버전을 삭제하고 있어요…";
+  issue.value = "";
+  try {
+    if (versions.value.length === 1) {
+      if (
+        !confirm(
+          "마지막 버전이에요. ‘" +
+            v.title +
+            "’ 아이디어와 모든 보고서까지 삭제할까요?",
+        )
+      )
+        return;
+      await api.delete(url, {
+        params: {
+          expected_last_version_no: v.version_no,
+          revision: v.revision,
+        },
+      });
+      if (active === ticket) await router.replace("/ideas");
+    } else {
+      await api.delete(url + "versions/" + v.version_no + "/", {
+        params: { revision: v.revision },
+      });
+      if (active !== ticket) return;
+      if (route.query.version != null) await router.replace(detailPath.value);
+      else await load();
+    }
+  } catch (e) {
+    if (active === ticket)
+      issue.value = e.response?.data?.error?.message || apiError(e);
+  } finally {
+    if (active === ticket) progress.value = "";
+  }
+}
 async function runAnalysis() {
   if (progress.value || isPreview.value) return;
   const active = ticket;
   const v = item.value;
   const url = "/ideas/" + v.id + "/";
   const params = { version_no: v.version_no, revision: v.revision };
+  const refresh = canRefresh.value;
+  if (
+    refresh &&
+    !confirm(
+      "v" +
+        v.version_no +
+        "의 입력 그대로 다시 분석할까요? 기존 보고서는 이력에 남아요.",
+    )
+  )
+    return;
   issue.value = "";
   try {
     if (!locked.value) {
@@ -140,7 +281,7 @@ async function runAnalysis() {
     progress.value = "유사 기업과 시장·특허를 분석하고 있어요…";
     const { data } = await api.post(
       url + "analyze/",
-      { ...params, force_refresh: false },
+      { ...params, force_refresh: refresh },
       { timeout: 180000 },
     );
     if (active !== ticket) return;
@@ -211,13 +352,55 @@ function answer(value) {
         </div>
         <RouterLink
           v-if="isPreview || (!locked && !progress && !renaming)"
-          :to="`/ideas/${route.params.id}/edit`"
+          :to="{
+            path: detailPath + '/edit',
+            query: isPreview ? {} : { version: item.version_no },
+          }"
           class="button button-secondary"
           >내용 수정</RouterLink
         >
       </div>
       <div v-if="!isPreview" class="tools">
-        <span class="tag">v{{ item.version_no }}</span>
+        <select
+          aria-label="아이디어 버전"
+          class="version-picker"
+          :disabled="!!progress || renaming"
+          :value="item.version_no"
+          @change="
+            router.push({
+              path: detailPath,
+              query: { version: $event.target.value },
+            })
+          "
+        >
+          <option v-for="v in versions" :key="v.id" :value="v.version_no">
+            v{{ v.version_no
+            }}{{ v.version_no === latest.version_no ? " · 최신" : "" }}
+          </option>
+        </select>
+        <button
+          class="button button-secondary"
+          :disabled="!!progress || renaming"
+          @click="copyVersion"
+        >
+          새 버전
+        </button>
+        <RouterLink
+          v-if="versions.length > 1 && !progress"
+          class="quiet-link"
+          :to="{
+            path: detailPath + '/compare',
+            query: { target: item.version_no },
+          }"
+          >버전 비교</RouterLink
+        >
+        <button
+          class="quiet-button"
+          :disabled="!!progress || renaming"
+          @click="deleteVersion"
+        >
+          버전 삭제
+        </button>
         <button
           v-if="!renaming"
           class="quiet-button"
@@ -232,22 +415,23 @@ function answer(value) {
         <button
           class="quiet-button"
           :disabled="!!progress"
-          @click="manage(true)"
+          @click="versions.length === 1 ? deleteVersion() : manage(true)"
         >
           아이디어 삭제
         </button>
         <button
-          v-if="
-            !renaming &&
-            !['TRACK_A_COMPLETED', 'COMPLETED', 'PENDING'].includes(
-              item.last_analysis_status,
-            )
-          "
+          v-if="!renaming && item.last_analysis_status !== 'PENDING'"
           class="button button-primary"
           :disabled="!!progress"
           @click="runAnalysis"
         >
-          {{ locked || issue ? "다시 분석하기" : "분석 시작" }}
+          {{
+            canRefresh
+              ? "재분석"
+              : locked || issue
+                ? "다시 분석하기"
+                : "분석 시작"
+          }}
         </button>
         <RouterLink
           v-if="item.latest_report_id"
@@ -330,6 +514,10 @@ function answer(value) {
   </section>
 </template>
 <style scoped>
+.version-picker {
+  width: auto;
+  max-width: 100%;
+}
 .tools {
   display: flex;
   gap: 14px;

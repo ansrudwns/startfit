@@ -239,3 +239,78 @@ test.describe("개발 전용 화면 검수", () => {
     await expect(page).toHaveURL(/\/login\?redirect=/);
   });
 });
+
+test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }) => {
+  await page.route("**/accounts/token/refresh/", (r) =>
+    r.fulfill({ json: { access: "test", refresh: "token" } }),
+  );
+  await page.route("**/accounts/me/", (r) =>
+    r.fulfill({ json: { id: 12, nickname: "창업자" } }),
+  );
+  const versions = [1, 3].map((n) => ({
+    id: n,
+    version_no: n,
+    revision: 2,
+    last_analysis_status: "COMPLETED",
+    latest_report_id: n,
+  }));
+  await page.route("**/ideas/12/", (r) =>
+    r.fulfill({
+      json: { id: 12, title: "상담", versions, latest_version_no: 3 },
+    }),
+  );
+  await page.route("**/ideas/12/compare/**", (r) =>
+    r.fulfill({
+      json: {
+        base_version: {
+          version_no: 1,
+          report_id: 1,
+          overall_score: 62,
+          high_risk_count: 1,
+        },
+        target_version: {
+          version_no: 3,
+          report_id: 3,
+          overall_score: 78,
+          high_risk_count: 0,
+        },
+        comparison_available: true,
+        changed_fields: [],
+        score_delta: 16,
+        added_companies: ["새 기업"],
+        removed_companies: [],
+        remaining_risks: [],
+        resolved_risks: ["FUNDING_GAP"],
+        recommendation_changes: {
+          added: ["고객 인터뷰"],
+          removed: [],
+          updated: [],
+        },
+      },
+    }),
+  );
+  await page.route("**/ideas/12/analyze/", (r) =>
+    r.fulfill({ json: { status: "TRACK_A_COMPLETED", report_id: 4 } }),
+  );
+  await page.addInitScript(() =>
+    sessionStorage.setItem("startfit.refresh", "token"),
+  );
+  await page.goto("/ideas/12/compare");
+  await expect(page.getByText(/62 → 78/)).toBeVisible();
+  await expect(page.getByText("1건 → 0건")).toBeVisible();
+  await expect(page.getByText("고객 인터뷰")).toBeVisible();
+  await expect(page.getByText("자금 부족")).toBeVisible();
+  await page.getByLabel("기준 버전").selectOption("3");
+  await expect(page.getByRole("button", { name: "비교하기" })).toBeDisabled();
+  await page.getByLabel("기준 버전").selectOption("1");
+  await page.getByRole("button", { name: "비교하기" }).click();
+  page.once("dialog", (d) => d.accept());
+  const posted = page.waitForRequest("**/ideas/12/analyze/");
+  await page.getByRole("link", { name: "v3 재분석" }).click();
+  expect((await posted).postDataJSON()).toEqual({
+    version_no: 3,
+    revision: 2,
+    force_refresh: true,
+  });
+  await expect(page.getByText(/시장·기업 분석 완료/)).toBeVisible();
+});

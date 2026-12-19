@@ -1,5 +1,6 @@
 from ideas.revisions import check_revision, save_derived
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
 
@@ -155,7 +156,7 @@ def run_idea_analysis(
     )
 
     with transaction.atomic():
-        current = type(idea_version).objects.select_for_update().get(pk=idea_version.pk)
+        current = get_object_or_404(type(idea_version).objects.select_for_update(), pk=idea_version.pk)
         check_revision(current, idea_version.revision)
         report = AnalysisReport.objects.create(
             idea_version=idea_version,
