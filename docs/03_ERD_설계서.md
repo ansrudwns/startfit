@@ -22,7 +22,7 @@
 
 ## 2. 전체 ERD 다이어그램
 
-> 렌더링된 ERD 이미지는 [erd.png](./assets/erd.png) ([erd.svg](./assets/erd.svg))에서 확인할 수 있으며, `dbdiagram.io`에서 직접 편집하려면 [erd.dbml](./source/erd.dbml) 내용을 붙여넣으세요.
+> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안 및 버전 관리 항목은 구현 예정이며 실제 DB 반영 여부는 마이그레이션으로 확인한다.
 
 ```mermaid
 %%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
@@ -30,6 +30,7 @@ erDiagram
     accounts_user ||--o{ accounts_user_following : "follows (from_user)"
     accounts_user ||--o{ accounts_user_following : "followed_by (to_user)"
     accounts_user ||--o{ ideas_startupidea : "owns"
+    accounts_user ||--o{ ideas_ideadraft : "owns_drafts"
     accounts_user ||--o{ community_post : "authors"
     accounts_user ||--o{ community_comment : "writes"
     accounts_user ||--o{ community_post_likes : "likes"
@@ -46,26 +47,29 @@ erDiagram
     analyses_analysisreport ||--o{ analyses_ideariskgap : "identifies_risks"
     analyses_analysisreport ||--o{ analyses_actionrecommendation : "recommends_actions"
 
-    analyses_ideariskgap ||--o{ analyses_actionrecommendation : "triggers"
-    datasets_supportprogram ||--o{ analyses_actionrecommendation : "target_program"
-    datasets_patentrecord ||--o{ analyses_actionrecommendation : "target_patent"
+    analyses_ideariskgap |o--o{ analyses_actionrecommendation : "triggers"
+    datasets_supportprogram |o--o{ analyses_actionrecommendation : "target_program"
+    datasets_patentrecord |o--o{ analyses_actionrecommendation : "target_patent"
     datasets_patentsearchcache ||--o{ datasets_patentsearchcache_patents : "caches"
     datasets_patentrecord ||--o{ datasets_patentsearchcache_patents : "cached_in"
 
     community_post ||--o{ community_comment : "has_comments"
     community_post ||--o{ community_post_likes : "liked_by"
     community_post ||--o{ community_post_bookmarks : "bookmarked_by"
-    community_comment ||--o{ community_comment : "parent_reply"
+    community_comment |o--o{ community_comment : "parent_reply"
 
     accounts_user {
         bigint id PK
         varchar username UK
         varchar email UK
         varchar password
+        varchar nickname
         varchar startup_stage
         json interest_fields
         text bio
-        datetime created_at
+        boolean is_active
+        boolean is_staff
+        datetime date_joined
     }
 
     accounts_user_following {
@@ -75,11 +79,23 @@ erDiagram
         datetime created_at
     }
 
+    ideas_ideadraft {
+        uuid id PK
+        bigint user_id FK
+        varchar title
+        json conversation
+        json inputs
+        int revision
+        datetime created_at
+        datetime updated_at
+    }
+
     ideas_startupidea {
         bigint id PK
         bigint user_id FK
         varchar title
         int latest_version_no
+        int last_issued_version_no
         datetime created_at
         datetime updated_at
     }
@@ -88,6 +104,10 @@ erDiagram
         bigint id PK
         bigint idea_id FK
         int version_no
+        int revision
+        datetime analysis_started_at
+        json conversation
+        uuid source_draft_id UK
         text problem_statement
         text solution_summary
         varchar target_customer
@@ -96,6 +116,8 @@ erDiagram
         varchar preparation_stage
         boolean has_funding_need
         boolean has_mvp
+        json supplemental_inputs
+        json applicant_context
         json structured_keywords
         json search_queries
         json missing_fields
@@ -127,6 +149,7 @@ erDiagram
         json extracted_keywords
         int embedding_index
         json embedding_vector
+        int team_size
         boolean is_ai_augmented
         varchar source_url
         datetime collected_at
@@ -196,6 +219,8 @@ erDiagram
         bigint id PK
         bigint idea_version_id FK
         varchar status
+        varchar track_b_status
+        json track_a_handoff
         int overall_score
         json score_breakdown
         text executive_summary
@@ -297,6 +322,7 @@ erDiagram
 | --- | --- | --- | --- |
 | **M:N (자기참조)** | `User` | `UserFollowing` (`from_user`, `to_user`) | 사용자 간 팔로우 관계 (`UNIQUE(from_user_id, to_user_id)`, `CASCADE`) |
 | **1:N** | `User` | `StartupIdea` | 한 사용자가 여러 창업 아이디어를 등록·관리 (`CASCADE`) |
+| **1:N** | `User` | `IdeaDraft` | 소유자별 비공개 초안. 회원 삭제 시 CASCADE. 등록 성공 시 해당 초안만 제거 |
 | **1:N** | `StartupIdea` | `IdeaVersion` | 하나의 아이디어에 대해 개선 버전(`v1, v2, ...`) 누적 관리 (`CASCADE`) |
 | **1:N** | `IdeaVersion` | `AnalysisReport` | 특정 아이디어 버전에 대해 생성된 종합 분석 보고서 (`CASCADE`) |
 | **1:N** | `StartupCompany` | `CompanySignal` | 한 스타트업에 연결된 국세청 상태·OpenDART 공시·네이버 뉴스 Fact (`CASCADE`) |
@@ -311,7 +337,7 @@ erDiagram
 
 ---
 
-## 4. 테이블별 상세 명세 (15개 핵심 테이블 + 3개 M:N 연결 테이블 = 총 18개)
+## 4. 테이블별 상세 명세 (초안 포함 총 19개)
 
 ### 4.1 `accounts` 앱
 
@@ -323,7 +349,7 @@ erDiagram
 | `email` | `EmailField(254)` / `VARCHAR(254)` | `NOT NULL`, `UNIQUE` | 이메일 주소 |
 | `password` | `CharField(128)` / `VARCHAR(128)` | `NOT NULL` | PBKDF2 해시 비밀번호 |
 | `nickname` | `CharField(50)` / `VARCHAR(50)` | `NOT NULL` | 서비스 내 표시 닉네임 |
-| `startup_stage` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'PRE_STARTUP'` | 창업 준비 단계 (`PRE_STARTUP`, `EARLY`, `GROWTH`, `ETC`) |
+| `startup_stage` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'PRE_STARTUP'` | 가입 API에서 직접 선택 필수. DB 기본값은 가입 시 누락을 허용하지 않는다. 창업 준비 단계 (`PRE_STARTUP`, `EARLY`, `GROWTH`, `ETC`) |
 | `interest_fields` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 관심 IT 산업 태그 목록 (예: `["AI/ML", "SaaS/Cloud"]`) |
 | `bio` | `TextField` / `TEXT` | `NULL`, `BLANK` | 한 줄 소개 및 창업 경력 |
 | `is_active` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT TRUE` | 계정 활성 여부 |
@@ -342,13 +368,29 @@ erDiagram
 
 ### 4.2 `ideas` 앱
 
+#### `ideas_ideadraft` (`IdeaDraft`, 후속 구현)
+
+| 필드 | 타입 | 제약 | 의미 |
+| --- | --- | --- | --- |
+| `id` | UUID | PK | 초안별 식별자. 첫 저장 재전송 시 동일 UUID 사용 |
+| `user_id` | BIGINT | FK, NOT NULL | 인증 사용자로 고정. 사용자와 수정 시각 복합 인덱스 |
+| `title` | VARCHAR(150) | 빈 문자열 허용 | 작성 중 제목 |
+| `conversation` | JSON | NOT NULL | messages에 원문, summary에 AI 정리 내용 저장 |
+| `inputs` | JSON | NOT NULL | 부분 입력·선택 상태·보완 응답·신청자 입력. 등록 전 필수값 누락 허용 |
+| `revision` | INT | 1부터 증가 | 자동저장 충돌 확인용. 정식 버전 번호와 독립 |
+| `created_at`, `updated_at` | DATETIME | NOT NULL | 서버 생성·최종 수정 시각 |
+
+등록 전에는 정식 아이디어 FK가 없다. 등록 시 초안과 v1이 동시에 남지 않도록 단일 트랜잭션에서 전환한다.
+
+
 #### ③ `ideas_startupidea` (`StartupIdea`)
 | 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
 | --- | --- | --- | --- |
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 아이디어 고유 ID |
 | `user_id` | `ForeignKey(User)` / `BIGINT` | `FK -> accounts_user.id`, `NOT NULL`, `INDEX` | 아이디어 작성자 |
 | `title` | `CharField(150)` / `VARCHAR(150)` | `NOT NULL` | 창업 아이디어 제목 |
-| `latest_version_no` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 1` | 최신 버전 번호 (`1, 2, ...`) |
+| `latest_version_no` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 1` | 현재 남아 있는 최대 버전 번호 |
+| `last_issued_version_no` | INT | NOT NULL, 기본 1 | 후속 구현. 마지막 발급 번호이며 삭제해도 감소하지 않음 |
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최초 등록 일시 |
 | `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 최종 수정 일시 |
 
@@ -358,14 +400,20 @@ erDiagram
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 버전 고유 ID |
 | `idea_id` | `ForeignKey(StartupIdea)` / `BIGINT` | `FK -> ideas_startupidea.id`, `NOT NULL` | 상위 아이디어 (`UNIQUE(idea_id, version_no)`) |
 | `version_no` | `PositiveIntegerField` / `INT` | `NOT NULL` | 버전 번호 (`v1`, `v2`, ...) |
+| `revision` | INT | NOT NULL, 기본 1 | 후속 구현. 본문 편집 시 증가하는 충돌 검사용 값 |
+| `analysis_started_at` | DATETIME | NULL | 후속 구현. 최초 분석 실행을 확정한 시각. 실행 후 실패해도 유지 |
+| `conversation` | JSON | NOT NULL, 기존 행 기본 {} | 후속 구현. 해당 버전의 대화 원문·AI 정리 내용 |
+| `source_draft_id` | UUID | NULL, UNIQUE | 후속 구현. 최초 등록된 v1에서만 원본 초안 식별자를 보관. 초안 제거 후에도 조회하므로 FK는 두지 않음 |
 | `problem_statement` | `TextField` / `TEXT` | `NOT NULL` | 해결하려는 고객 문제 및 배경 |
 | `solution_summary` | `TextField` / `TEXT` | `NOT NULL` | 제안 솔루션 및 핵심 기능 |
 | `target_customer` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 목표 고객 및 세그먼트 (예: B2B 초기 스타트업) |
 | `core_technology` | `CharField(200)` / `VARCHAR(200)` | `NULL`, `BLANK` | 핵심 기술 스택 / 특허성 기술 |
 | `revenue_model` | `CharField(100)` / `VARCHAR(100)` | `NULL`, `BLANK` | 수익 모델 (예: 구독형 SaaS, 수수료) |
 | `preparation_stage` | `CharField(30)` / `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'IDEA'` | 준비 현황 (`IDEA`, `PROTOTYPE`, `MVP`, `REVENUE`) |
-| `has_funding_need` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT TRUE` | 자금 조달/지원사업 필요 여부 |
-| `has_mvp` | `BooleanField` / `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | 시제품/MVP 보유 여부 |
+| `has_funding_need` | `BooleanField` / `BOOLEAN` | `NULL` | 지원 필요 여부. 비용 미산정이면 null이며 선택 근거를 보완 응답에 기록 |
+| `has_mvp` | `BooleanField` / `BOOLEAN` | `NULL` | 보유 true, 미보유 false, 미확인 null |
+| `supplemental_inputs` | `JSONField` / `JSON` | `NOT NULL`, 기본 {} | 버전별 responses와 confirmed_fields. Track A 본문과 별도 전달 |
+| `applicant_context` | `JSONField` / `JSON` | `NOT NULL`, 기본 {} | 버전 생성 시 창업 단계·사업장 지역·설립일·팀 규모 저장. 과거 값 유지 |
 | `structured_keywords` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | AI 구조화 결과 (핵심 키워드, 산업 태그, 고객유형) |
 | `search_queries` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | LLM 추출 외부 API 질의용 핵심 명사 키워드 (`{"patent_queries": [...], "trend_queries": [...]}`) |
 | `missing_fields` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | AI가 탐지한 누락·보완 필요 항목 목록 |
@@ -481,13 +529,15 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 종합 분석 보고서 ID |
 | `idea_version_id` | `ForeignKey(IdeaVersion)` / `BIGINT` | `FK -> ideas_ideaversion.id`, `NOT NULL`, `INDEX` | 분석 대상 아이디어 버전 |
-| `status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'COMPLETED'` | 보고서 생성 상태 (`PENDING`, `COMPLETED`, `FAILED`) |
-| `overall_score` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 종합 사업성·준비도 점수 (0~100) |
+| `status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, 기본 PENDING | PENDING / TRACK_A_COMPLETED / COMPLETED / FAILED. COMPLETED이면 track_b_status도 COMPLETED여야 함 |
+| `track_b_status` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, 기본 NOT_STARTED | NOT_STARTED / PENDING / FAILED / COMPLETED |
+| `track_a_handoff` | `JSONField` / `JSON` | `NOT NULL`, 기본 {} | 분석 시점 입력과 근거를 담은 전달본. 신규 발행 1.1 |
+| `overall_score` | `IntegerField` / `INT` | `NULL` | 미산출·보류는 null. 완료 여부는 status로 확인 |
 | `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 세부 항목 점수 (`market`, `differentiation`, `tech_readiness`, `funding_fit`) |
 | `executive_summary` | `TextField` / `TEXT` | `NOT NULL` | 보고서 핵심 요약 |
 | `market_tech_analysis` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 시장·기술 분석 결과 (Fact vs Hypothesis 구조 포함) |
 | `evaluation_rationale` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 평가 근거 목록 (근거 유형, 출처, 설명) |
-| `trend_snapshot` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 네이버 데이터랩 월별 검색 관심도 상대지수(0~100) 스냅샷 |
+| `trend_snapshot` | `JSONField` / `JSON` | `NULL` | 네이버 데이터랩 월별 검색 관심도 상대지수(0~100) 스냅샷 |
 | `external_api_status` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 병렬 외부 API 호출 상태 (`{"naver_trend": "ok", "naver_news": "ok", "kipris": "cache_hit"}`) |
 | `roadmap_summary` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 우선 실행 로드맵 (1주차/1개월/3개월 단위) |
 | `data_sources_used` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 실제 참조된 외부 데이터 출처 및 기준일 목록 |
@@ -571,3 +621,23 @@ erDiagram
 | `content` | `TextField` / `TEXT` | `NOT NULL` | 피드백 댓글 본문 |
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 작성 일시 |
 | `updated_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 수정 일시 |
+
+## 대화형 입력 확정 정책 · 구현 예정
+
+소유자별 초안과 정식 버전을 구분하고 대화 원문과 AI 정리 내용을 해당 초안 또는 버전에 연결한다. 선택한 버전과 연결 보고서를 함께 삭제하기 전에 범위를 확인받는다. 남은 버전은 번호와 보고서를 유지한다. 삭제된 버전은 비교·목록에서 제외한다. 세부 흐름은 [입력 정책 4절](./policies/19_창업자_아이디어_입력_정책.md)을 따른다.
+
+| 대상 | 데이터 관리 규칙 |
+| --- | --- |
+| 초안 | 소유자 한 명이 여러 비공개 초안을 보관한다. 초안별로 원문과 AI 정리 내용을 연결하고 선택한 초안만 삭제한다. |
+| 버전 번호 | 현재 남은 최신 버전과 마지막 발급 번호를 구분한다. 번호는 아이디어 단위로 중복 없이 증가하며 삭제 후에도 재사용하지 않는다. |
+| 분석 이력 | 분석을 시작한 입력의 정정·삭제는 사용자 확인 후 새 버전에 반영한다. 기존 입력과 보고서의 연결은 유지한다. |
+| 마지막 버전 | 전체 삭제 재확인 후에만 아이디어와 마지막 버전, 연결 보고서를 함께 삭제한다. |
+
+### 저장 및 이력 보존 규칙
+
+1. **초안 전환** — 소유자와 revision을 확인하고 필수값을 검증한다. 아이디어에 제목을, v1에 입력·대화 원문·요약을 저장하고 source_draft_id를 기록한 뒤 같은 트랜잭션에서 해당 초안을 삭제한다. 실패 시 전체 롤백한다. 다른 초안은 유지한다. 분석은 커밋 후 시작하며 분석 실패로 초안을 되살리지 않는다.
+2. **번호 발급** — 최초 등록 시 두 번호는 1이다. 동일 아이디어의 생성·삭제 요청은 직렬화한다. 발급 시 last_issued_version_no + 1을 사용해 버전을 저장하고 두 번호를 함께 갱신한다. (idea_id, version_no) 유일성을 유지한다. 삭제 시 해당 버전과 연결 보고서를 함께 제거하고 latest_version_no만 남은 최댓값으로 갱신한다. 마지막 하나는 전체 삭제 재확인 없이 지우지 않는다.
+3. **실행 경계** — 초안 질문, 저장, 필수값 검사, 구조화와 보완은 분석 실행 전이다. analyze 요청의 권한·입력·한도 검사를 통과해 실제 실행을 확정할 때 최초 시각을 기록하고 커밋한다. 이후 외부 호출 실패나 보고서 저장 롤백으로 이 시각을 지우지 않는다. 편집 요청은 같은 잠금 안에서 실행 여부와 revision을 다시 확인한다.
+4. **기존 데이터 이관 설계** — 새 필드를 추가한 뒤 현재 최신 번호와 남은 버전 번호 중 최댓값 이상으로 마지막 발급 번호를 초기화한다. 과거 발급 이력이 더 크면 해당 값을 우선한다. 기존 보고서가 있는 버전은 최초 보고서 시각을 실행 시각의 대체값으로 사용한다. 결과 없이 실패한 과거 실행은 확인 가능한 기록을 대조하고 불명확한 이력은 이관 전에 검토한다. 기존 입력과 보고서는 덮어쓰지 않는다.
+
+[초안·버전 API 명세](./04_API_명세서.md#draft-version-contract)에서 요청과 오류 처리를 정의한다.

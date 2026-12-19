@@ -26,6 +26,7 @@
 | `401 Unauthorized` | 인증 실패 또는 토큰 만료 | JWT 누락, 만료된 Access Token |
 | `403 Forbidden` | 접근 권한 없음 | 타인의 비공개 아이디어/보고서 조회 또는 타인 글 수정 시도 |
 | `404 Not Found` | 대상 자원 없음 | 존재하지 않는 `idea_id`, `report_id`, `post_id` |
+| `409 Conflict` | 후속 설계의 상태 충돌 | 오래된 저장본, 이미 시작된 분석, 마지막 버전 삭제 등 |
 | `429 Too Many Requests` | 요청 한도 초과 | 사용자별 AI 호출 한도 또는 특허 검색 한도 초과 |
 | `502 Bad Gateway` | 외부 API 장애 (Fallback 미보유 시) | 외부 공공/AI 게이트웨이 타임아웃 |
 
@@ -33,7 +34,7 @@
 
 | 구분 | 기본 한도 | 차감 기준 | 설정 환경 변수 |
 | --- | --- | --- | --- |
-| AI (`ai_analysis`) | 구조화·종합 분석·버전 비교 합산 시간당 30회 | 권한·입력·대상 검증을 통과한 뒤 차감한다. 기존 보고서 재사용과 입력 항목만 비교하는 요청은 제외한다. | `THROTTLE_RATE_AI_ANALYSIS` |
+| AI (`ai_analysis`) | 등록 질문 생성·구조화·종합 분석·버전 비교 합산 시간당 30회 | 권한·입력·대상 검증을 통과한 뒤 차감한다. 기존 보고서 재사용과 입력 항목만 비교하는 요청은 제외한다. | `THROTTLE_RATE_AI_ANALYSIS` |
 | 특허 검색 (`patent_proxy`) | AI와 별도로 시간당 30회 | 인증 후 검색 조건을 검증하기 전에 차감한다. 잘못된 `q`·`limit`으로 인한 `400`과 캐시 적중도 포함한다. | `THROTTLE_RATE_PATENT_PROXY` |
 
 3. **인증 헤더 규격**: 인증이 필요한 API는 요청 헤더에 `Authorization: Bearer <access_token>`을 포함한다.
@@ -51,7 +52,9 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (Method + URL 기준 총 39개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 develop 명세 39개, SCRUM-20 작업본 명세 40개)
+
+> 7268b10에 병합된 SCRUM-51과 작업 중인 SCRUM-20을 구분한다. 9a는 작업본에만 있다. 21~23·26~27은 구소현 담당 서버의 연동 명세이며 현재 공유된 develop에는 경로가 없다. 목록 등재만으로 구현 완료를 판단하지 않는다. 후속 설계의 초안·버전 8개 메서드는 [별도 표](#draft-version-contract)로 구분하며 현재 명세 40개에 포함하지 않는다.
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -64,6 +67,7 @@
 | | 7 | `GET` | `/api/v1/accounts/users/{username}/` | 특정 사용자 공개 프로필 조회 | 선택 |
 | | 8 | `POST` | `/api/v1/accounts/users/{username}/follow/` | 사용자 팔로우/언팔로우 토글 | 필요 |
 | **Ideas** | 9 | `GET` | `/api/v1/ideas/` | 내 창업 아이디어 목록 조회 | 필요 |
+| | 9a | `POST` | `/api/v1/ideas/draft-questions/` | 등록 전 설명으로 대화형 질문 생성 | 필요 |
 | | 10 | `POST` | `/api/v1/ideas/` | 창업 아이디어 최초 등록 (`v1`) | 필요 |
 | | 11 | `GET` | `/api/v1/ideas/{idea_id}/` | 아이디어 상세 및 버전 목록 조회 | 필요(소유자) |
 | | 12 | `PATCH` | `/api/v1/ideas/{idea_id}/` | 아이디어 제목 수정 | 필요(소유자) |
@@ -227,6 +231,8 @@ Request 예시:
   }
 }
 ```
+**등록 전 대화형 질문 생성** — `POST /api/v1/ideas/draft-questions/`에 `solution_summary`(1~10,000자)만 전송한다. 사용자 인증이 필요하며 유효한 요청은 AI 호출 한도에 포함한다. 작업본은 GMS 전송 전 개인정보 마스킹 보완이 필요하며 아이디어를 저장하지 않는다. 응답의 `questions` 객체에는 `target_customer`, `problem_statement`, `core_technology`, `revenue_model`별 질문이 포함될 수 있다. 누락되거나 생성에 실패한 질문은 화면에서 기본 문구로 대체한다.
+
 **아이디어 등록과 새 버전 생성에 같은 입력 규칙을 적용한다.**
 
 - 제품 준비 단계 `preparation_stage`는 직접 선택한다. `has_mvp`는 생략할 수 있으며 생략과 `null`은 미확인, `false`는 미보유다. `IDEA`와 보유(`true`), `MVP`와 미보유(`false`) 조합은 `400`을 반환한다. 화면에서 두 값을 다시 확인하도록 안내한다.
@@ -235,7 +241,7 @@ Request 예시:
 - 기존 버전의 구조화·분석 요청도 위 두 기준을 먼저 확인한다. 오류 시 `error.details.has_mvp` 또는 `error.details.has_funding_need`로 안내하며 AI 한도를 차감하지 않는다. 과거 버전이나 보고서는 수정하지 않고, 확인한 답변으로 새 버전을 등록해 분석한다.
 - `applicant_context`는 선택이다. 사업장 지역, 설립일(YYYY-MM-DD), 팀 규모(1 이상 정수)는 미확인 시 `null`이다. 서버가 버전 생성 당시 프로필의 창업 단계를 추가한다. 기존 버전과 보고서는 프로필 변경의 영향을 받지 않는다.
 - `supplemental_inputs.responses`는 질문별 객체다. `ANSWERED`에는 실제 값을 넣고 `NONE`(없음), `UNKNOWN`(모름), `UNANSWERED`(미응답)에는 `null`을 쓴다. `funding.estimated_cost`와 `funding.available_budget`은 0 이상 정수(원)다. 원래 선택은 `selected_option`, 직접 확인한 경로는 `confirmed_fields`에 담을 수 있다.
-- 새 버전은 입력 전체를 전송한다. 보완 답변을 자동으로 복사하지 않는다. 기존 DB에서 응답 출처가 불명확한 종전 기본값은 `null`로 변환하고 원래 값은 조회용 `supplemental_inputs.legacy_unverified`에 보관한다. 새 버전에 이 키를 보내지 않는다.
+- 현행 버전 생성 API는 입력 전체를 전송한다. 보완 답변을 자동으로 복사하지 않는다. 기존 DB에서 응답 출처가 불명확한 종전 기본값은 `null`로 변환하고 원래 값은 조회용 `supplemental_inputs.legacy_unverified`에 보관한다. 새 버전에 이 키를 보내지 않는다.
 - Track A 1.1은 MVP와 자금 키를 모두 포함하며 값으로 `null`을 허용한다. 기존 1.0은 불리언만 허용한다. 보완 입력은 동일 버전에서 별도로 조회하며 Track A JSON에 추가하지 않는다.
 
 Response 예시 (`201 Created`):
@@ -541,3 +547,87 @@ Request 예시 (`POST`):
 | **Request** | `POST /comments/`: `{"content": "초기 실증은 테크노파크 연계 과제를 먼저 노려보시는 걸 추천합니다.", "parent_id": null}` |
 | **Response** | `200 OK` / `201 Created` (토글 시 `{"liked": true, "like_count": 7}`) |
 | **인증 필요 여부** | 게시글·댓글 조회, 좋아요·북마크 토글, 댓글 작성 및 게시글·댓글 수정·삭제 모두 필요 (`Bearer <access_token>`). 수정·삭제는 작성자만 가능하다. 비로그인 요청은 `401 Unauthorized`, 로그인 사용자의 타인 글·댓글 수정·삭제 요청은 `403 Forbidden`. |
+
+## 전화 합의에 따른 대화형 입력 및 버전 관리 · 후속 구현
+
+| 동작 | 현행 계약과 후속 구현 범위 |
+| --- | --- |
+| 대화 이어쓰기 | 9a는 질문 문구만 생성한다. 소유자 전용 원문·AI 정리 내용의 자동저장과 복구, 정정·삭제 시 양쪽 동기화가 필요하다. |
+| 저장하고 분석 시작 | 저장 성공 후 동일 버전으로 구조화·분석한다. 저장 실패 시 분석을 중단하고 분석 실패 시 저장된 버전에서 재시도한다. |
+| 버전 복사·수정 | 새 버전 선택 즉시 내용을 복사해 저장하고 분석 시작 전에는 같은 버전을 편집한다. 현재 PATCH는 제목 전용이다. 입력 변경 시 과거 구조화·임베딩을 재사용하지 않는다. |
+| 버전 삭제 | 현재 아이디어 전체 삭제와 구분한다. 소유자 확인과 삭제 범위 안내 후 선택 버전 및 연결 보고서를 함께 삭제한다. 다른 버전 번호·보고서는 유지한다. |
+| 초안 목록·삭제 | 새 대화는 독립적으로 자동저장한다. 소유자만 여러 초안을 조회하고 선택한 초안을 이어 쓰거나 삭제한다. |
+| 번호 발급 | 삭제된 버전 번호는 재사용하지 않는다. v3 삭제 직후 생성 요청에는 v4를 발급한다. |
+| 분석 후 답변 수정·삭제 | 사용자 확인 후에만 새 버전에 변경을 반영한다. 취소 시 생성하지 않는다. 기존 버전·보고서는 별도 삭제 전까지 보존한다. |
+| 마지막 버전 | 개별 삭제 요청만으로 전체를 삭제하지 않는다. 아이디어·보고서 전체 삭제를 다시 확인한 뒤 처리한다. |
+| 공개 범위 | 선택한 요약만 공유한다. 원문·초안·신청자 정보는 공유하지 않는다. |
+
+<a id="draft-version-contract"></a>
+
+### 초안·버전 API 계약 · 구현 예정
+
+아래 표는 새로 설계한 8개 메서드다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
+
+| 메서드 | 상대 경로 | 요청 | 성공 응답 |
+| --- | --- | --- | --- |
+| POST | `ideas/drafts/` | 최초 초안 본문과 클라이언트가 생성한 UUID | 201 초안 상세. 동일 소유자의 같은 UUID 재전송은 덮어쓰기 없이 200 현재 상세 |
+| GET | `ideas/drafts/` | page, page_size | 200 공통 페이지네이션. 내 초안의 id, title, revision, updated_at만 최신 수정순 반환 |
+| GET | `ideas/drafts/{draft_id}/` | 없음 | 200 초안 상세 |
+| PATCH | `ideas/drafts/{draft_id}/` | revision과 변경한 title, conversation, inputs | 200 갱신된 초안 상세 |
+| DELETE | `ideas/drafts/{draft_id}/` | 마지막으로 읽은 revision을 쿼리에 지정 | 204 선택 초안만 삭제 |
+| POST | `ideas/drafts/{draft_id}/submit/` | revision | 201 아이디어와 v1 저장. 완료된 동일 초안 재요청은 200 기존 식별자 |
+| PATCH | `ideas/{idea_id}/versions/{version_no}/` | revision, 변경된 입력·대화 | 200 갱신된 버전 상세와 새 revision |
+| DELETE | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
+
+#### 초안 자동저장과 이어쓰기
+
+첫 메시지부터 저장한다. 새로 시작할 때는 새 UUID를 사용한다. 같은 초안의 자동저장은 순서대로 보내고, 저장이 끝난 뒤 받은 revision으로 다음 요청을 보낸다. 아래는 생성 요청 예시다.
+
+```json
+{
+  "id": "b53fbb29-3351-4388-a69d-19627193550f",
+  "title": "교환 요청 정리",
+  "conversation": {
+    "messages": [
+      {"role": "user", "content": "교환 요청을 한곳에 모으고 싶어요."},
+      {"role": "assistant", "content": "누가 가장 먼저 사용하게 될까요?"}
+    ],
+    "summary": "여러 채널의 교환 요청을 한곳에 모아 확인"
+  },
+  "inputs": {"solution_summary": "교환 요청 통합 관리"}
+}
+```
+
+- 상세 응답은 위 본문에 revision(최초 1), created_at, updated_at(ISO 8601)을 포함한다. 작성자는 인증 정보로 결정한다. 최초 revision은 서버가 지정한다. 초안에서는 빈 제목과 부분 입력을 허용한다. messages는 시간순 user·assistant 메시지이며 summary는 문자열이다. inputs는 최초 등록의 제목 외 입력 필드를 사용한다.
+- PATCH에서 생략한 필드는 유지한다. 보낸 JSON 필드는 각 객체 전체를 교체한다. 답변 수정·삭제 시 대화 원문, 요약 및 연관 입력을 한 요청에 담아 예전 답이 남지 않게 한다. revision이 일치하는 경우에만 저장하고 1 증가시킨다. 삭제된 초안에 대한 늦은 PATCH는 재생성하지 않는다.
+- 등록 전 질문 생성(9a)과 자동저장은 별개다. 자동저장만으로 외부 AI 호출이나 분석 한도 차감이 발생하지 않는다. 대화와 신청자 정보는 목록·공개 요약·Track A 원문에 자동으로 추가하지 않는다. Track A는 기존 1.1 계약에서 허용한 입력만 받는다.
+
+#### 등록과 재시도
+
+1. ‘저장하고 분석 시작’에서 마지막 자동저장을 마친 후 submit에 `{"revision": 7}`처럼 최신 번호를 보낸다. 서버가 저장된 제목과 inputs를 기존 등록 규칙으로 검증하고 프로필 창업 단계를 복사한다. 검증 오류는 400으로 안내하고 초안을 유지한다.
+2. 아이디어·v1 저장, 원문·요약 이관, 해당 초안 제거를 한 트랜잭션에서 처리한다. 응답 예시는 `{"idea_id": 12, "version_no": 1, "revision": 1}`이다. 응답이 유실되면 같은 UUID로 submit을 재시도한다. 서버는 소유자와 source_draft_id로 이미 생성한 v1을 확인해 재사용한다. 다른 사용자에게 식별자를 반환하지 않는다. 이미 전환된 UUID로 초안을 다시 만들려 하면 409 DRAFT_SUBMITTED를 반환한다.
+3. 성공 후 같은 버전으로 structure와 analyze를 순서대로 호출한다. 구조화 실패 시 해당 버전에서 재시도한다. 실행 전 보완은 버전 PATCH 후 다시 구조화한다. 분석 실패 시 초안 등록을 반복하지 않는다.
+
+#### 저장된 버전 편집과 삭제
+
+- 아이디어 상세의 각 버전에 revision과 analysis_started_at을 추가한다. 대화 원문과 요약은 소유자 전용 GET ideas/{idea_id}/ 응답의 versions 항목에서만 제공한다. 목록과 공개 요약에서는 제외한다. 편집 요청 예시는 `{"revision": 2, "target_customer": "온라인 판매자"}`이다. 변경된 답변에 연결된 conversation과 supplemental_inputs도 함께 갱신한다. 제목은 기존 아이디어 PATCH를 사용한다. 소유자·번호·분석 상태·서버 파생 데이터는 입력으로 받지 않는다.
+- 분석 전 변경분을 기존 입력과 합쳐 전체를 검증한다. 같은 버전 번호를 유지하면서 revision을 증가시키고 구조화 결과와 임베딩을 초기화한다. 오래된 revision으로 시작한 구조화 결과는 반영하지 않는다. structure 요청에도 version_no와 revision을 포함한다. 제목이 바뀌면 각 버전의 revision을 증가시켜 이전 제목으로 진행 중인 요청과 구별한다. 편집과 분석 실행이 겹치면 서버가 시작 여부와 revision을 한 트랜잭션 안에서 검사한다.
+- analyze의 후속 요청에는 version_no, revision, force_refresh를 보낸다. 권한·입력·요청 한도 검사에서 거절되면 처음부터 실행되지 않은 버전은 계속 편집할 수 있다. 실제 분석을 시작할 때 analysis_started_at을 기록한다. 이후 결과가 하나도 저장되지 않은 채 실패해도 본문 PATCH는 409 ANALYSIS_STARTED다.
+- **같은 입력으로 재시도**하면 같은 버전으로 analyze만 다시 부른다. **답변을 변경**하면 원본 보존을 안내하고 확인받은 뒤 기존 POST ideas/{idea_id}/versions/에 변경을 반영한 전체 입력과 새 대화 내용을 보낸다. 후속 계약은 conversation을 추가로 받는다. 필수값을 지웠다면 해당 값만 보완한 뒤 저장한다. 취소하면 호출하지 않는다. 새 버전은 revision 1, analysis_started_at null로 시작한다.
+- 버전 생성은 해당 아이디어의 마지막 발급 번호에서 1을 더한다. v3 삭제 후 v2가 최신이면 다음 번호는 v4다. 삭제 시 남은 버전을 다시 번호 매기지 않는다. 남은 버전이 하나면 개별 DELETE는 409 LAST_VERSION을 반환한다. 전체 삭제를 다시 확인한 경우에만 기존 DELETE ideas/{idea_id}/를 호출한다. 이 흐름에서는 확인한 마지막 버전 번호를 expected_last_version_no 쿼리로 보내 서버가 버전 수와 번호를 재확인한다. 도중에 다른 버전이 생기면 409 VERSION_SET_CHANGED로 중단한다.
+
+#### 오류 처리
+
+인증 누락 401, 타인 소유 403, 없는 대상 404에는 공통 오류 형식을 적용한다. 상태 충돌 시 입력을 유지하고 최신 상태를 다시 조회한다. 재조회 없이 오래된 내용으로 덮어쓰거나 자동으로 새 버전을 만들지 않는다.
+
+```json
+{
+  "error": {
+    "code": "REVISION_CONFLICT",
+    "message": "다른 화면에서 변경된 내용이 있어요. 최신 내용을 확인해 주세요.",
+    "details": {"current_revision": 8}
+  }
+}
+```
+
+[ERD](./03_ERD_설계서.md) · [입력 정책 4절](./policies/19_창업자_아이디어_입력_정책.md) · [화면설계 5.8절](./13_화면설계.md)
