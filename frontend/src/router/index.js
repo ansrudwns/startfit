@@ -143,7 +143,10 @@ export function createAppRouter(pinia) {
     if (import.meta.env.DEV && requestedPreview && to.query.preview !== "1")
       return { ...to, query: { ...to.query, preview: "1" } };
     if (import.meta.env.DEV && requestedPreview) return;
+    const hadSession = Boolean(auth.user);
     await auth.restore();
+    // 복원 시 이미 /accounts/me/를 조회했으므로 이번 진입에서만 재사용한다.
+    if (!hadSession && auth.user) to.meta.profileRestored = true;
     if (auth.user && ["signup", "login"].includes(to.name))
       return authDestination(router, to.query.redirect);
     if (!to.meta.public && !auth.user) {

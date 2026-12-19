@@ -3,6 +3,7 @@ import { useAuthStore } from "../stores/auth";
 import { usePreview } from "../composables/usePreview";
 import { useWorkspaceStore } from "../stores/workspace";
 import AppIcon from "../components/common/AppIcon.vue";
+import ProfilePanel from "../components/ProfilePanel.vue";
 const auth = useAuthStore();
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
@@ -41,11 +42,15 @@ const { isPreview } = usePreview();
         <AppIcon class="card-arrow" :size="20"
       /></RouterLink>
     </div>
-    <div class="notice-panel">
-      <p>
-        프로필 수정·평가 이력 통합·작성 글 모아보기는 다음 개발 단계에서
-        연결해요.
-      </p>
+    <ProfilePanel v-if="!isPreview && auth.user" :key="auth.user.id" />
+    <div v-else class="notice-panel">
+      <p>검수 모드에서는 실제 프로필을 조회하거나 수정하지 않아요.</p>
     </div>
   </section>
 </template>
+
+<style scoped>
+.page-heading h1 {
+  overflow-wrap: anywhere;
+}
+</style>

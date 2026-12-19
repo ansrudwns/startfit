@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { authDestination } from "../../router";
 import { useAuthStore } from "../../stores/auth";
 import { apiError } from "../../api/client";
+import { industries, stages } from "../../data/profile";
 import AppIcon from "./AppIcon.vue";
 import { usePreview } from "../../composables/usePreview";
 
@@ -21,18 +22,6 @@ const fields = reactive({
   startup_stage: "",
   interest_fields: [],
 });
-const industries = [
-  "AI/ML",
-  "SaaS/Cloud",
-  "FinTech",
-  "Commerce/Platform",
-  "EdTech",
-  "DevTools/Infra",
-  "Security",
-  "Data/Analytics",
-  "Content/Media",
-  "Digital Health",
-];
 const busy = ref(false);
 const error = ref("");
 const errors = ref({});
@@ -232,10 +221,9 @@ async function submit() {
             @change="errors.startup_stage = ''"
           >
             <option disabled value="">직접 선택해주세요</option>
-            <option value="PRE_STARTUP">창업 준비 중</option>
-            <option value="EARLY">초기 사업 운영 중</option>
-            <option value="GROWTH">성장·확장 중</option>
-            <option value="ETC">다른 상황이에요</option>
+            <option v-for="(label, code) in stages" :key="code" :value="code">
+              {{ label }}
+            </option>
           </select>
         </label>
         <p
