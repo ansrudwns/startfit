@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useWorkspaceStore } from "../stores/workspace";
 import { usePreview } from "../composables/usePreview";
 import { categories } from "../data/preview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
+import IdeaSkeleton from "../components/IdeaSkeleton.vue";
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const category = ref("");
@@ -12,32 +13,67 @@ const search = ref("");
 const items = ref([]);
 const loading = ref(false);
 const error = ref("");
-const filtered = computed(() =>
-  items.value.filter(
+const sort = ref("latest");
+const mine = ref(false);
+const bookmarked = ref(false);
+const page = ref(1);
+const next = ref(false);
+const filtered = computed(() => {
+  if (!isPreview.value) return items.value;
+  const q = search.value.trim().toLowerCase();
+  return workspace.posts.filter(
     (post) =>
       (!category.value || post.category === category.value) &&
-      (post.title + post.content)
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase()),
-  ),
-);
+      (post.title + post.content).toLowerCase().includes(q),
+  );
+});
+let generation = 0;
 async function load() {
+  if (isPreview.value) return;
+  const id = ++generation;
   error.value = "";
-  if (isPreview.value) {
-    items.value = workspace.posts;
-    return;
-  }
   loading.value = true;
+  const term = search.value.trim();
   try {
-    const { data } = await api.get("/community/posts/");
-    items.value = data.results || data;
+    const { data } = await api.get("/community/posts/", {
+      params: {
+        category: category.value || undefined,
+        sort: sort.value,
+        page: page.value,
+        mine: mine.value || undefined,
+        bookmarked: bookmarked.value || undefined,
+        ...(term.startsWith("#")
+          ? { tag: term.slice(1) }
+          : { q: term || undefined }),
+      },
+    });
+    if (id !== generation) return;
+    items.value = data.results;
+    next.value = Boolean(data.next);
   } catch (e) {
-    error.value = apiError(e);
+    if (id === generation) error.value = apiError(e);
   } finally {
-    loading.value = false;
+    if (id === generation) loading.value = false;
   }
 }
-onMounted(load);
+watch(
+  [category, sort, mine, bookmarked, search],
+  (values, previous, onCleanup) => {
+    page.value = 1;
+    generation++;
+    if (isPreview.value) return;
+    if (previous.length && values[4] !== previous[4]) {
+      loading.value = true;
+      const timer = setTimeout(load, 300);
+      onCleanup(() => clearTimeout(timer));
+    } else load();
+  },
+  { immediate: true },
+);
+function turn(delta) {
+  page.value += delta;
+  load();
+}
 </script>
 <template>
   <section class="container inner-page community-page">
@@ -78,9 +114,16 @@ onMounted(load);
           placeholder="관심 있는 이야기 검색"
       /></label>
     </div>
-    <p v-if="loading" class="loading-state" role="status">
-      이야기를 불러오고 있어요.
-    </p>
+    <div v-if="!isPreview" class="post-meta controls">
+      <label><input type="checkbox" v-model="mine" /> 내 글</label>
+      <label><input type="checkbox" v-model="bookmarked" /> 북마크</label>
+      <select aria-label="게시글 정렬" v-model="sort">
+        <option value="latest">최신순</option>
+        <option value="likes">좋아요순</option>
+      </select>
+      <span>#태그로도 검색할 수 있어요.</span>
+    </div>
+    <IdeaSkeleton v-if="loading" label="게시글 목록을 불러오고 있어요" />
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
       <button class="button button-secondary" @click="load">다시 시도</button>
@@ -101,12 +144,12 @@ onMounted(load);
           <h2>{{ post.title }}</h2>
           <p>{{ post.content }}</p>
           <div class="post-meta">
+            <span v-if="!isPreview">좋아요 {{ post.like_count }}</span>
             <span>{{
               typeof post.author === "object"
                 ? post.author.nickname
                 : post.author
-            }}</span
-            ><span>{{
+            }}</span><span>{{
               post.time || new Date(post.created_at).toLocaleDateString("ko-KR")
             }}</span>
           </div>
@@ -117,8 +160,42 @@ onMounted(load);
         ></RouterLink
       >
     </div>
+    <nav
+      v-if="!loading && (page > 1 || (!error && next))"
+      aria-label="게시글 페이지"
+      class="form-actions"
+    >
+      <button class="quiet-button" :disabled="page === 1" @click="turn(-1)">
+        이전
+      </button>
+      <span>{{ page }} 페이지</span>
+      <button
+        class="quiet-button"
+        :disabled="!next || !!error"
+        @click="turn(1)"
+      >
+        다음
+      </button>
+    </nav>
     <p v-if="isPreview" class="small muted list-footnote">
       위 게시글과 댓글 수는 화면 구성을 확인하기 위한 가상 예시예요.
     </p>
   </section>
 </template>
+<style scoped>
+.controls {
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  align-items: center;
+  gap: 16px;
+}
+.controls select {
+  color: inherit;
+  background: var(--surface, #201f25);
+  border-radius: 6px;
+  padding: 5px;
+}
+.post-content {
+  overflow-wrap: anywhere;
+}
+</style>

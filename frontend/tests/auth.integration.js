@@ -332,3 +332,67 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   await button("새 버전").click();
   await expect(page.getByText(/v1의 답변을 v3/)).toBeVisible();
 });
+
+test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", async ({ page }) => {
+  test.setTimeout(60000);
+  const username = "writer_" + Date.now();
+  const res = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      nickname: "테스터",
+      startup_stage: "EARLY",
+      password1: password,
+      password2: password,
+    },
+  });
+  const { refresh } = await res.json();
+
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    refresh,
+  );
+  await page.goto("/community/new");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("제목", { exact: true }).fill("팀원 구해요");
+  await page.getByLabel("내용", { exact: true }).fill("본문");
+  await page.getByLabel("태그", { exact: true }).fill("팀, 개발");
+  await page.getByLabel("아이디어·보고서 요약 공유").check();
+  await page.getByLabel("공개 요약").fill("회원용 요약");
+  await button("등록").click();
+  await expect(page.getByText("회원용 요약")).toBeVisible();
+  await button("좋아요 0").click();
+  await expect(button("좋아요 1")).toHaveAttribute("aria-pressed", "true");
+  await button("북마크").click();
+  await expect(button("북마크 해제")).toBeVisible();
+  await page.getByLabel("댓글 내용").fill("질문");
+  await button("댓글 등록").click();
+  await button("답글").click();
+  await page.getByLabel("답글 내용").fill("답변");
+  await button("답글 등록").click();
+  await page.locator(".reply").getByText("수정").click();
+  await page.getByLabel("댓글 수정 내용").fill("수정된 답변");
+  await button("수정 저장").click();
+  await expect(page.locator(".reply")).toContainText("수정된 답변");
+  await page.getByText("글 수정", { exact: true }).click();
+  await page.getByLabel("아이디어·보고서 요약 공유").uncheck();
+  await page.getByLabel("제목", { exact: true }).fill("모집 완료");
+  await button("수정 저장").click();
+  await expect(page.locator("article h1")).toHaveText("모집 완료");
+  await expect(page.getByText("회원용 요약")).toHaveCount(0);
+  await expect(page.locator(".reply")).toContainText("수정된 답변");
+  page.on("dialog", (dialog) => dialog.accept());
+  await button("삭제").first().click();
+  await expect(page.locator(".comment")).toHaveCount(0);
+  await page.goto("/community");
+  await page.getByLabel("북마크").check();
+  await page.getByLabel("내 글", { exact: true }).check();
+  await page.getByLabel("게시글 검색").fill("#없는태그");
+  await expect(page.locator(".empty-state")).toBeVisible();
+  await page.getByLabel("게시글 검색").fill("#개발");
+  await page.locator(".post-row").filter({ hasText: "모집 완료" }).click();
+  await button("글 삭제").click();
+  await expect(page).toHaveURL("/community");
+  await expect(page.locator(".empty-state")).toBeVisible();
+});

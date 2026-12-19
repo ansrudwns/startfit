@@ -31,6 +31,21 @@ class CommunityApiTests(TestCase):
             tags=["AI/ML", "지원사업"],
         )
 
+    def test_only_explicit_summary_is_shared_and_can_be_removed(self):
+        self.client.force_authenticate(self.author)
+        url = "/api/v1/community/posts/"
+        created = self.client.post(url, {"title": "질문", "content": "본문"}, format="json")
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.data["public_summary"], "")
+        detail = f"{url}{created.data['id']}/"
+        self.client.patch(detail, {"public_summary": "공개 내용"}, format="json")
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(detail).data["public_summary"], "공개 내용")
+        self.assertEqual(self.client.patch(detail, {"public_summary": ""}).status_code, 403)
+        self.client.force_authenticate(self.author)
+        self.client.patch(detail, {"public_summary": ""}, format="json")
+        self.assertEqual(self.client.get(detail).data["public_summary"], "")
+
     def test_community_requires_login_and_enforces_author_permissions(self):
         # Unauthenticated -> 401 on list, detail, create, like, bookmark, comments
         self.assertEqual(self.client.get("/api/v1/community/posts/").status_code, 401)

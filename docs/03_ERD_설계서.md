@@ -614,6 +614,7 @@ erDiagram
 | `category` | `CharField(20)` / `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'FREE'`, `INDEX` | 게시판 말머리 (`FREE`, `QNA`, `TIP`, `TEAM`) |
 | `title` | `CharField(200)` / `VARCHAR(200)` | `NOT NULL` | 게시글 제목 |
 | `content` | `TextField` / `TEXT` | `NOT NULL` | 게시글 본문 (창업 경험, 질문, 지원사업/개발 팁, 팀빌딩 내용) |
+| `public_summary` | `TextField` / `TEXT` | `NOT NULL`, 미공유 시 빈 문자열 | 작성자가 직접 입력한 공개 요약 |
 | `tags` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | IT 산업/관심 태그 |
 | `view_count` | `PositiveIntegerField` / `INT` | `NOT NULL`, `DEFAULT 0` | 조회수 |
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL`, `INDEX` | 게시 일시 |

@@ -17,6 +17,7 @@ class CommunityPost(models.Model):
     )
     title = models.CharField(max_length=200)
     content = models.TextField()
+    public_summary = models.TextField(blank=True)
     tags = models.JSONField(default=list, blank=True)
     view_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

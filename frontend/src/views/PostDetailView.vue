@@ -1,19 +1,57 @@
 <script setup>
-import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { onMounted, ref } from "vue";
+import { useRouter, useRoute } from "vue-router";
 import { useWorkspaceStore } from "../stores/workspace";
 import { usePreview } from "../composables/usePreview";
 import { categories } from "../data/preview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
+import PostComments from "../components/PostComments.vue";
+import IdeaSkeleton from "../components/IdeaSkeleton.vue";
+import { useAuthStore } from "../stores/auth";
+const auth = useAuthStore();
+const router = useRouter();
 const route = useRoute();
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const post = ref(null);
 const error = ref("");
-const comment = ref("");
+const busy = ref(false);
+const actionError = ref("");
+async function change(action) {
+  if (busy.value || isPreview.value) return;
+  if (
+    action === "delete" &&
+    !window.confirm("글과 모든 댓글을 삭제할까요? 삭제 후 복구할 수 없어요.")
+  )
+    return;
+  busy.value = true;
+  actionError.value = "";
+  const url = `/community/posts/${post.value.id}/`;
+  try {
+    if (action === "delete") {
+      await api.delete(url);
+      await router.replace("/community");
+      return;
+    }
+    const { data } = await api.post(url + action + "/");
+    if (action === "like")
+      Object.assign(post.value, {
+        is_liked: data.liked,
+        like_count: data.like_count,
+      });
+    else
+      Object.assign(post.value, {
+        is_bookmarked: data.bookmarked,
+        bookmark_count: data.bookmark_count,
+      });
+  } catch (e) {
+    actionError.value = apiError(e);
+  } finally {
+    busy.value = false;
+  }
+}
 const loading = ref(true);
-const comments = computed(() => workspace.comments[route.params.id] || []);
 onMounted(async () => {
   try {
     if (isPreview.value)
@@ -30,23 +68,13 @@ onMounted(async () => {
     loading.value = false;
   }
 });
-function addComment() {
-  if (!comment.value.trim() || !isPreview.value) return;
-  if (!workspace.comments[route.params.id])
-    workspace.comments[route.params.id] = [];
-  workspace.comments[route.params.id].push({
-    id: Date.now(),
-    content: comment.value.trim(),
-  });
-  comment.value = "";
-}
 </script>
 <template>
   <section class="container inner-page article-page">
     <RouterLink to="/community" class="back-link"
       ><AppIcon name="back" :size="16" />커뮤니티</RouterLink
     >
-    <p v-if="loading" role="status">불러오고 있어요.</p>
+    <IdeaSkeleton v-if="loading" label="게시글을 불러오고 있어요" />
     <div v-else-if="error || !post" class="panel empty-state">
       <p>{{ error || "게시글을 찾을 수 없어요." }}</p>
     </div>
@@ -59,48 +87,81 @@ function addComment() {
             typeof post.author === "object"
               ? post.author.nickname
               : post.author
-          }}<span>{{ post.time || "게시글" }}</span>
+          }}<span>{{
+            post.time || new Date(post.created_at).toLocaleDateString("ko-KR")
+          }}</span>
         </p>
         <div class="article-body">{{ post.content }}</div>
-        <RouterLink
-          v-if="isPreview && post.author === '나'"
-          :to="`/community/${post.id}/edit`"
-          class="text-link"
-          >글 수정<AppIcon :size="16"
-        /></RouterLink>
-      </article>
-      <section v-if="isPreview" class="panel comments-panel">
-        <h2>
-          댓글 <span class="muted">{{ comments.length }}</span>
-        </h2>
-        <p v-if="!comments.length" class="muted small">
-          검수용 댓글을 남겨보세요. 서버에는 저장되지 않아요.
+
+        <aside v-if="post.public_summary" class="notice-panel">
+          <strong>공개 요약</strong>
+          <p>{{ post.public_summary }}</p>
+        </aside>
+        <p class="small muted" v-if="post.tags?.length">
+          {{ post.tags.map((t) => "#" + t).join(" ") }}
         </p>
-        <div v-for="entry in comments" :key="entry.id" class="comment">
-          <span class="small muted">나 · 검수용</span>
-          <p>{{ entry.content }}</p>
-        </div>
-        <form @submit.prevent="addComment">
-          <label for="comment" class="sr-only">댓글 내용</label
-          ><textarea
-            id="comment"
-            v-model="comment"
-            rows="3"
-            maxlength="3000"
-            placeholder="경험이나 의견을 나눠주세요."
-            required
-          ></textarea
-          ><button
-            class="button button-primary button-small"
-            :disabled="!comment.trim()"
+        <div class="actions">
+          <template v-if="!isPreview">
+            <button
+              class="button button-secondary button-small"
+              :disabled="busy"
+              :aria-pressed="post.is_liked"
+              @click="change('like')"
+            >
+              좋아요 {{ post.like_count }}
+            </button>
+            <button
+              class="button button-secondary button-small"
+              :disabled="busy"
+              :aria-pressed="post.is_bookmarked"
+              @click="change('bookmark')"
+            >
+              {{ post.is_bookmarked ? "북마크 해제" : "북마크" }}
+            </button>
+          </template>
+          <template
+            v-if="
+              isPreview
+                ? post.author === '나'
+                : post.author.id === auth.user?.id
+            "
           >
-            검수용 댓글 등록
-          </button>
-        </form>
-      </section>
-      <div v-else class="notice-panel">
-        <p>실제 댓글 등록·수정 기능은 다음 연동 단계에서 제공해요.</p>
-      </div></template
-    >
+            <RouterLink :to="`/community/${post.id}/edit`" class="text-link"
+              >글 수정<AppIcon :size="16"
+            /></RouterLink>
+            <button
+              v-if="!isPreview"
+              class="quiet-button"
+              :disabled="busy"
+              @click="change('delete')"
+            >
+              글 삭제
+            </button>
+          </template>
+        </div>
+        <p v-if="actionError" role="alert" class="form-error">
+          {{ actionError }}
+        </p>
+      </article>
+      <PostComments :post-id="post.id" :preview="isPreview" />
+    </template>
   </section>
 </template>
+<style scoped>
+article {
+  overflow-wrap: anywhere;
+}
+aside p {
+  white-space: pre-wrap;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 20px;
+}
+[aria-pressed="true"] {
+  border-color: currentColor;
+}
+</style>
