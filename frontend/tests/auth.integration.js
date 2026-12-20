@@ -574,6 +574,30 @@ test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서",
   await page.locator(".job-notices a").click();
   await expect(page.locator("main h1")).toContainText("문의 도우미");
   await expect(page.getByText("종합점수 보류", { exact: true })).toBeVisible();
+  await expect(page.locator("main dl").first().locator("dt")).toHaveCount(5);
+  await expect(
+    page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "리스크 진단" }) })
+      .last()
+      .locator("dt"),
+  ).toHaveCount(5);
+  await page.getByText("실행 준비도 평가 근거").click();
+  await expect(page.getByText(/MVP 보유 · 미확인/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "실행 로드맵" }),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const reportUrl = page.url();
+  await page.getByRole("link", { name: "보고서 이력" }).click();
+  await page
+    .getByRole("button", { name: /문의 도우미 평가 보고서 이력/ })
+    .click();
+  await page.getByRole("link", { name: /종합점수 보류 · 보고서 보기/ }).click();
+  await expect(page).toHaveURL(reportUrl);
+  await expect(
+    page.getByRole("heading", { name: "출처 및 분석 한계" }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

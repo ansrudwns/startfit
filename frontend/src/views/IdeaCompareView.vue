@@ -19,13 +19,7 @@ const idea = ref(null),
   busy = ref(false),
   error = ref("");
 const versions = computed(() => idea.value?.versions || []);
-const riskNames = {
-  FUNDING_GAP: "자금 부족",
-  TECH_VALIDATION_GAP: "기술 검증 부족",
-  COMPETITION_OVERLAP: "경쟁 중복",
-  TECH_DIFF_REVIEW: "기술 차별성 검토",
-  MARKET_VALIDATION_GAP: "시장 검증 부족",
-};
+import { riskNames } from "../data/report";
 const productStages = interview.find(
   (f) => f.key === "preparation_stage",
 ).choices;

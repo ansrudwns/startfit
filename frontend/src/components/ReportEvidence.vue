@@ -1,0 +1,124 @@
+<script setup>
+import { computed } from "vue";
+import ReportSource from "./ReportSource.vue";
+const props = defineProps({ report: Object });
+const snapshot = computed(() => props.report.track_a_handoff || {});
+const sources = computed(() => snapshot.value.sources || {});
+const market = computed(() => props.report.market_tech_analysis || {});
+const trend = computed(() => props.report.trend_snapshot);
+const companyFacts = computed(() =>
+  Object.fromEntries(
+    (market.value.verified_facts || []).map((f) => [f.source_ref, f.text]),
+  ),
+);
+const statusLabels = {
+  ok: "조회 완료",
+  cache_hit: "저장된 조회 결과",
+  local_fallback: "저장 자료 이용",
+  partial: "일부 조회",
+  timeout: "시간 초과",
+  error: "조회 실패",
+  not_requested: "미실행",
+};
+</script>
+<template>
+  <section class="panel detail-panel">
+    <h2>시장과 경쟁 환경</h2>
+    <p class="small muted">
+      검색 추이 ·
+      {{ statusLabels[report.external_api_status?.naver_trend] || "미확인" }}　
+      관련 뉴스 ·
+      {{ statusLabels[report.external_api_status?.naver_news] || "미확인" }}
+    </p>
+    <div v-if="trend?.series?.length">
+      <span class="tag">사실</span> {{ trend.keywords.join(" · ") }} 검색 관심도
+      <p>
+        {{ trend.start_date }} ~ {{ trend.end_date }} · 처음
+        {{ trend.series[0].ratio }} → 마지막 {{ trend.series.at(-1).ratio }}
+      </p>
+      <small>{{ trend.note }}</small>
+      <ReportSource :source="sources[trend.source_ref]" />
+    </div>
+    <p v-else>검색 추이를 확인할 근거가 부족해요.</p>
+    <details v-for="news in snapshot.market_news" :key="news.source_ref">
+      <summary>{{ news.title }}</summary>
+      <p>{{ news.summary }}</p>
+      <ReportSource :source="sources[news.source_ref]" />
+    </details>
+    <h3>유사 기업</h3>
+    <p v-if="!report.similar_companies?.length">
+      {{
+        snapshot.processing_status?.company_search === "ok"
+          ? "수집한 자료에서 선정 기준을 충족한 기업이 없어요."
+          : "기업 비교 결과를 확인할 수 없어요."
+      }}
+    </p>
+    <article v-for="c in report.similar_companies" :key="c.company_id">
+      <RouterLink :to="'/reports/' + report.id + '/companies/' + c.company_id"
+        >{{ c.name }} ↗</RouterLink
+      >
+      · 유사도 {{ Math.round(c.similarity_score * 1000) / 10 }}%
+      <p v-if="companyFacts['company:' + c.company_id]">
+        <span class="tag">사실</span>
+        {{ companyFacts["company:" + c.company_id] }}
+      </p>
+      <p>{{ c.recommendation_reason }}</p>
+      <details v-if="c.fact_summary_json?.signals?.length">
+        <summary>확인된 기업 사례와 출처</summary>
+        <div v-for="s in c.fact_summary_json.signals" :key="s.source_ref">
+          <p>
+            <span class="tag">사실</span> {{ s.title }} {{ s.published_at }}
+          </p>
+          <p>{{ s.summary }}</p>
+          <ReportSource :source="sources[s.source_ref]" />
+        </div>
+      </details>
+      <p v-else class="small muted">성장·사업 중단 사례 미확인</p>
+      <p v-if="c.comparison_json?.commonalities?.length">
+        공통점 · {{ c.comparison_json.commonalities.join(" · ") }}
+      </p>
+      <p v-if="c.comparison_json?.differences?.length">
+        차이점 · {{ c.comparison_json.differences.join(" · ") }}
+      </p>
+      <p v-if="c.hypothesis_json?.reference_strategy">
+        <span class="tag">가설</span> {{ c.hypothesis_json.reference_strategy }}
+      </p>
+      <ReportSource :source="sources['company:' + c.company_id] || c" />
+    </article>
+    <RouterLink
+      v-if="report.similar_companies?.length"
+      :to="'/reports/' + report.id + '/companies'"
+      >유사 기업 목록 보기 →</RouterLink
+    >
+  </section>
+  <section class="panel detail-panel">
+    <h2>기술과 선행 특허</h2>
+    <p>{{ snapshot.idea?.core_technology || "핵심 기술 미확인" }}</p>
+    <p class="small muted">
+      KIPRIS ·
+      {{ statusLabels[report.external_api_status?.kipris] || "미확인" }} · 검색
+      후보 전체가 관련 특허로 판정된 것은 아니에요.
+    </p>
+    <p v-if="!snapshot.patent_search?.items?.length">
+      {{
+        snapshot.patent_search?.total_unique_matches === 0 &&
+        ["ok", "cache_hit"].includes(report.external_api_status?.kipris)
+          ? "해당 검색어로 수집된 특허가 없어요."
+          : "수집한 특허 후보를 확인할 수 없어요."
+      }}
+    </p>
+    <details v-for="p in snapshot.patent_search?.items" :key="p.patent_id">
+      <summary>{{ p.title }}</summary>
+      <p>
+        출원번호 {{ p.application_no }} ·
+        {{ p.application_date || "출원일 미확인" }} ·
+        {{ p.applicant_name || "출원인 미확인" }}
+      </p>
+      <p>{{ p.abstract || "초록 미확인" }}</p>
+      <ReportSource :source="sources[p.source_ref]" />
+    </details>
+    <p v-for="(h, i) in market.analytical_hypotheses" :key="i">
+      <span class="tag">가설</span> {{ h }}
+    </p>
+  </section>
+</template>

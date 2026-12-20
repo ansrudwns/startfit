@@ -5,6 +5,7 @@ import { usePreview } from "../composables/usePreview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
 import IdeaSkeleton from "../components/IdeaSkeleton.vue";
+import ReportHistory from "../components/ReportHistory.vue";
 import {
   useAnalysisStore,
   running,
@@ -110,18 +111,18 @@ watch(
       /></RouterLink>
     </div>
     <div v-else class="idea-grid">
-      <RouterLink
-        v-for="item in items"
-        :key="item.id"
-        :to="target(item)"
-        class="panel idea-card"
-        ><div class="idea-card-top">
+      <article v-for="item in items" :key="item.id" class="panel idea-card">
+        <div class="idea-card-top">
           <span class="icon-tile"><AppIcon name="idea" :size="25" /></span
           ><span class="tag">{{
             item.preview ? "검수용 입력" : "등록한 아이디어"
           }}</span>
         </div>
-        <h2>{{ item.title }}</h2>
+        <h2>
+          <RouterLink class="idea-link" :to="target(item)">{{
+            item.title
+          }}</RouterLink>
+        </h2>
         <p>
           {{ item.solution_summary || item.current_version?.solution_summary }}
         </p>
@@ -155,12 +156,35 @@ watch(
         <div class="idea-card-bottom">
           <span>{{
             item.preview ? "서버에 저장되지 않음" : "비공개"
-          }}</span><AppIcon :size="18" /></div
-      ></RouterLink>
+          }}</span><AppIcon :size="18" />
+        </div>
+        <ReportHistory
+          v-if="!isPreview"
+          :idea-id="item.id"
+          :title="item.title"
+          :refresh-key="
+            jobsFor(item.id)
+              .map((j) => j.job_id + j.status)
+              .join(',')
+          "
+        />
+      </article>
     </div>
   </section>
 </template>
 <style scoped>
+.idea-card {
+  position: relative;
+  align-self: start;
+}
+.idea-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.history {
+  position: relative;
+}
 .job-stage {
   margin-top: 12px;
   color: var(--lavender);
