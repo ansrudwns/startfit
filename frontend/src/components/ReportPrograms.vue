@@ -1,10 +1,15 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, onMounted, nextTick } from "vue";
 import { api, apiError } from "../api/client";
 import ReportSource from "./ReportSource.vue";
 import IdeaSkeleton from "./IdeaSkeleton.vue";
+import { riskNames } from "../data/report";
 
-const props = defineProps({ report: Object });
+const props = defineProps({
+  report: Object,
+  busy: Boolean,
+  initialProgram: String,
+});
 const periods = {
   OPEN: "접수 중",
   SCHEDULED: "접수 예정",
@@ -36,8 +41,21 @@ async function loadArchive() {
     loading.value = false;
   }
 }
-onMounted(loadArchive);
+onMounted(async () => {
+  await loadArchive();
+  const card = props.report.program_recommendations?.find(
+    (p) => String(p.support_program_id) === props.initialProgram,
+  );
+  if (card?.detail_available && archive.value?.status !== "NOT_REQUESTED") {
+    await nextTick();
+    document
+      .getElementById("program-" + card.support_program_id)
+      ?.scrollIntoView({ block: "start" });
+    await select(card.support_program_id);
+  }
+});
 async function select(id) {
+  if (props.busy) return;
   const token = ++ticket;
   selected.value = id === selected.value && !detailError.value ? null : id;
   detail.value = null;
@@ -87,10 +105,19 @@ async function select(id) {
           }}
         </p>
         <article
+          :id="'program-' + p.support_program_id"
           v-for="p in archive?.[key] ?? report[key]"
           :key="p.support_program_id"
         >
           <strong>{{ p.title }}</strong>
+          <p
+            v-if="$slots.answers && p.related_risk_types?.length"
+            class="small"
+          >
+            {{
+              p.related_risk_types.map((code) => riskNames[code]).join(" · ")
+            }}
+          </p>
           <div class="small">
             {{ periods[p.application_status] || periods.UNKNOWN }} ·
             {{ p.start_date || "시작일 미확인" }} ~
@@ -106,8 +133,12 @@ async function select(id) {
             }}
           </p>
           <ReportSource :source="p" />
+          <p v-if="$slots.answers && p.deadline_note" class="small muted">
+            {{ p.deadline_note }}
+          </p>
           <button
             v-if="p.detail_available"
+            :disabled="busy"
             class="quiet-button"
             :aria-expanded="selected === p.support_program_id"
             @click="select(p.support_program_id)"
@@ -142,12 +173,39 @@ async function select(id) {
               >
                 저장된 정보만으로는 자격을 확정할 수 없어요.
               </p>
+              <p v-if="detail.eligibility_status === 'MATCHED'">
+                저장 당시 확인한 조건과 일치해요. 최종 자격은 공식 원문에서
+                확인해 주세요.
+              </p>
               <strong v-if="detail.questions?.length"
                 >신청자가 확인할 내용</strong
               >
-              <p v-for="q in detail.questions" :key="q.field">
-                {{ q.label }} · {{ q.why_needed }}<br />{{ q.evidence_quote }}
-              </p>
+              <slot
+                v-if="
+                  detail.questions?.length && key === 'program_recommendations'
+                "
+                name="answers"
+                :questions="detail.questions"
+                :program="p"
+              >
+                <p v-for="q in detail.questions" :key="q.field">
+                  {{ q.label }} · {{ q.why_needed }}<br />{{ q.evidence_quote }}
+                </p>
+                <RouterLink
+                  :to="
+                    '/reports/' +
+                    report.id +
+                    '/actions?program=' +
+                    p.support_program_id
+                  "
+                  >맞춤 추천에서 답변 보완하기 →</RouterLink
+                >
+              </slot>
+              <template v-else>
+                <p v-for="q in detail.questions" :key="q.field">
+                  {{ q.label }} · {{ q.why_needed }}<br />{{ q.evidence_quote }}
+                </p>
+              </template>
               <p v-if="detail.source_items_to_verify?.length">
                 공식 원문 확인 · {{ detail.source_note }}
               </p>
@@ -161,6 +219,7 @@ async function select(id) {
 </template>
 <style scoped>
 article {
+  scroll-margin-top: 100px;
   padding: 14px 0;
   border-top: 1px solid var(--border);
   line-height: 1.7;

@@ -6,6 +6,7 @@ import { usePreview } from "../composables/usePreview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
 import IdeaSkeleton from "../components/IdeaSkeleton.vue";
+import { copyVersionInput } from "../data/versionCopy";
 import { interview } from "../data/interview";
 import {
   useAnalysisStore,
@@ -192,35 +193,11 @@ async function copyVersion() {
   const active = ticket;
   progress.value = "새 버전을 저장하고 있어요…";
   issue.value = "";
-  const {
-    problem_statement,
-    solution_summary,
-    target_customer,
-    core_technology,
-    revenue_model,
-    preparation_stage,
-    has_mvp,
-    has_funding_need,
-    supplemental_inputs,
-    conversation,
-  } = v;
-  const { business_region, founded_on, team_size } = v.applicant_context || {};
   try {
-    const { data } = await api.post(detailPath.value + "/versions/", {
-      source_version_no: v.version_no,
-      source_revision: v.revision,
-      problem_statement,
-      solution_summary,
-      target_customer,
-      core_technology,
-      revenue_model,
-      preparation_stage,
-      has_mvp,
-      has_funding_need,
-      supplemental_inputs,
-      applicant_context: { business_region, founded_on, team_size },
-      conversation: conversation?.messages ? conversation : undefined,
-    });
+    const { data } = await api.post(
+      detailPath.value + "/versions/",
+      copyVersionInput(v),
+    );
     if (active === ticket)
       await router.push({
         path: detailPath.value + "/edit",
