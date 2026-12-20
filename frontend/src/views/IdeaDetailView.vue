@@ -52,7 +52,7 @@ watch(
       (previous === "QUEUED" || previous === "RUNNING") &&
       (state === "FAILED" || state === "COMPLETED")
     )
-      load();
+      refreshPending.value = true;
   },
 );
 const error = ref("");
@@ -103,18 +103,29 @@ function apply(data) {
     return;
   }
   item.value = { ...selected, id: data.id, title: data.title };
-  title.value = data.title;
+  if (!renaming.value) title.value = data.title;
 }
-async function load() {
+const refreshPending = ref(false);
+const refreshing = ref(false);
+watch([refreshPending, progress, renaming], () => {
+  if (refreshPending.value && !progress.value && !renaming.value) load(true);
+});
+const refreshError = ref("");
+async function load(refresh = false) {
   const active = ++ticket;
   if (route.name !== "idea-detail") return;
   const id = route.params.id;
   error.value = "";
+  refreshError.value = "";
   issue.value = "";
-  progress.value = "";
-  renaming.value = false;
-  item.value = null;
-  loading.value = true;
+  refreshPending.value = false;
+  refreshing.value = refresh && !!item.value;
+  loading.value = !refreshing.value;
+  if (!refreshing.value) {
+    progress.value = "";
+    renaming.value = false;
+    item.value = null;
+  }
   try {
     if (isPreview.value)
       item.value = workspace.ideas.find((idea) => idea.id === id);
@@ -132,14 +143,28 @@ async function load() {
       }
     }
   } catch (e) {
-    if (active === ticket) error.value = apiError(e);
+    if (active === ticket) {
+      if (refreshing.value && ![401, 403, 404].includes(e.response?.status))
+        refreshError.value = apiError(e);
+      else {
+        item.value = null;
+        error.value = apiError(e);
+      }
+    }
   } finally {
-    if (active === ticket) loading.value = false;
+    if (active === ticket) {
+      refreshing.value = false;
+      loading.value = false;
+    }
   }
 }
-watch(() => [route.params.id, route.query.version, isPreview.value], load, {
-  immediate: true,
-});
+watch(
+  () => [route.params.id, route.query.version, isPreview.value],
+  () => load(),
+  {
+    immediate: true,
+  },
+);
 async function manage(remove = false) {
   if (progress.value) return;
   const active = ticket;
@@ -310,14 +335,30 @@ function answer(value) {
     <RouterLink to="/ideas" class="back-link"
       ><AppIcon name="back" :size="16" />내 아이디어</RouterLink
     >
+    <p v-if="refreshing" role="status" class="small muted">
+      분석 상태를 갱신하고 있어요.
+    </p>
+    <p v-if="refreshError" role="alert">
+      {{ refreshError }}
+      <button
+        class="quiet-button"
+        :disabled="!!progress || renaming"
+        @click="load(true)"
+      >
+        다시 시도
+      </button>
+    </p>
     <IdeaSkeleton v-if="loading" />
-    <div v-else-if="!item || error" class="panel empty-state">
+    <div v-else-if="!item || error" class="panel empty-state" role="alert">
       <h1>아이디어를 불러오지 못했어요</h1>
       <p>
         {{
           error || "화면 검수에서 입력한 아이디어는 새로고침하면 초기화돼요."
         }}
       </p>
+      <button v-if="!isPreview" class="quiet-button" @click="load()">
+        다시 시도
+      </button>
       <RouterLink to="/ideas" class="button button-secondary"
         >목록으로</RouterLink
       >
@@ -360,7 +401,7 @@ function answer(value) {
           >내용 수정</RouterLink
         >
       </div>
-      <div v-if="!isPreview" class="tools">
+      <div v-if="!isPreview" class="tools" :inert="refreshing">
         <select
           aria-label="아이디어 버전"
           class="version-picker"
@@ -444,7 +485,13 @@ function answer(value) {
       </div>
       <p v-if="issue" role="alert" class="form-error">
         {{ issue }}
-        <button class="quiet-button" @click="load">최신본 확인</button>
+        <button
+          class="quiet-button"
+          :disabled="!!progress || renaming"
+          @click="load(true)"
+        >
+          최신본 확인
+        </button>
       </p>
       <p v-if="progress" role="status">{{ progress }}</p>
       <p v-if="analysis.stale" role="status" class="small muted">

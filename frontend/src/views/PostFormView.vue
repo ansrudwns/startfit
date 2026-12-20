@@ -28,8 +28,11 @@ const unavailable = ref("");
 const loading = ref(editing);
 const saving = ref(false);
 let existing;
-onMounted(async () => {
+onMounted(load);
+async function load() {
   if (!editing) return;
+  unavailable.value = "";
+  loading.value = true;
   try {
     existing = isPreview.value
       ? workspace.posts.find((p) => String(p.id) === id)
@@ -51,7 +54,7 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-});
+}
 async function save() {
   if (saving.value || loading.value || unavailable.value) return;
   const payload = {
@@ -123,7 +126,12 @@ async function save() {
       </p>
     </div>
     <IdeaSkeleton v-if="loading" label="수정할 글을 불러오고 있어요" />
-    <p v-else-if="unavailable" role="alert">{{ unavailable }}</p>
+    <p v-else-if="unavailable" role="alert">
+      {{ unavailable }}
+      <button v-if="!existing && !isPreview" class="quiet-button" @click="load">
+        다시 시도
+      </button>
+    </p>
     <form v-else class="panel question-panel" @submit.prevent="save">
       <label class="field"
         >분류<select v-model="form.category">

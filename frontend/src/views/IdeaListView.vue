@@ -25,6 +25,7 @@ const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const items = ref([]);
 const loading = ref(false);
+const loaded = ref(false);
 const error = ref("");
 let ticket = 0;
 async function load() {
@@ -35,12 +36,18 @@ async function load() {
     items.value = workspace.ideas;
     return;
   }
-  loading.value = !items.value.length;
+  loading.value = true;
   try {
     const { data } = await api.get("/ideas/");
-    if (active === ticket) items.value = data.results || data;
+    if (active === ticket) {
+      items.value = data.results ?? data;
+      loaded.value = true;
+    }
   } catch (e) {
-    if (active === ticket) error.value = apiError(e);
+    if (active === ticket) {
+      if ([401, 403].includes(e.response?.status)) items.value = [];
+      error.value = apiError(e);
+    }
   } finally {
     if (active === ticket) loading.value = false;
   }
@@ -49,6 +56,7 @@ watch(
   isPreview,
   () => {
     items.value = [];
+    loaded.value = false;
     load();
   },
   { immediate: true },
@@ -86,7 +94,14 @@ watch(
     <p v-if="analysis.stale" role="status" class="small muted">
       분석 상태를 다시 확인하고 있어요.
     </p>
-    <div v-if="loading" class="idea-grid"><IdeaSkeleton /><IdeaSkeleton /></div>
+    <IdeaSkeleton
+      v-if="loading && !loaded"
+      layout="ideas"
+      label="아이디어 목록을 불러오고 있어요"
+    />
+    <p v-else-if="loading" class="small muted" role="status">
+      목록을 갱신하고 있어요.
+    </p>
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
       <button
@@ -99,7 +114,7 @@ watch(
         다시 시도
       </button>
     </div>
-    <div v-else-if="!items.length" class="panel empty-state">
+    <div v-if="!items.length && !loading && !error" class="panel empty-state">
       <span class="icon-tile"><AppIcon name="idea" :size="29" /></span>
       <h2>첫 아이디어를 남겨보세요</h2>
       <p>어떤 고객의 어떤 문제를 해결하는지부터 시작해요.</p>
@@ -110,7 +125,7 @@ watch(
         >아이디어 입력<AppIcon :size="17"
       /></RouterLink>
     </div>
-    <div v-else class="idea-grid">
+    <div v-else-if="items.length" class="idea-grid">
       <article v-for="item in items" :key="item.id" class="panel idea-card">
         <div class="idea-card-top">
           <span class="icon-tile"><AppIcon name="idea" :size="25" /></span

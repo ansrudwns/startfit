@@ -123,7 +123,11 @@ function turn(delta) {
       </select>
       <span>#태그로도 검색할 수 있어요.</span>
     </div>
-    <IdeaSkeleton v-if="loading" label="게시글 목록을 불러오고 있어요" />
+    <IdeaSkeleton
+      layout="posts"
+      v-if="loading"
+      label="게시글 목록을 불러오고 있어요"
+    />
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
       <button class="button button-secondary" @click="load">다시 시도</button>

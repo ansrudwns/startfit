@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from "vue";
 import { useRoute } from "vue-router";
 import { api, apiError } from "../api/client";
+import IdeaSkeleton from "./IdeaSkeleton.vue";
 import { industries, stages } from "../data/profile";
 import { useAuthStore } from "../stores/auth";
 
@@ -100,7 +101,12 @@ function save() {
         프로필 수정
       </button>
     </div>
-    <p v-if="busy && !profile" role="status">프로필을 불러오고 있어요.</p>
+    <IdeaSkeleton
+      v-if="busy && !profile"
+      layout="profile"
+      :rows="6"
+      label="프로필을 불러오고 있어요"
+    />
     <template v-if="profile">
       <dl class="detail-list">
         <div>
