@@ -9,40 +9,24 @@ import ReportSource from "../components/ReportSource.vue";
 import ReportEvidence from "../components/ReportEvidence.vue";
 import ReportPrograms from "../components/ReportPrograms.vue";
 import { reportDate, reportState, riskNames } from "../data/report";
+import ReportBrief from "../report/ReportBrief.vue";
+import { reportModel, scoring, evidenceText } from "../report/model";
 const route = useRoute();
 const { isPreview } = usePreview();
 const report = ref(null);
 const error = ref("");
-const labels = {
-  market: "시장성",
-  differentiation: "차별성",
-  tech_readiness: "기술 준비도",
-  business_model: "사업모델 구체성",
-  execution_readiness: "실행 준비도",
-};
+const model = computed(() => report.value && reportModel(report.value));
+const ready = computed(
+  () =>
+    report.value?.status === "COMPLETED" &&
+    report.value.track_b_status === "COMPLETED",
+);
 const idea = computed(() => report.value?.track_a_handoff?.idea);
 const detailPath = computed(
   () =>
     "/ideas/" + report.value.idea_id + "?version=" + report.value.version_no,
 );
-const severity = { HIGH: "높음", MEDIUM: "중간", LOW: "낮음" };
-const yesNo = (value) => (value == null ? "미확인" : value ? "예" : "아니요");
-function evidenceText(row) {
-  if (row.criterion === "business_model" && "price_is_core" in row)
-    return [
-      row.fact || "수익모델 미확인",
-      "가격이 핵심 가정인가요? " + yesNo(row.price_is_core),
-      row.price_is_core === true
-        ? "가격 검증 · " + yesNo(row.price_validated)
-        : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  if ("has_mvp" in row) return "MVP 보유 · " + yesNo(row.has_mvp);
-  return row.fact;
-}
-const rationale = (key) =>
-  (report.value.evaluation_rationale || []).filter((r) => r.criterion === key);
+
 const interpretations = (code) =>
   (report.value.market_tech_analysis?.risk_interpretations || []).filter(
     (r) => r.risk_type === code,
@@ -68,7 +52,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
     title="평가 보고서"
     description="유사 기업·시장·기술 근거와 리스크·추천 결과를 같은 아이디어 버전으로 연결할 예정이에요."
   />
-  <section v-else class="container inner-page detail-page">
+  <section v-else :class="ready ? 'paper' : 'container inner-page detail-page'">
     <RouterLink
       class="back-link"
       :to="
@@ -88,7 +72,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
       label="평가 보고서를 불러오고 있어요"
     />
     <template v-else>
-      <div class="page-heading">
+      <div v-if="!ready" class="page-heading">
         <span class="eyebrow"
           >평가 보고서 · v{{ report.version_no }} ·
           {{ reportDate(report.created_at) }}</span
@@ -99,51 +83,23 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
           {{ idea.target_customer }} · {{ idea.problem_statement }}
         </p>
       </div>
-      <p
-        v-if="
-          report.status !== 'COMPLETED' || report.track_b_status !== 'COMPLETED'
-        "
-        role="status"
-      >
+      <p v-if="!ready" role="status">
         {{ reportState(report) }} · 아직 최종 보고서가 준비되지 않았어요.
         <RouterLink :to="detailPath">진행 상태 및 재시도</RouterLink>
       </p>
       <div v-else class="results">
-        <p v-if="report.result_is_current === false" role="status">
-          저장 당시의 분석 결과예요. 현재 입력과 다를 수 있어요.
-        </p>
-        <p v-if="report.is_fallback" role="status">
-          일부 분석은 대체 자료나 규칙 기반 결과를 사용했어요.
-        </p>
-        <div class="panel detail-panel">
-          <h2>
-            {{
-              report.overall_score == null
-                ? "종합점수 보류"
-                : "종합점수 " + report.overall_score + "점"
-            }}
-          </h2>
-          <p>{{ report.executive_summary }}</p>
+        <ReportBrief :key="report.id" :report="report" :model="model" />
+        <section class="panel detail-panel" id="scores">
+          <h2>영역별 평가 근거</h2>
+          <p v-if="idea">
+            {{ idea.target_customer }} · {{ idea.problem_statement }}
+          </p>
           <details>
             <summary>점수 산출 기준</summary>
-            <p>
-              시장성·차별성 각 25%, 기술 준비도·사업모델 구체성 각 15%, 실행
-              준비도 20%를 반영하는 시범 평가예요. 필수 근거가 부족하면
-              종합점수를 보류해요.
-            </p>
-            <p>
-              리스크별로 확인된 공백 없음 100점, 낮음 75점, 중간 50점, 높음
-              25점이에요. 차별성은 경쟁 중복과 수집한 특허 검토 점수의
-              평균이에요.
-            </p>
-            <p>
-              사업모델은 수익모델 명시와 가격 검증에 각각 50점을 배정해요.
-              가격이 핵심 가정이 아니면 검증 요건을 충족해요. 실행 준비도는 MVP
-              보유 여부(보유 100점, 미보유 50점)와 자금 준비 점수의 평균이에요.
-            </p>
+            <p v-for="line in scoring" :key="line">{{ line }}</p>
           </details>
           <dl class="detail-list">
-            <div v-for="(label, key) in labels" :key="key">
+            <div v-for="{ label, key, proof } in model.scores" :key="key">
               <dt>{{ label }}</dt>
               <dd>
                 {{
@@ -151,9 +107,9 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                     ? "근거 부족 · 보류"
                     : report.score_breakdown[key] + "점"
                 }}
-                <details v-if="rationale(key).length">
+                <details v-if="proof.length">
                   <summary>{{ label }} 평가 근거</summary>
-                  <div v-for="(r, i) in rationale(key)" :key="i">
+                  <div v-for="(r, i) in proof" :key="i">
                     <p>
                       <span v-if="r.risk_type" class="tag">{{
                         riskNames[r.risk_type]
@@ -173,9 +129,9 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
               </dd>
             </div>
           </dl>
-        </div>
+        </section>
         <ReportEvidence :report="report" />
-        <section class="panel detail-panel">
+        <section id="risks" class="panel detail-panel">
           <h2>리스크 진단</h2>
           <p
             v-if="!report.result_available || !report.risk_assessments?.length"
@@ -183,14 +139,14 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             진단 결과를 확인할 수 없어요.
           </p>
           <dl v-else class="detail-list">
-            <div v-for="r in report.risk_assessments" :key="r.risk_type">
-              <dt>{{ riskNames[r.risk_type] }}</dt>
+            <div v-for="r in model.risks" :key="r.risk_type">
+              <dt>{{ r.name }}</dt>
               <dd>
                 <strong>{{
                   r.status === "NO_GAP_FOUND"
                     ? "확인된 공백 없음"
                     : r.status === "CONFIRMED_GAP"
-                      ? "리스크 " + severity[r.severity]
+                      ? "리스크 " + r.label
                       : "판단 보류"
                 }}</strong>
                 <p>{{ r.evidence_fact }}</p>
@@ -218,12 +174,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             </div>
           </dl>
         </section>
-        <ReportPrograms
-          v-if="report.result_available"
-          :key="report.id"
-          :report="report"
-        />
-        <section class="panel detail-panel">
+        <section id="plan" class="panel detail-panel">
           <h2>실행 로드맵</h2>
           <p v-if="!report.result_available || report.recommendations == null">
             저장된 추천 결과를 확인할 수 없어요.
@@ -232,14 +183,10 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             추천된 실행 과제가 없어요.
           </p>
           <dl v-else class="detail-list">
-            <div v-for="task in report.recommendations" :key="task.task_key">
+            <div v-for="task in model.tasks" :key="task.task_key">
               <dt>
                 우선순위 {{ task.priority_rank }} ·
-                {{
-                  report.roadmap_summary?.find(
-                    (row) => row.task_key === task.task_key,
-                  )?.phase || "일정 미정"
-                }}
+                {{ task.phase }}
               </dt>
               <dd>
                 <strong>{{ task.title }}</strong>
@@ -260,9 +207,15 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             >맞춤 추천 보기 →</RouterLink
           >
         </section>
+        <ReportPrograms
+          id="programs"
+          v-if="report.result_available"
+          :key="report.id"
+          :report="report"
+        />
         <section class="panel detail-panel">
           <h2>출처 및 분석 한계</h2>
-          <p>{{ report.data_sources_used?.join(" · ") || "출처 미확인" }}</p>
+          <p>{{ model.sources }}</p>
           <p>
             {{ report.analysis_limitations || "기록된 분석 한계가 없어요." }}
           </p>
@@ -290,39 +243,115 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   </section>
 </template>
 <style scoped>
-.results {
+.paper {
+  background: #fff;
+  color: #161616;
+  color-scheme: light;
+  --muted: #595959;
+  --border: #ddd;
+  --lavender: #161616;
+  --surface: white;
+  --purple: #222;
+  --radius: 0px;
+  padding: 18px max(5%, calc((100% - 1160px) / 2)) 68px;
   overflow-wrap: anywhere;
+  letter-spacing: -0.025em;
+  font-size: 16px;
+}
+.paper .back-link {
+  display: inline-block;
+  margin: 0;
+  font-size: 14px;
+  color: #555;
+}
+.results {
   line-height: 1.7;
 }
 .results :deep(.detail-panel) {
-  padding-block: 22px;
+  background: white;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-bottom: 1px solid #aaa;
+  padding: 36px 0;
+  margin: 0;
+}
+.results :deep(.detail-panel h2) {
+  font-size: 25px;
+  margin-bottom: 20px;
+  font-weight: 700;
 }
 .results :deep(.detail-panel p) {
-  margin: 14px 0;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
+  margin: 10px 0;
+  color: #444;
+  line-height: 1.75;
 }
-.results :deep(.detail-panel + .detail-panel),
-nav {
-  margin-top: 18px;
-}
-.results :deep(summary),
-.results :deep(a:not(.button)) {
-  color: var(--lavender);
+.results :deep(.detail-panel a),
+.results :deep(summary) {
   cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .results :deep(details),
-.results :deep(h3),
 .results :deep(article) {
-  margin-block: 12px;
+  margin: 12px 0;
+}
+.results :deep(.detail-panel h3) {
+  margin: 24px 0 10px;
+  font-size: 19px;
+}
+.results :deep(.detail-list > div) {
+  display: grid;
+  grid-template-columns: minmax(140px, 23%) minmax(0, 1fr);
+  padding: 18px 0;
+  border-top: 1px solid #ddd;
+  gap: 16px;
+}
+.results :deep(dt) {
+  font-size: 15px;
+  font-weight: 650;
+  color: #222;
 }
 .results :deep(dd) {
+  font-size: 15px;
   white-space: normal;
   min-width: 0;
+  margin: 0;
+  text-align: left;
+}
+.results :deep(.tag) {
+  background: #eee;
+  color: #222;
+  border: 0;
+  padding: 3px 8px;
+}
+.results :deep(.quiet-button),
+nav .button {
+  color: #111;
+  border: 1px solid #aaa;
+  background: #fff;
+  border-radius: 5px;
+}
+nav .button-primary {
+  background: #111;
+  color: white;
 }
 nav {
+  margin-top: 32px;
   display: flex;
-  gap: 10px;
   flex-wrap: wrap;
+  gap: 12px;
+}
+@media (max-width: 700px) {
+  .results :deep(.detail-list > div) {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .paper {
+    font-size: 15px;
+  }
+  .results :deep(.detail-panel) {
+    padding: 25px 0;
+  }
 }
 </style>

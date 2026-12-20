@@ -405,6 +405,8 @@ Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"c
 
 P07의 `risk_assessments`는 경쟁 근거와 일부 특허 한계를 사용자 표현으로 변환한다. 원본 분석 기록과 수치, API 필드 구조는 유지한다. 신규 보고서의 `analysis_limitations`에는 비교 범위와 점수 보류 사유를 담고, 지원사업이 있으면 자격·업종·지역·업력·신청 기간 확인을 안내한다. P10의 추천 항목과 순서를 유지한다.
 
+F34는 이 상세 응답의 `status`와 `track_b_status`가 모두 `COMPLETED`일 때 클라이언트에서 PDF를 생성한다. `overall_score: null`은 출력 가능한 보류 상태로 유지한다. 다운로드 전용 API를 추가하지 않으며 출력 시 재분석이나 점수 재계산을 수행하지 않는다.
+
 
 > 종합 상세에는 같은 보고서의 `risk_assessments`, `risk_gaps`, `recommendations`와 공고·특허 추천, 최신 과제 체크 상태가 포함된다. [하위 API](#track-b-storage-api)도 유지한다. track_b_status가 COMPLETED여도 전체 status가 TRACK_A_COMPLETED이면 중간 결과다. Track B 하위 경로의 비소유자 응답은 404다.
 | 항목 | 내용 |
