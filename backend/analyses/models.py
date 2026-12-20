@@ -91,3 +91,22 @@ class SimilarCompanyMatch(models.Model):
 
 # Register the dedicated Track B models with the analyses application.
 from .track_b.models import ActionRecommendation, IdeaRiskGap  # noqa: E402,F401
+
+
+class AnalysisJob(models.Model):
+    """Most recent execution per version. Final reports retain their own history."""
+    version = models.OneToOneField(IdeaVersion, on_delete=models.CASCADE, related_name="analysis_job")
+    revision = models.PositiveIntegerField()
+    force_refresh = models.BooleanField(default=False)
+    status = models.CharField(max_length=12, default="QUEUED", db_index=True)
+    stage = models.CharField(max_length=16, default="STRUCTURE")
+    report = models.ForeignKey(AnalysisReport, on_delete=models.SET_NULL, null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["QUEUED", "RUNNING", "COMPLETED", "FAILED"]),
+                name="valid_analysis_job_status",
+            )
+        ]

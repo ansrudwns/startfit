@@ -445,3 +445,69 @@ test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", 
   await expect(page).toHaveURL("/community");
   await expect(page.locator(".empty-state")).toBeVisible();
 });
+
+test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서", async ({ page }) => {
+  test.setTimeout(60000);
+  const username = "async_" + Date.now();
+  const res = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      nickname: "테스터",
+      startup_stage: "EARLY",
+      password1: password,
+      password2: password,
+    },
+  });
+  const { access, refresh } = await res.json();
+  const created = await page.request.post("/api/v1/ideas/", {
+    headers: { Authorization: "Bearer " + access },
+    data: {
+      title: "문의 도우미",
+      solution_summary: "분류 서비스",
+      problem_statement: "반복 문의",
+      target_customer: "판매자",
+      preparation_stage: "IDEA",
+      has_funding_need: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    refresh,
+  );
+  await page.goto("/ideas/" + id);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+
+  const sent = page.waitForResponse("**/ideas/*/analyze/");
+  await button("분석 시작").click();
+  expect((await sent).status()).toBe(202);
+  await expect(page.locator(".job-stages li")).toHaveCount(5);
+  await page.getByRole("link", { name: /내 평가 내역/ }).click();
+  await expect(page.locator(".idea-card progress")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".job-count")).toHaveText("● 1");
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("link", { name: "커뮤니티", exact: true }).click();
+  await expect(page.locator(".job-notices")).toContainText(
+    "분석이 완료되었어요",
+    { timeout: 20000 },
+  );
+  await expect(page).toHaveURL("/community");
+  await page.locator(".job-notices a").click();
+  await expect(page.locator("main h1")).toContainText("문의 도우미");
+  await expect(page.getByText("종합점수 보류", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.locator(".job-count")).toHaveCount(0);
+});

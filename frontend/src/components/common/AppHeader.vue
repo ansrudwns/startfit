@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
 import { usePreview } from "../../composables/usePreview";
+import { useAnalysisStore } from "../../stores/analysis";
+const analysis = useAnalysisStore();
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
@@ -55,7 +57,13 @@ async function leave() {
           to="/ideas"
           :class="{ selected: active === 'ideas' }"
           :aria-current="active === 'ideas' ? 'page' : undefined"
-          >내 평가 내역</RouterLink
+          >내 평가 내역<span
+            v-if="analysis.count"
+            class="job-count"
+            :aria-label="'분석 중 ' + analysis.count + '건'"
+          >
+            ● {{ analysis.count }}</span
+          ></RouterLink
         >
         <RouterLink
           to="/community"
@@ -88,3 +96,9 @@ async function leave() {
     </div>
   </header>
 </template>
+<style scoped>
+.job-count {
+  font-size: 11px;
+  color: var(--lavender);
+}
+</style>

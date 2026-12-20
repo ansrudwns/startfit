@@ -209,6 +209,20 @@ Table datasets_patentsearchcache_patents {
   }
 }
 
+Table analyses_analysisjob {
+  id bigint [pk, increment]
+  version_id bigint [not null, unique, ref: - ideas_ideaversion.id]
+  revision int [not null]
+  force_refresh boolean [not null, default: false]
+  status varchar(12) [not null, default: 'QUEUED']
+  stage varchar(16) [not null, default: 'STRUCTURE']
+  report_id bigint [ref: > analyses_analysisreport.id]
+  updated_at datetime [not null]
+  indexes {
+    status
+  }
+}
+
 Table analyses_analysisreport {
   id bigint [pk, increment]
   idea_version_id bigint [not null, ref: > ideas_ideaversion.id]

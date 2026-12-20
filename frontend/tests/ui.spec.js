@@ -14,6 +14,7 @@ test("비로그인 사용자의 비공개 화면은 로그인으로 안내한다
 test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복귀한다", async ({
   page,
 }) => {
+  await page.route("**/api/v1/analysis-jobs/", (r) => r.fulfill({ json: [] }));
   let revision = 0;
   await page.route("**/api/v1/ideas/drafts/**", (route) => {
     const request = route.request();
@@ -145,9 +146,9 @@ test.describe("개발 전용 화면 검수", () => {
     await page
       .getByRole("button", { name: "아직 필요한 비용을 계산해보지 않았어요" })
       .click();
-    await expect(
     for (let i = 0; i < 3; i++)
       await page.getByRole("button", { name: "건너뛰기" }).click();
+    await expect(
       page.getByRole("heading", { name: "답변을 이렇게 정리했어요." }),
     ).toBeVisible();
     await page.getByRole("button", { name: "목표 고객 수정" }).click();
@@ -155,8 +156,8 @@ test.describe("개발 전용 화면 검수", () => {
       .getByRole("textbox", { name: "목표 고객" })
       .fill("소규모 온라인 판매자");
     await page.getByRole("button", { name: "답변 보내기" }).click();
-    await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
     await page.getByRole("button", { name: "건너뛰기" }).click();
+    await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
     await page.getByRole("button", { name: "검수용으로 저장" }).click();
     await expect(
       page.getByRole("heading", { name: "셀러메이트" }),
@@ -244,6 +245,7 @@ test.describe("개발 전용 화면 검수", () => {
 });
 
 test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }) => {
+  await page.route("**/api/v1/analysis-jobs/", (r) => r.fulfill({ json: [] }));
   await page.route("**/accounts/token/refresh/", (r) =>
     r.fulfill({ json: { access: "test", refresh: "token" } }),
   );
@@ -283,7 +285,21 @@ test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }
         added_companies: ["새 기업"],
         removed_companies: [],
         remaining_risks: [],
-        resolved_risks: ["FUNDING_GAP"],
+        resolved_risks: [],
+        risk_changes: [
+          {
+            risk_type: "FUNDING_GAP",
+            before: "HIGH",
+            after: "MEDIUM",
+            change: "IMPROVED",
+          },
+          {
+            risk_type: "TECH_DIFF_REVIEW",
+            before: "LOW",
+            after: "NEEDS_REVIEW",
+            change: "NEEDS_REVIEW",
+          },
+        ],
         recommendation_changes: {
           added: ["고객 인터뷰"],
           removed: [],
@@ -303,6 +319,8 @@ test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }
   await expect(page.getByText("1건 → 0건")).toBeVisible();
   await expect(page.getByText("고객 인터뷰")).toBeVisible();
   await expect(page.getByText("자금 부족")).toBeVisible();
+  await expect(page.getByText("높음 → 중간 (완화)")).toBeVisible();
+  await expect(page.getByText("낮음 → 미확인 (판단 보류)")).toBeVisible();
   await page.getByLabel("기준 버전").selectOption("3");
   await expect(page.getByRole("button", { name: "비교하기" })).toBeDisabled();
   await page.getByLabel("기준 버전").selectOption("1");

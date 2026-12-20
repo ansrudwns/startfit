@@ -3,6 +3,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from analyses.models import AnalysisReport, SimilarCompanyMatch
+from analyses.track_b.storage import TrackBConflict, result_current
 
 from .ai_client import (
     DEFAULT_CHAT_MODEL,
@@ -41,7 +42,7 @@ def _build_idea_embedding_input(idea_version) -> str:
     return "\n".join(parts)
 
 
-def get_reusable_report(idea_version) -> AnalysisReport | None:
+def get_reusable_report(idea_version, *, resume=False) -> AnalysisReport | None:
     """Reuse the latest valid Track A output without promoting it to a final report."""
     existing = (
         AnalysisReport.objects.filter(
@@ -52,11 +53,16 @@ def get_reusable_report(idea_version) -> AnalysisReport | None:
     )
     if existing is None or existing.status not in (
         AnalysisReport.Status.TRACK_A_COMPLETED, AnalysisReport.Status.COMPLETED
-    ) or existing.track_b_status == AnalysisReport.TrackBStatus.FAILED:
+    ):
+        return None
+    if existing.track_b_status == AnalysisReport.TrackBStatus.FAILED and not resume:
         return None
 
     handoff = existing.track_a_handoff if isinstance(existing.track_a_handoff, dict) else {}
     snapshot = handoff.get("idea") if isinstance(handoff.get("idea"), dict) else None
+
+    if any(row.get("similarity_score", 0) < 0.35 for row in handoff.get("similar_companies", [])):
+        return None  # Rebuild legacy backfilled candidates rather than passing them to Track B.
 
     current_kw = _normalize_structured_keywords(idea_version.structured_keywords)
     current_sq = _normalize_search_queries(idea_version.search_queries)
@@ -83,6 +89,10 @@ def get_reusable_report(idea_version) -> AnalysisReport | None:
     return existing
 
 
+def final_report_ready(report):
+    return bool(report and report.status == AnalysisReport.Status.COMPLETED and result_current(report))
+
+
 def run_idea_analysis(
     idea_version,
     *,
@@ -90,16 +100,21 @@ def run_idea_analysis(
     use_live_embedding: bool = True,
     use_external_apis: bool = True,
     use_ai_comparison: bool = True,
+    progress=None,
 ) -> tuple[AnalysisReport, bool]:
     """Run AI-01 (if needed), Track A recommendation, parallel external APIs, AI-03, and handoff."""
+    previous_id = idea_version.reports.order_by("-pk").values_list("pk", flat=True).first()
     if not force_refresh:
-        existing = get_reusable_report(idea_version)
+        existing = get_reusable_report(idea_version, resume=True)
         if existing is not None:
-            return existing, True
+            if existing.status != AnalysisReport.Status.COMPLETED or final_report_ready(existing):
+                return existing, True
 
     if not idea_version.structured_keywords or not idea_version.search_queries:
         structure_idea_version(idea_version, use_ai=use_live_embedding)
 
+    if progress:
+        progress("COMPANIES")
     idea_embedding = (
         idea_version.embedding_vector if is_valid_embedding(idea_version.embedding_vector) else None
     )
@@ -115,6 +130,8 @@ def run_idea_analysis(
         idea_embedding=idea_embedding,
     )
 
+    if progress:
+        progress("MARKET")
     external_evidence = fetch_external_evidence(idea_version) if use_external_apis else None
     comparison_status = enrich_company_comparisons(
         idea_version,
@@ -158,6 +175,9 @@ def run_idea_analysis(
     with transaction.atomic():
         current = get_object_or_404(type(idea_version).objects.select_for_update(), pk=idea_version.pk)
         check_revision(current, idea_version.revision)
+        # Two callers may finish external requests together. Only one may insert a new snapshot.
+        if current.reports.order_by("-pk").values_list("pk", flat=True).first() != previous_id:
+            raise TrackBConflict("같은 버전의 분석 결과가 갱신됐어요. 최신 보고서를 확인해주세요.")
         report = AnalysisReport.objects.create(
             idea_version=idea_version,
             status=AnalysisReport.Status.TRACK_A_COMPLETED,

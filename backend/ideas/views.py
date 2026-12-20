@@ -109,6 +109,8 @@ class IdeaDetailView(APIView):
         self.check_object_permissions(request, idea)
         if isinstance(request.data, dict) and "revision" in request.data:
             check_revision(idea.versions.get(version_no=idea.latest_version_no), request.data["revision"])
+        if idea.versions.filter(analysis_job__status__in=["QUEUED", "RUNNING"]).exists():
+            raise Conflict("ANALYSIS_ACTIVE", "분석이 끝난 후 변경해주세요.")
         serializer = IdeaUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.update(idea, serializer.validated_data)
@@ -127,6 +129,8 @@ class IdeaDetailView(APIView):
             if "revision" in request.query_params:
                 revision = serializers.IntegerField(min_value=1).run_validation(request.query_params["revision"])
                 check_revision(idea.versions.get(version_no=number), revision)
+        if idea.versions.filter(analysis_job__status__in=["QUEUED", "RUNNING"]).exists():
+            raise Conflict("ANALYSIS_ACTIVE", "분석이 끝난 후 삭제해주세요.")
         idea.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

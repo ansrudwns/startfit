@@ -5,6 +5,21 @@ import { usePreview } from "../composables/usePreview";
 import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
 import IdeaSkeleton from "../components/IdeaSkeleton.vue";
+import {
+  useAnalysisStore,
+  running,
+  stages,
+  stageLabel,
+} from "../stores/analysis";
+const analysis = useAnalysisStore();
+const jobsFor = (id) => analysis.jobs.filter((j) => j.idea_id === id);
+const target = (item) => {
+  const candidates = jobsFor(item.id);
+  const job =
+    candidates.find(running) ||
+    (candidates[0]?.status === "FAILED" ? candidates[0] : null);
+  return "/ideas/" + item.id + (job ? "?version=" + job.version_no : "");
+};
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const items = ref([]);
@@ -19,7 +34,7 @@ async function load() {
     items.value = workspace.ideas;
     return;
   }
-  loading.value = true;
+  loading.value = !items.value.length;
   try {
     const { data } = await api.get("/ideas/");
     if (active === ticket) items.value = data.results || data;
@@ -29,7 +44,28 @@ async function load() {
     if (active === ticket) loading.value = false;
   }
 }
-watch(isPreview, load, { immediate: true });
+watch(
+  isPreview,
+  () => {
+    items.value = [];
+    load();
+  },
+  { immediate: true },
+);
+watch(
+  () => analysis.jobs,
+  (jobs, previous) => {
+    if (
+      !isPreview.value &&
+      jobs.some(
+        (j) =>
+          !running(j) &&
+          previous.some((old) => old.job_id === j.job_id && running(old)),
+      )
+    )
+      load();
+  },
+);
 </script>
 <template>
   <section class="container inner-page">
@@ -46,6 +82,9 @@ watch(isPreview, load, { immediate: true });
         ><AppIcon name="plus" :size="17" />새 아이디어</RouterLink
       >
     </div>
+    <p v-if="analysis.stale" role="status" class="small muted">
+      분석 상태를 다시 확인하고 있어요.
+    </p>
     <div v-if="loading" class="idea-grid"><IdeaSkeleton /><IdeaSkeleton /></div>
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
@@ -74,7 +113,7 @@ watch(isPreview, load, { immediate: true });
       <RouterLink
         v-for="item in items"
         :key="item.id"
-        :to="`/ideas/${item.id}`"
+        :to="target(item)"
         class="panel idea-card"
         ><div class="idea-card-top">
           <span class="icon-tile"><AppIcon name="idea" :size="25" /></span
@@ -86,6 +125,33 @@ watch(isPreview, load, { immediate: true });
         <p>
           {{ item.solution_summary || item.current_version?.solution_summary }}
         </p>
+        <div
+          v-for="job in jobsFor(item.id).filter(running)"
+          :key="job.job_id"
+          class="small job-stage"
+        >
+          v{{ job.version_no }} · {{ stageLabel(job) }}
+          <progress
+            :value="
+              job.status === 'QUEUED'
+                ? 0
+                : Object.keys(stages).indexOf(job.stage)
+            "
+            :max="Object.keys(stages).length"
+            aria-label="완료한 분석 단계"
+          ></progress>
+        </div>
+        <div
+          v-if="!jobsFor(item.id).some(running) && jobsFor(item.id).length"
+          class="small job-stage"
+        >
+          v{{ jobsFor(item.id)[0].version_no }} ·
+          {{
+            jobsFor(item.id)[0].status === "FAILED"
+              ? "분석 실패 · 다시 시도 가능"
+              : "분석 완료"
+          }}
+        </div>
         <div class="idea-card-bottom">
           <span>{{
             item.preview ? "서버에 저장되지 않음" : "비공개"
@@ -94,3 +160,16 @@ watch(isPreview, load, { immediate: true });
     </div>
   </section>
 </template>
+<style scoped>
+.job-stage {
+  margin-top: 12px;
+  color: var(--lavender);
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  accent-color: var(--purple);
+}
+</style>

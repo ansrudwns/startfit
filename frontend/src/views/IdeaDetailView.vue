@@ -7,6 +7,13 @@ import { api, apiError } from "../api/client";
 import AppIcon from "../components/common/AppIcon.vue";
 import IdeaSkeleton from "../components/IdeaSkeleton.vue";
 import { interview } from "../data/interview";
+import {
+  useAnalysisStore,
+  running,
+  stages,
+  stageLabel,
+} from "../stores/analysis";
+const analysis = useAnalysisStore();
 const stageLabels = interview.find(
   (field) => field.key === "preparation_stage",
 ).choices;
@@ -23,8 +30,29 @@ const selectedNumber = computed(() =>
     : Number(route.query.version),
 );
 const detailPath = computed(() => "/ideas/" + route.params.id);
-const canRefresh = computed(() =>
-  ["TRACK_A_COMPLETED", "COMPLETED"].includes(item.value?.last_analysis_status),
+const job = computed(() =>
+  analysis.current(item.value?.id, item.value?.version_no),
+);
+const activeJob = computed(() => running(job.value));
+const anyActive = computed(() =>
+  analysis.jobs.some((j) => j.idea_id === item.value?.id && running(j)),
+);
+const canRefresh = computed(
+  () =>
+    job.value?.status !== "FAILED" &&
+    ["TRACK_A_COMPLETED", "COMPLETED"].includes(
+      item.value?.last_analysis_status,
+    ),
+);
+watch(
+  () => job.value?.status,
+  (state, previous) => {
+    if (
+      (previous === "QUEUED" || previous === "RUNNING") &&
+      (state === "FAILED" || state === "COMPLETED")
+    )
+      load();
+  },
 );
 const error = ref("");
 const loading = ref(true);
@@ -33,7 +61,11 @@ const renaming = ref(false);
 const progress = ref("");
 const issue = ref("");
 const locked = computed(() =>
-  Boolean(item.value?.analysis_started_at || item.value?.last_analysis_status),
+  Boolean(
+    job.value ||
+    item.value?.analysis_started_at ||
+    item.value?.last_analysis_status,
+  ),
 );
 const suggestions = computed(() => {
   const v = item.value;
@@ -253,7 +285,7 @@ async function deleteVersion() {
   }
 }
 async function runAnalysis() {
-  if (progress.value || isPreview.value) return;
+  if (progress.value || activeJob.value || isPreview.value) return;
   const active = ticket;
   const v = item.value;
   const url = "/ideas/" + v.id + "/";
@@ -270,21 +302,12 @@ async function runAnalysis() {
     return;
   issue.value = "";
   try {
-    if (!locked.value) {
-      progress.value = "아이디어를 구조화하고 있어요…";
-      const { data } = await api.post(url + "structure/", params, {
-        timeout: 60000,
-      });
-      if (active !== ticket) return;
-      v.missing_fields = data.missing_fields;
-    }
-    progress.value = "유사 기업과 시장·특허를 분석하고 있어요…";
-    const { data } = await api.post(
-      url + "analyze/",
-      { ...params, force_refresh: refresh },
-      { timeout: 180000 },
-    );
-    if (active !== ticket) return;
+    progress.value = "분석을 요청하고 있어요…";
+    const data = await analysis.start(url + "analyze/", {
+      ...params,
+      force_refresh: refresh,
+    });
+    if (active !== ticket || !data || running(data)) return;
     v.last_analysis_status = data.status;
     if (data.status === "COMPLETED") v.latest_report_id = data.report_id;
   } catch (e) {
@@ -396,7 +419,7 @@ function answer(value) {
         >
         <button
           class="quiet-button"
-          :disabled="!!progress || renaming"
+          :disabled="!!progress || renaming || activeJob"
           @click="deleteVersion"
         >
           버전 삭제
@@ -404,7 +427,7 @@ function answer(value) {
         <button
           v-if="!renaming"
           class="quiet-button"
-          :disabled="!!progress"
+          :disabled="!!progress || anyActive"
           @click="
             title = item.title;
             renaming = true;
@@ -414,13 +437,15 @@ function answer(value) {
         </button>
         <button
           class="quiet-button"
-          :disabled="!!progress"
+          :disabled="!!progress || anyActive"
           @click="versions.length === 1 ? deleteVersion() : manage(true)"
         >
           아이디어 삭제
         </button>
         <button
-          v-if="!renaming && item.last_analysis_status !== 'PENDING'"
+          v-if="
+            !renaming && !activeJob && item.last_analysis_status !== 'PENDING'
+          "
           class="button button-primary"
           :disabled="!!progress"
           @click="runAnalysis"
@@ -445,6 +470,37 @@ function answer(value) {
         <button class="quiet-button" @click="load">최신본 확인</button>
       </p>
       <p v-if="progress" role="status">{{ progress }}</p>
+      <p v-if="analysis.stale" role="status" class="small muted">
+        분석 상태를 다시 확인하고 있어요.
+      </p>
+      <section v-if="activeJob" class="panel detail-panel">
+        <strong role="status"
+          >v{{ item.version_no }} · {{ stageLabel(job) }}</strong
+        >
+        <p class="small muted">다른 화면을 이용해도 분석은 계속돼요.</p>
+        <ol class="job-stages">
+          <li
+            v-for="(label, key, i) in stages"
+            :key="key"
+            :class="{ now: key === job.stage }"
+          >
+            {{
+              job.status === "QUEUED"
+                ? "○"
+                : i < Object.keys(stages).indexOf(job.stage)
+                  ? "✓"
+                  : key === job.stage
+                    ? "●"
+                    : "○"
+            }}
+            {{ label }}
+          </li>
+        </ol>
+      </section>
+      <p v-else-if="job?.status === 'FAILED'" class="form-error" role="alert">
+        {{ stages[job.stage] }} 단계에서 분석이 중단됐어요. 같은 버전으로 다시
+        시도해주세요.
+      </p>
       <div class="panel detail-panel">
         <dl class="detail-list">
           <div>
@@ -492,7 +548,16 @@ function answer(value) {
       <div class="notice-panel">
         <AppIcon name="chart" :size="22" />
         <div>
-          <h2>{{ progress || heading }}</h2>
+          <h2>
+            {{
+              progress ||
+              (activeJob
+                ? stageLabel(job)
+                : job?.status === "FAILED"
+                  ? "분석 실패"
+                  : heading)
+            }}
+          </h2>
           <p v-if="locked">
             분석을 시작한 본문은 보존돼요. 답변을 바꾸려면 새 버전이 필요해요.
           </p>
@@ -527,5 +592,19 @@ function answer(value) {
 }
 h1 {
   overflow-wrap: anywhere;
+}
+</style>
+<style scoped>
+.job-stages {
+  list-style: none;
+  line-height: 1.9;
+  color: var(--muted);
+  margin-top: 12px;
+  padding: 0;
+  font-size: 14px;
+}
+.job-stages .now {
+  color: var(--lavender);
+  font-weight: 600;
 }
 </style>
