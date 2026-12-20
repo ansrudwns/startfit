@@ -16,7 +16,7 @@
 | HTTP Method | 용도 | 주요 성공 상태 코드 |
 | --- | --- | --- |
 | `GET` | 자원 목록 또는 상세 조회 | `200 OK` |
-| `POST` | 자원 생성, AI 분석 실행, 토글 액션 | `201 Created` (생성), `200 OK` (조회성 실행/토글) |
+| `POST` | 자원 생성, AI 분석 실행, 토글 액션 | `202 Accepted` (분석 접수), `201 Created` (생성), `200 OK` (조회성 실행/토글) |
 | `PATCH` | 자원의 일부 필드 수정 | `200 OK` |
 | `DELETE` | 자원 삭제 | `204 No Content` |
 
@@ -52,9 +52,9 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (Method + URL 기준 SCRUM-23 작업본 51개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 52개)
 
-> 기존 43개와 [초안·버전 계약](#draft-version-contract)의 초안 6개 및 버전 PATCH·DELETE를 포함한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
+> 기존 43개와 분석 작업 조회 1개, [초안·버전 계약](#draft-version-contract)의 초안 6개 및 버전 PATCH·DELETE를 포함한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -75,7 +75,8 @@
 | | 14 | `POST` | `/api/v1/ideas/{idea_id}/structure/` | AI 기반 아이디어 구조화 및 누락 항목 진단 | 필요(소유자) |
 | | 15 | `POST` | `/api/v1/ideas/{idea_id}/versions/` | 아이디어 개선 버전(`v2+`) 등록 | 필요(소유자) |
 | | 16 | `GET` | `/api/v1/ideas/{idea_id}/compare/` | 두 버전(`v1` vs `v2`) 전후 비교 분석 조회 | 필요(소유자) |
-| **Analyses** | 17 | `POST` | `/api/v1/ideas/{idea_id}/analyze/` | 종합 분석 실행 (`201` 신규 / `200` 캐시 재사용) | 필요(소유자) |
+| **Analyses** | 17 | `POST` | `/api/v1/ideas/{idea_id}/analyze/` | 종합 분석 실행 (`202` 비동기 접수 / `201` 동기 생성 / `200` 캐시 재사용) | 필요(소유자) |
+| | 52 | `GET` | `/api/v1/analysis-jobs/` | 버전별 최근 분석 작업 상태 | 필요(소유자) |
 | | 18 | `GET` | `/api/v1/ideas/{idea_id}/reports/` | 아이디어별 생성 보고서 이력 조회 | 필요(소유자) |
 | | 19 | `GET` | `/api/v1/reports/{report_id}/` | 종합 분석 보고서 전체 상세 조회 | 필요(소유자) |
 | | 20 | `GET` | `/api/v1/reports/{report_id}/companies/` | 유사 스타트업 4단 사례 비교 목록 조회 | 필요(소유자) |
@@ -313,6 +314,8 @@ Response 예시 (`200 OK`):
 }
 ```
 
+<a id="risk-comparison"></a>
+
 #### 8. 아이디어 개선 버전 생성 및 전후 비교 API (Step 08)
 | 항목 | 내용 |
 | --- | --- |
@@ -322,6 +325,7 @@ Response 예시 (`200 OK`):
 | **Request** | `POST /versions/`: 아이디어 입력 필드 전체 (`problem_statement`, `solution_summary`, `has_mvp`, `core_technology` 등) |
 | **Response** | `201 Created` (`POST`) / `200 OK` (`GET /compare/`) |
 | **비교 가능 여부** | 두 버전 모두 현재 입력과 일치하는 최종 보고서가 있을 때만 `comparison_available=true`다. 그 외에는 AI 호출 없이 `changed_fields`와 분석이 필요한 버전을 안내하는 `next_focus`를 반환한다. 이때 `score_delta`와 미분석 버전의 `high_risk_count`, `similar_company_count`는 `null`이며 기업 및 리스크 변화 목록은 빈 배열이다. 리스크 조회가 불가능하면 건수는 `null`이다. 정상 조회 후 고위험이 없을 때만 0이다. |
+| **리스크 변화** | `risk_changes`는 같은 리스크 코드의 이전·현재 판정(`before`, `after`)과 변화(`change`) 목록이다. 비교 자료가 없으면 `null`이다. 양쪽 모두 판정 가능할 때만 해소(RESOLVED)·완화(IMPROVED)·악화(WORSENED)·유지(UNCHANGED)를 구분한다. 한쪽이 누락 또는 미확인이면 NEEDS_REVIEW다. 기존 `resolved_risks`는 HIGH에서 NO_GAP_FOUND로 바뀐 항목만, `remaining_risks`는 비교 버전의 HIGH 항목을 담는다. |
 | **추천 과제 변화** | 두 최종 보고서의 Track B 결과가 유효하면 `recommendation_changes`에 활성 과제의 추가·제외·변경 제목 목록(`added`, `removed`, `updated`)을 반환한다. 과제 키로 대조하고 제목 또는 지문이 바뀐 항목을 변경으로 분류한다. 자료가 부족하면 `null`이다. |
 | **인증 필요 여부** | 필요 (소유자 전용). AI 요약을 요청할 때만 `ai_analysis` 한도를 차감한다. |
 
@@ -333,25 +337,47 @@ Response 예시 (`GET /compare/`, `200 OK`):
   "base_version": { "version_no": 1, "overall_score": 62, "high_risk_count": 3 },
   "target_version": { "version_no": 2, "overall_score": 78, "high_risk_count": 1 },
   "score_delta": 16,
-  "resolved_risks": ["TECH_VALIDATION_GAP", "MARKET_VALIDATION_GAP"],
-  "ai_diff_summary": "초기 베타 셀러 5곳 테스트 의향 확보 및 스마트스토어 API 연동 아키텍처 구체화로 기술·시장 검증 리스크가 완화되었습니다."
+  "risk_changes": [
+    {"risk_type":"TECH_VALIDATION_GAP","before":"HIGH","after":"NO_GAP_FOUND","change":"RESOLVED"},
+    {"risk_type":"MARKET_VALIDATION_GAP","before":"HIGH","after":"MEDIUM","change":"IMPROVED"},
+    {"risk_type":"FUNDING_GAP","before":"HIGH","after":"HIGH","change":"UNCHANGED"},
+    {"risk_type":"COMPETITION_OVERLAP","before":"LOW","after":"LOW","change":"UNCHANGED"},
+    {"risk_type":"TECH_DIFF_REVIEW","before":"LOW","after":"LOW","change":"UNCHANGED"}
+  ],
+  "resolved_risks": ["TECH_VALIDATION_GAP"],
+  "remaining_risks": ["FUNDING_GAP"],
+  "ai_diff_summary": "기술 검증 공백은 확인한 범위에서 해소됐고, 고객 검증 리스크는 중간으로 완화됐어요. 자금 부족은 여전히 높아요."
 }
 ```
 
 ---
 
 ### 3.3 Analyses & Recommendations (`/api/v1/ideas/{id}/analyze/`, `/api/v1/reports/`)
+<a id="analysis-contract"></a>
 
 #### 9. 종합 분석 실행 API (Step 03~07 일괄 파이프라인)
 | 항목 | 내용 |
 | --- | --- |
 | **Method** | `POST` |
 | **Endpoint** | `/api/v1/ideas/{idea_id}/analyze/` |
-| **설명** | 현재는 유사 기업과 시장·기술 근거를 수집해 Track A 보고서를 저장한다. `force_refresh=false`이면 현재 버전의 입력과 일치하는 최신 1.1 결과를 재사용한다. |
+| **설명** | Track A 1.1 → 같은 버전의 Track B 저장 → 평가·AI-04 → 최종 저장을 순서대로 실행한다. `force_refresh=false`이면 유효한 최종 보고서는 재사용하고 중간 보고서는 같은 ID로 이어서 처리한다. 강제 재분석은 기존 보고서를 유지하고 새 보고서를 생성한다. |
 | **상태** | 분석 실행·목록·상세의 `status=TRACK_A_COMPLETED`는 중간 결과다. `track_b_status`는 `NOT_STARTED`, `PENDING`, `FAILED`, `COMPLETED` 중 하나다. `status=COMPLETED`는 Track B까지 마친 최종 보고서에만 사용한다. 점수와 캐시 적중 여부로 완료를 판단하지 않는다. |
 | **Request** | JSON Body (`{ "version_no": 1, "force_refresh": false }`) |
-| **Response** | **신규 분석 생성: `201 Created`** (`cached: false`) / **기존 보고서 캐시 재사용: `200 OK`** (`cached: true`) |
+| **Response** | **비동기 접수 `202 Accepted`** / **동기 신규 분석 생성 `201 Created`** (`cached: false`) / **기존 보고서 캐시 재사용: `200 OK`** (`cached: true`) |
 | **인증 필요 여부** | 필요 (소유자 전용, `ai_analysis` 적용. `cached=true`이면 한도를 차감하지 않음) |
+
+##### 백그라운드 분석 계약
+
+- P06은 `POST /api/v1/ideas/{idea_id}/analyze/`에 `Prefer: respond-async` 헤더와 `version_no`, `revision`, `force_refresh`를 전달한다. 구조화도 서버 작업에 포함한다. 기존 동기 요청은 헤더 없이 유지한다.
+- 202는 작업 접수 또는 같은 버전의 진행 중인 작업 반환이다. 중복 접수와 최종 캐시 적중(200)은 한도를 추가 차감하지 않는다. 분석 접수 시 원본을 잠근다. 진행 중 재구조화·제목 변경·대상 삭제는 409다.
+- `GET /api/v1/analysis-jobs/`는 로그인한 소유자의 버전별 최신 작업 배열을 반환한다. 202 응답은 아래 객체 한 개다. 완료 시에만 보고서 ID가 있다. 중간 단계와 작업 실패는 보고서 완료와 구분한다.
+- 작업 상태는 QUEUED → RUNNING → COMPLETED 또는 FAILED, 단계는 STRUCTURE → COMPANIES → MARKET → RISKS → REPORT다. 동일 버전 재시도는 저장된 유효 근거를 재사용한다. 강제 재분석 시 기존 이력을 보존한다.
+
+```json
+{"job_id":7,"idea_id":12,"title":"문의 도우미","version_no":2,"status":"RUNNING","stage":"MARKET","report_id":null,"updated_at":"2026-12-20T01:00:00+00:00"}
+```
+
+영역별 점수는 [시범 평가 기준](05_추천_기능_설계서.md)을 따른다. 근거가 부족한 영역과 종합점수는 null이다.
 
 Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"cached": true`):
 ```json
@@ -359,8 +385,8 @@ Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"c
   "report_id": 45,
   "idea_id": 12,
   "version_no": 1,
-  "status": "TRACK_A_COMPLETED",
-  "track_b_status": "NOT_STARTED",
+  "status": "COMPLETED",
+  "track_b_status": "COMPLETED",
   "cached": false,
   "overall_score": null,
   "external_api_status": {
@@ -373,9 +399,11 @@ Response 예시 (`201 Created` 신규 생성 / `200 OK` 캐시 재사용 시 `"c
 }
 ```
 
+동기 호출의 Track B 입력 오류는 400, 갱신 충돌은 409, 저장 실패는 503이다. 비동기 접수 후 발생한 오류는 작업 조회의 `FAILED`와 `stage`로 확인한다. AI-04만 실패하면 서버 근거로 요약·로드맵을 구성하고 `is_fallback=true`, `market_tech_analysis.ai04_status=fallback`을 표시한다. 이미 저장된 Track B 결과와 과제 완료 기록은 유지한다.
+
 #### 10. 종합 분석 보고서 상세 조회 API (Step 07)
 
-> 아래 완성 보고서는 최종 통합 목표 예시다. 현재 Track B 결과는 [하위 API](#track-b-storage-api)에서 조회한다. track_b_status가 COMPLETED여도 전체 status가 TRACK_A_COMPLETED이면 중간 결과다. Track B 하위 경로의 비소유자 응답은 404다.
+> 종합 상세에는 같은 보고서의 `risk_assessments`, `risk_gaps`, `recommendations`와 공고·특허 추천, 최신 과제 체크 상태가 포함된다. [하위 API](#track-b-storage-api)도 유지한다. track_b_status가 COMPLETED여도 전체 status가 TRACK_A_COMPLETED이면 중간 결과다. Track B 하위 경로의 비소유자 응답은 404다.
 | 항목 | 내용 |
 | --- | --- |
 | **Method** | `GET` |
@@ -393,12 +421,13 @@ Response 예시 (`200 OK`):
   "track_b_status": "COMPLETED",
   "idea_title": "중소 이커머스 셀러용 AI 리뷰·CS 자동 분석 SaaS",
   "version_no": 1,
-  "overall_score": 68,
+  "overall_score": 74,
   "score_breakdown": {
-    "market": 74,
-    "differentiation": 61,
-    "tech_readiness": 58,
-    "funding_fit": 79
+    "market": 100,
+    "differentiation": 62.5,
+    "tech_readiness": 75,
+    "business_model": 50,
+    "execution_readiness": 75
   },
   "executive_summary": "이커머스 셀러용 AI CS 자동화 수요는 높으나, 기존 유사 B2B SaaS 대비 마켓플레이스 연동 차별화와 정확도 실증 근거 보강이 필요합니다.",
   "market_tech_analysis": {
@@ -571,7 +600,7 @@ Request 예시 (`POST`):
 
 ### Track B 결과 저장·하위 조회·완료 체크 구현 계약 · 2026-12-19
 
-3.3절의 리스크·추천·완료 경로를 구현했다. 종합 보고서 상세/자동 분석 실행은 기존 구현을 유지하며, 현재 Track B 결과는 아래 전용 경로로 조회한다. 모든 경로는 JWT 인증·아이디어 소유자 전용이다. 비소유자/없는 ID는 404, 미인증은 401이다.
+3.3절의 리스크·추천·완료 경로를 구현했다. 종합 실행에서도 같은 저장 함수를 사용하며 전용 경로에서 세부 결과를 조회할 수 있다. 모든 경로는 JWT 인증·아이디어 소유자 전용이다. 비소유자/없는 ID는 404, 미인증은 401이다.
 
 | Method | Endpoint | 요청 및 응답 |
 | --- | --- | --- |
@@ -585,7 +614,7 @@ POST는 저장 1.1 보고서와 버전 응답을 서버에서 읽고 계산한�
 
 미실행/최초 저장 실패의 목록과 result는 null이고 result_available=false이다. 계산이 정상 완료된 실제 0건만 []이다. risk_assessments는 5개 상태와 질문/부족 근거를 유지하고 risk_gaps에는 CONFIRMED_GAP만 저장한다. 일반 자원은 risk_gap_id=null, 적합도를 계산하지 않은 일반 과제는 relevance_score=null이다.
 
-result_is_current는 저장 당시의 Track A와 버전 입력 해시 일치 및 Track B 완료 여부이며, 공고가 지금도 접수 중이라는 뜻은 아니다. 공고 검토 시각·원문·마감은 저장 스냅샷으로 제공하고 과거 마감 경과는 deadline_note로 안내한다. 새 공고 재검토는 초안 force_refresh로 요청한다.
+result_is_current는 저장 당시의 Track A와 버전 입력 해시 일치 및 Track B 완료 여부이며, 공고가 지금도 접수 중이라는 뜻은 아니다. 공고 검토 시각·원문·마감은 저장 스냅샷으로 제공하고 과거 마감 경과는 deadline_note로 안내한다. 최종 완료 전에는 Track B 재계산을 요청할 수 있다. 완료된 보고서에서 공고를 다시 검토하려면 analyze에 force_refresh=true를 보내 새 보고서를 생성한다.
 
 같은 내용의 과제는 재계산 후 id와 is_completed/completed_at을 유지한다. 완료 기준·설명 등 작업 내용이 바뀌면 새 미완료 행이며 이전 행은 is_active=false로 보존한다. 근거·순위만 바뀌어도 체크는 유지한다. 이전 과제 체크는 409, true 반복은 시각 보존, false는 시각 null이다. 별도 보고서/버전에 완료 체크를 복사하지 않는다.
 
@@ -593,7 +622,7 @@ result_is_current는 저장 당시의 Track A와 버전 입력 해시 일치 및
 
 Track B 저장은 track_b_status=COMPLETED까지만 갱신한다. status=TRACK_A_COMPLETED와 overall_score는 유지한다. 최종 status=COMPLETED인 보고서는 저장본 조회/캐시 재사용·과제 체크만 가능하며 강제 재계산/선택 변경은 새 분석 보고서가 필요하다. 종합 평가/AI-04/화면 연결 완료를 뜻하지 않는다.
 
-검증: 신규 저장/API 37건 포함 전체 백엔드 261건 통과(2026-12-19). 로컬 DB 백업 후 analyses/0003 적용, 기존 26개 테이블의 원래 행과 공고 134건/벡터 보존을 확인했다. 최종 사용자 흐름·화면 통합 검증은 아직 수행하지 않았다.
+[결과 저장 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
 
 ### 개별 특허 추천·검토 과제 응답 확장 · 2026-12-19
 
@@ -615,9 +644,9 @@ source_coverage_status는 COMPLETE/PARTIAL/UNAVAILABLE/NOT_REQUESTED, relevance_
 
 동일 원문/검토 근거면 완료 체크를 유지하고, 실제 과제 내용/판정 근거가 바뀌면 새 과제를 만든다. 이전 과제는 비활성 이력으로 남긴다. FK 삭제 후에도 스냅샷과 과거 체크를 보관한다. 본문으로 patent_id/patent_relevance/원문/완료 시각을 보내면 400이다.
 
-서버 통합 전용 store_saved_report의 선택 인자 patent_relevance만 기존 검토 객체를 받는다. 원본/버전이 바뀌면 기존 판정 자동 상속을 하지 않으며 최종 보고서는 새 검토 반영을 위해 새 분석이 필요하다.
+서버 통합 전용 store_saved_report의 선택 인자 patent_relevance만 기존 검토 객체를 받는다. 원본/버전이 바뀌면 기존 판정 자동 상속을 하지 않으며 최종 보고서는 새 검토 반영을 위해 새 분석이 필요하다. [종합 분석 서버](07_AI_기능_설계서.md#patent-review)가 같은 버전의 수집 후보를 검토한다. 공개 요청 필드 추가 없이 기존 `analysis_limitations`에 검토 범위를 표시한다.
 
-검증(2026-12-19): 신규 특허 35건·기존 저장 37건의 연결 검사와 전체 백엔드 296건 통과. makemigrations --check --dry-run 변경 없음. 실제 DB의 원래 26개 테이블 행과 공고 134건/벡터를 기존 백업 해시와 읽기 전용으로 대조해 보존을 확인했다. 최종 사용자 흐름·화면 통합 검증은 별도다.
+[개별 특허 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
 
 ### 복합 공고 조건과 보완 출처 응답 · 2026-12-19
 
@@ -635,7 +664,7 @@ condition_parsing.source_provenance는 공식 문서 URL·조회 시각·해시�
 
 ### 관련 공고 추천·선택 상세 응답 · 2026-12-19
 
-사용자 승인에 따라 위 ‘MATCHED만 순위 계산’ 정책을 대체한다. 기존 POST track-b 요청 본문은 그대로 유지하며 소유자 전용 GET을 추가한다.
+발견 순위는 [연동 가이드 22절](policies/17_분석_추천_연동_가이드.md#program-discovery)을 따른다. 기존 POST track-b 요청 본문은 그대로 유지하며 소유자 전용 GET을 추가한다.
 
 | Method | Endpoint | 계약 |
 | --- | --- | --- |
@@ -653,25 +682,17 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 공고 조건 결과에 label/op/expected를 추가해 질문 유형과 원문 근거를 연결한다. 조건 미확인 추천의 실행 과제는 ‘지원 내용 살펴보기’이고 MATCHED 과제는 ‘신청 준비’다. 기존 완료 체크·이력/권한·원자적 저장·최종 보고서 불변 계약은 유지한다.
 
-검증: 백엔드 전체 회귀 376건 및 최종 추천·선택·버전 응답 26건 통과. 기존 전체 검사 이후 보완한 AI 붙여쓰기·구형 신규 필드 null·새 버전 응답 경로를 최종 26건으로 확인했다. 개발 검수 HTML의 데스크톱/모바일·3개 입력·상세·지난 모집/예정 구분을 브라우저에서 확인했다. 실제 DB의 다른 28개 테이블·원래 공고 payload/비출처 필드·벡터 134개 보존을 대조했다.
+[공고 추천 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
 
 ## 전화 합의에 따른 대화형 입력 및 버전 관리
 
-| 동작 | 현행 계약과 후속 구현 범위 |
-| --- | --- |
-| 대화 이어쓰기 | 9a의 질문 생성과 별개로 소유자 전용 초안에 대화와 정리 내용을 함께 저장하고 복구한다. |
-| 저장하고 분석 시작 | 저장 성공 후 동일 버전으로 구조화·분석한다. 저장 실패 시 분석을 중단하고 분석 실패 시 저장된 버전에서 재시도한다. |
-| 버전 복사·수정 | 새 버전 선택 즉시 내용을 복사해 저장하고 분석 시작 전에는 같은 버전을 편집한다. 아이디어 PATCH는 제목을, 버전 PATCH는 분석 전 본문을 수정한다. 입력 변경 시 과거 구조화·임베딩을 재사용하지 않는다. |
-| 버전 삭제 | 현재 아이디어 전체 삭제와 구분한다. 소유자 확인과 삭제 범위 안내 후 선택 버전 및 연결 보고서를 함께 삭제한다. 다른 버전 번호·보고서는 유지한다. |
-| 초안 목록·삭제 | 새 대화는 독립적으로 자동저장한다. 소유자만 여러 초안을 조회하고 선택한 초안을 이어 쓰거나 삭제한다. |
-| 번호 발급 | 삭제된 버전 번호는 재사용하지 않는다. v3 삭제 직후 생성 요청에는 v4를 발급한다. |
-| 분석 후 답변 수정·삭제 | 사용자 확인 후에만 새 버전에 변경을 반영한다. 취소 시 생성하지 않는다. 기존 버전·보고서는 별도 삭제 전까지 보존한다. |
-| 마지막 버전 | 개별 삭제 요청만으로 전체를 삭제하지 않는다. 아이디어·보고서 전체 삭제를 다시 확인한 뒤 처리한다. |
-| 공개 범위 | 선택한 요약만 공유한다. 원문·초안·신청자 정보는 공유하지 않는다. |
+사용자 동작은 [화면설계 5.8~5.9절](13_화면설계.md#version-actions), 버전 보존과 수정 범위는 [입력 정책 4절](policies/19_창업자_아이디어_입력_정책.md#version-boundary)을 따른다. 아래는 요청·응답과 오류 처리 계약이다.
 
 <a id="draft-version-contract"></a>
 
 ### 초안·버전 API 계약 · SCRUM-22·23에서 8개 메서드 구현
+
+[보완 질문](policies/19_창업자_아이디어_입력_정책.md#evidence-interview)의 답변은 `supplemental_inputs.responses`의 경로별 객체로 저장한다. 예를 들어 `"market_validation.price_validated": {"answer_status":"ANSWERED","value":false}`는 가격 검증을 하지 않았다는 명시적 응답이다. 미응답은 UNANSWERED, 모름은 UNKNOWN으로 구분하고 두 경우 모두 값은 null이다. 직접 확인한 항목은 `confirmed_fields`에 기록한다.
 
 아래 표는 초안과 버전 관리의 8개 메서드다. 분석 요청과 제목 수정은 기존 호출과의 호환을 위해 revision 생략을 허용하며 새 화면은 조회한 revision을 보낸다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
 
@@ -713,13 +734,13 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 1. ‘저장하고 분석 시작’에서 마지막 자동저장을 마친 후 submit에 `{"revision": 7}`처럼 최신 번호를 보낸다. 서버가 저장된 제목과 inputs를 기존 등록 규칙으로 검증하고 프로필 창업 단계를 복사한다. 검증 오류는 400으로 안내하고 초안을 유지한다.
 2. 아이디어·v1 저장, 원문·요약 이관, 해당 초안 제거를 한 트랜잭션에서 처리한다. 응답 예시는 `{"idea_id": 12, "version_no": 1, "revision": 1}`이다. 응답이 유실되면 같은 UUID로 submit을 재시도한다. 서버는 소유자와 source_draft_id로 이미 생성한 v1을 확인해 재사용한다. 다른 사용자에게 식별자를 반환하지 않는다. 이미 전환된 UUID로 초안을 다시 만들려 하면 409 DRAFT_SUBMITTED를 반환한다.
-3. 성공 후 같은 버전으로 structure와 analyze를 순서대로 호출한다. 구조화 실패 시 해당 버전에서 재시도한다. 실행 전 보완은 버전 PATCH 후 다시 구조화한다. 분석 실패 시 초안 등록을 반복하지 않는다.
+3. 저장 성공 후 P06에서 같은 버전으로 [백그라운드 분석](#analysis-contract)을 접수한다. 필요한 구조화는 서버 작업에 포함되므로 별도의 `structure/` 선행 호출은 필요 없다. 분석이 실패해도 초안 등록을 반복하지 않는다.
 
 #### 저장된 버전 편집과 삭제
 
 - 아이디어 상세의 각 버전에 revision과 analysis_started_at을 추가한다. 대화 원문과 요약은 소유자 전용 GET ideas/{idea_id}/ 응답의 versions 항목에서만 제공한다. 목록과 공개 요약에서는 제외한다. 편집 요청 예시는 `{"revision": 2, "target_customer": "온라인 판매자"}`이다. 변경된 답변에 연결된 conversation과 supplemental_inputs도 함께 갱신한다. 제목은 기존 아이디어 PATCH를 사용한다. 소유자·번호·분석 상태·서버 파생 데이터는 입력으로 받지 않는다.
 - 분석 전 변경분을 기존 입력과 합쳐 전체를 검증한다. 같은 버전 번호를 유지하면서 revision을 증가시키고 구조화 결과와 임베딩을 초기화한다. 오래된 revision으로 시작한 구조화 결과는 반영하지 않는다. structure 요청에도 version_no와 revision을 포함한다. 제목이 바뀌면 각 버전의 revision을 증가시켜 이전 제목으로 진행 중인 요청과 구별한다. 편집과 분석 실행이 겹치면 서버가 시작 여부와 revision을 한 트랜잭션 안에서 검사한다.
-- analyze의 후속 요청에는 version_no, revision, force_refresh를 보낸다. 권한·입력·요청 한도 검사에서 거절되면 처음부터 실행되지 않은 버전은 계속 편집할 수 있다. 실제 분석을 시작할 때 analysis_started_at을 기록한다. 이후 결과가 하나도 저장되지 않은 채 실패해도 본문 PATCH는 409 ANALYSIS_STARTED다.
+- analyze의 후속 요청에는 version_no, revision, force_refresh를 보낸다. 권한·입력·요청 한도 검사에서 거절되면 처음부터 실행되지 않은 버전은 계속 편집할 수 있다. 분석 접수를 확정할 때 analysis_started_at을 기록한다. 이후 결과가 하나도 저장되지 않은 채 실패해도 본문 PATCH는 409 ANALYSIS_STARTED다.
 - **같은 입력으로 재시도**하면 같은 버전으로 analyze만 다시 부른다. **답변을 변경**하면 원본 보존을 안내하고 확인받은 뒤 기존 POST ideas/{idea_id}/versions/에 변경을 반영한 전체 입력과 새 대화 내용을 보낸다. conversation은 선택 입력이다. source_version_no와 source_revision을 함께 보내면 복사할 원본과 수정 번호를 검사한다. 필수값을 지웠다면 해당 값만 보완한 뒤 저장한다. 취소하면 호출하지 않는다. 새 버전은 revision 1, analysis_started_at null로 시작한다.
 - 버전 생성은 해당 아이디어의 마지막 발급 번호에서 1을 더한다. v3 삭제 후 v2가 최신이면 다음 번호는 v4다. 삭제 시 남은 버전을 다시 번호 매기지 않는다. 남은 버전이 하나면 개별 DELETE는 409 LAST_VERSION을 반환한다. 전체 삭제를 다시 확인한 경우에만 기존 DELETE ideas/{idea_id}/를 호출한다. 이 흐름에서는 확인한 마지막 버전 번호를 expected_last_version_no 쿼리로, 수정 번호를 revision 쿼리로 보내 서버가 버전 수와 번호를 재확인한다. 도중에 다른 버전이 생기면 409 VERSION_SET_CHANGED로 중단한다.
 

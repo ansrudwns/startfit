@@ -31,6 +31,18 @@ def make_report(version, score, *, final=True):
 
 
 class IdeaCrudVersionCompareTests(TestCase):
+    def test_risk_transitions_require_explicit_resolution(self):
+        from ideas.services import _risk_changes
+        for old, new, expected in [
+            ("HIGH", "MEDIUM", "IMPROVED"), ("HIGH", "NEEDS_REVIEW", "NEEDS_REVIEW"),
+            ("HIGH", None, "NEEDS_REVIEW"), ("HIGH", "NO_GAP_FOUND", "RESOLVED"),
+            ("LOW", "LOW", "UNCHANGED"), ("MEDIUM", "HIGH", "WORSENED"),
+            ("NEEDS_REVIEW", "NO_GAP_FOUND", "NEEDS_REVIEW"),
+        ]:
+            with self.subTest(old=old, new=new):
+                rows = _risk_changes({"FUNDING_GAP": old}, {"FUNDING_GAP": new} if new else {})
+                self.assertEqual(rows[0]["change"], expected)
+
     def setUp(self):
         cache.clear()
         self.client = APIClient()
@@ -54,6 +66,18 @@ class IdeaCrudVersionCompareTests(TestCase):
             chat.return_value = None
             self.assertEqual(self.client.post(url, payload, format="json").json(), {"questions": {}})
         self.assertFalse(StartupIdea.objects.exists())
+
+    def test_evidence_types_are_checked_before_analysis(self):
+        self.client.force_authenticate(user=self.owner)
+        data = {"title": "검증", "problem_statement": "문제", "solution_summary": "해결",
+                "target_customer": "고객", "preparation_stage": "IDEA", "has_funding_need": False}
+        for key, value in (("funding.expected_cost", -1), ("funding.available_budget", True),
+                           ("technical_validation.tested", "no"), ("market_validation.price_is_core", 1),
+                           ("market_validation.remaining_gap", "INVALID"), ("program_opt_in", "yes")):
+            with self.subTest(key=key):
+                data["supplemental_inputs"] = {"responses": {key: {"answer_status": "ANSWERED", "value": value}}}
+                self.assertEqual(self.client.post("/api/v1/ideas/", data, format="json").status_code, 400)
+        self.assertFalse(StartupIdea.objects.filter(user=self.owner).exists())
 
     def test_version_answer_history(self):
         self.client.force_authenticate(user=self.owner)
@@ -391,6 +415,10 @@ class IdeaCrudVersionCompareTests(TestCase):
         r1 = make_report(v1, 60)
         r2 = make_report(v2, 80)
 
+        r2.track_b_result = {"risk_assessments": [
+            {"risk_type": "TECH_VALIDATION_GAP", "status": "NO_GAP_FOUND"}
+        ]}
+        r2.save(update_fields=["track_b_result"])
         v1_risks = [
             SimpleNamespace(pk=1, risk_type="FUNDING_GAP", severity="HIGH", title="초기 자금 부족"),
             SimpleNamespace(pk=2, risk_type="TECH_VALIDATION_GAP", severity="HIGH", title="MVP 미검증"),
@@ -419,3 +447,14 @@ class IdeaCrudVersionCompareTests(TestCase):
         self.assertEqual(cmp_data["target_version"]["high_risk_count"], 1)
         self.assertEqual(cmp_data["resolved_risks"], ["TECH_VALIDATION_GAP"])
         self.assertEqual(cmp_data["remaining_risks"], ["FUNDING_GAP"])
+        for status, severity, expected in [
+            ("CONFIRMED_GAP", "MEDIUM", "IMPROVED"), ("NEEDS_REVIEW", None, "NEEDS_REVIEW"),
+        ]:
+            r2.track_b_result = {"risk_assessments": [
+                {"risk_type": "TECH_VALIDATION_GAP", "status": status, "severity": severity}
+            ]}
+            r2.save(update_fields=["track_b_result"])
+            with patch.object(AnalysisReport, "risk_gaps", property(fake_risk_gaps), create=True):
+                result = compare_idea_versions(idea, v1, v2, use_ai=False)
+            self.assertEqual(result["resolved_risks"], [])
+            self.assertEqual({r["risk_type"]: r["change"] for r in result["risk_changes"]}["TECH_VALIDATION_GAP"], expected)

@@ -4,6 +4,76 @@ const password = "River!74928sun";
 const refresh = (page) =>
   page.evaluate(() => sessionStorage.getItem("startfit.refresh"));
 
+test("예산 기간 삭제 후 초안을 다시 열어도 이전 금액과 미전송 답변은 저장되지 않는다", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const username = "budget_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "예산테스터",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    (await signup.json()).refresh,
+  );
+  await page.goto("/ideas/new");
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const box = (name) => page.getByRole("textbox", { name, exact: true });
+  const send = async (name, value) => {
+    await box(name).fill(value);
+    await box(name).press("Enter");
+  };
+  await send("평가할 아이디어", "판매자 문의 분류 서비스");
+  await send("아이디어 이름", "예산 검증 도우미");
+  await send("목표 고객", "판매자");
+  await send("해결하려는 문제", "반복 문의");
+  await click("건너뛰기");
+  await click("건너뛰기");
+  await click("아이디어 단계");
+  await click("나중에 답할게요");
+  await click("지원이 필요해요");
+  await click("건너뛰기");
+  await click("건너뛰기");
+  await send("다음 준비 목표", "개발");
+  await send("예산 기간", "1개월");
+  await send("비용 용도", "개발비");
+  await send("예상 비용", "500000");
+  await box("가용 예산").fill("120000");
+  await click("예산 기간 수정");
+  await send("예산 기간", "2개월");
+  await expect(box("예상 비용")).toHaveValue("");
+  await send("예상 비용", "800000");
+  page.once("dialog", (dialog) => dialog.accept());
+  await send("가용 예산", "예산 기간 삭제");
+  await expect(box("예산 기간")).toHaveValue("");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  const resumed = page.waitForResponse("**/ideas/drafts/*/");
+  await page.getByRole("button", { name: /예산 검증 도우미/ }).click();
+  const draft = await (await resumed).json();
+  const answers = draft.inputs.supplemental_inputs.responses;
+  expect(answers["funding.purpose"].value).toBe("개발비");
+  for (const key of ["period", "expected_cost", "available_budget", "currency"])
+    expect(answers["funding." + key]).toBeUndefined();
+  expect(JSON.stringify(draft.conversation)).not.toMatch(
+    /120000|500000|800000/,
+  );
+  await send("예산 기간", "3개월");
+  await expect(box("예상 비용")).toHaveValue("");
+  await send("예상 비용", "900000");
+  await expect(box("가용 예산")).toHaveValue("");
+});
+
 test("가입과 로그인, 세션 복원, 로그아웃, 원래 보호 화면 복귀", async ({
   page,
 }) => {
@@ -228,9 +298,13 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await button("아이디어 단계").click();
   await button("나중에 답할게요").click();
   await button("아직 필요한 비용을 계산해보지 않았어요").click();
+  await button("잘 모르겠어요").click();
+  await button("건너뛰기").click();
+  await button("추천받을게요").click();
   page.once("dialog", (d) => d.accept());
   await send("답변 변경 요청", "목표 고객 지워줘");
   await send("목표 고객", "소상공인");
+  await button("건너뛰기").click();
   await button("저장하고 분석 시작").click();
   await expect(page.getByRole("alert")).toContainText("분석 서버 점검 중", {
     timeout: 15000,
@@ -246,6 +320,7 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await page.getByRole("link", { name: "내용 수정" }).click();
   await button("목표 고객 수정").click();
   await send("목표 고객", "고객 지원팀");
+  await button("건너뛰기").click();
   await button("수정 저장").click();
   await expect(
     page.locator("dd").filter({ hasText: "고객 지원팀" }),
@@ -275,6 +350,7 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
     headers: { Authorization: "Bearer " + access },
     data: {
       title: "문의 도우미",
+      revenue_model: "월 구독",
       solution_summary: "분류 서비스",
       problem_statement: "반복 문의",
       target_customer: "판매자",
@@ -295,13 +371,56 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   await expect(select).toHaveValue("1");
   page.on("dialog", (d) => d.accept());
   await button("새 버전").click();
+  await button("아니요").click();
+  await button("답변 보내기").click();
+  await button("답변 보내기").click();
+  await page.getByLabel("고객 접근 방법", { exact: true }).fill("판매자 모임");
+  await button("답변 보내기").click();
+  await button("네").click();
+  await button("아니요").click();
+  await button("아니요").click();
+  await page.getByLabel("시험 대상 기능", { exact: true }).fill("문의 분류");
+  await button("답변 보내기").click();
+  await button("계속 진행할 수 있어요").click();
+  for (const value of ["베타 출시", "3개월", "개발", "-10", "300,000", "0"]) {
+    const box = page.locator(".idea-composer textarea");
+    await box.fill(value);
+    await box.press("Enter");
+    if (value === "-10")
+      await expect(page.getByRole("alert")).toContainText("정수");
+  }
+  await button("필수 준비가 멈춰요").click();
+  await button("추천받을게요").click();
   await expect(page.getByText(/v1의 답변을 v2/)).toBeVisible();
   await button("목표 고객 수정").click();
   const input = page.getByRole("textbox", { name: "목표 고객", exact: true });
   await input.fill("온라인 브랜드");
   await input.press("Enter");
+  await button("건너뛰기").click();
   await button("수정 저장").click();
   await expect(select).toHaveValue("2");
+  const saved = await page.request.get("/api/v1/ideas/" + id + "/", {
+    headers: { Authorization: "Bearer " + access },
+  });
+  const versions = (await saved.json()).versions;
+  const responses = versions.find((v) => v.version_no === 2).supplemental_inputs
+    .responses;
+  expect(responses["funding.expected_cost"].value).toBe(300000);
+  expect(responses["funding.available_budget"].value).toBe(0);
+  expect(responses["funding.blocking_next_step"].value).toBe(true);
+  expect(responses["technical_validation.tested"].value).toBe(false);
+  expect(responses["market_validation.validated"].answer_status).toBe(
+    "UNANSWERED",
+  );
+  expect(responses["market_validation.first_customer"]).toBeUndefined();
+  expect(responses["market_validation.price_is_core"].value).toBe(true);
+  expect(responses["market_validation.price_validated"].value).toBe(false);
+  expect(responses.program_opt_in.value).toBe(true);
+  const confirmed = versions.find((v) => v.version_no === 2).supplemental_inputs
+    .confirmed_fields;
+  expect(confirmed).toContain("funding.available_budget");
+  expect(confirmed).not.toContain("market_validation.first_customer");
+  expect(confirmed).not.toContain("market_validation.validated");
   await page.getByRole("link", { name: "버전 비교" }).click();
   await expect(page.getByText("판매자 → 온라인 브랜드")).toBeVisible();
   await expect(page.getByText(/최종 보고서가 필요/)).toBeVisible();
@@ -395,4 +514,70 @@ test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", 
   await button("글 삭제").click();
   await expect(page).toHaveURL("/community");
   await expect(page.locator(".empty-state")).toBeVisible();
+});
+
+test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서", async ({ page }) => {
+  test.setTimeout(60000);
+  const username = "async_" + Date.now();
+  const res = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      nickname: "테스터",
+      startup_stage: "EARLY",
+      password1: password,
+      password2: password,
+    },
+  });
+  const { access, refresh } = await res.json();
+  const created = await page.request.post("/api/v1/ideas/", {
+    headers: { Authorization: "Bearer " + access },
+    data: {
+      title: "문의 도우미",
+      solution_summary: "분류 서비스",
+      problem_statement: "반복 문의",
+      target_customer: "판매자",
+      preparation_stage: "IDEA",
+      has_funding_need: false,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    refresh,
+  );
+  await page.goto("/ideas/" + id);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+
+  const sent = page.waitForResponse("**/ideas/*/analyze/");
+  await button("분석 시작").click();
+  expect((await sent).status()).toBe(202);
+  await expect(page.locator(".job-stages li")).toHaveCount(5);
+  await page.getByRole("link", { name: /내 평가 내역/ }).click();
+  await expect(page.locator(".idea-card progress")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".job-count")).toHaveText("● 1");
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByRole("link", { name: "커뮤니티", exact: true }).click();
+  await expect(page.locator(".job-notices")).toContainText(
+    "분석이 완료되었어요",
+    { timeout: 20000 },
+  );
+  await expect(page).toHaveURL("/community");
+  await page.locator(".job-notices a").click();
+  await expect(page.locator("main h1")).toContainText("문의 도우미");
+  await expect(page.getByText("종합점수 보류", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await expect(page.locator(".job-count")).toHaveCount(0);
 });

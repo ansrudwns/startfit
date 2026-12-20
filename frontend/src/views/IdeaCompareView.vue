@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { api, apiError } from "../api/client";
 import { usePreview } from "../composables/usePreview";
+import { evidenceFields } from "../data/evidence";
 import { interview } from "../data/interview";
 import { stages } from "../data/profile";
 import IdeaSkeleton from "../components/IdeaSkeleton.vue";
@@ -28,6 +29,20 @@ const riskNames = {
 const productStages = interview.find(
   (f) => f.key === "preparation_stage",
 ).choices;
+const severity = {
+  NO_GAP_FOUND: "공백 없음",
+  HIGH: "높음",
+  MEDIUM: "중간",
+  LOW: "낮음",
+  NEEDS_REVIEW: "미확인",
+};
+const transition = {
+  IMPROVED: "완화",
+  WORSENED: "악화",
+  RESOLVED: "해소",
+  UNCHANGED: "유지",
+  NEEDS_REVIEW: "판단 보류",
+};
 const riskReady = computed(
   () =>
     result.value.base_version.high_risk_count != null &&
@@ -55,18 +70,21 @@ function show(key, value) {
     const labels = {
       has_mvp: "MVP",
       has_funding_need: "자금 지원",
+      "funding.currency": "통화",
       "funding.estimated_cost": "예상 비용",
       "funding.available_budget": "확보 예산",
     };
     const statuses = { NONE: "없음", UNKNOWN: "미확인", UNANSWERED: "미응답" };
     const lines = Object.entries(value.responses || {}).map(
       ([name, answer], idx) => {
-        const label = labels[name] || "보완 답변 " + (idx + 1);
+        const field = evidenceFields.find((f) => f.key === name);
+        const label = field?.label || labels[name] || "보완 답변 " + (idx + 1);
         const v = answer.value;
         const text =
           statuses[answer.answer_status] ??
+          field?.choices?.[v] ??
           (typeof v === "boolean"
-            ? show(name, v)
+            ? (field?.choices?.[v ? "YES" : "NO"] ?? show(name, v))
             : typeof v === "number" && name.startsWith("funding.")
               ? v.toLocaleString("ko-KR") + "원"
               : typeof v === "string" && !/^[A-Z_]+$/.test(v)
@@ -231,6 +249,14 @@ watch(() => [route.params.id, route.query.target, isPreview.value], load, {
             <dd>{{ names(result.removed_companies) }}</dd>
           </div>
           <template v-if="riskReady">
+            <div v-for="row in result.risk_changes || []" :key="row.risk_type">
+              <dt>{{ riskNames[row.risk_type] || row.risk_type }}</dt>
+              <dd>
+                {{ severity[row.before] }} → {{ severity[row.after] }} ({{
+                  transition[row.change]
+                }})
+              </dd>
+            </div>
             <div>
               <dt>고위험 항목</dt>
               <dd>

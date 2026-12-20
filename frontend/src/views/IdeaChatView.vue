@@ -5,7 +5,8 @@ import { useWorkspaceStore } from "../stores/workspace";
 import { api, apiError } from "../api/client";
 import { usePreview } from "../composables/usePreview";
 import { blankDraft } from "../data/preview";
-import { interview } from "../data/interview";
+import { interview as basic } from "../data/interview";
+import { evidenceFields, invalidateEvidence } from "../data/evidence";
 import AppIcon from "../components/common/AppIcon.vue";
 
 import { useIdeaDraft } from "../composables/useIdeaDraft";
@@ -24,6 +25,7 @@ const loading = ref(isEdit);
 const loadError = ref("");
 const showDrafts = ref(!isEdit);
 const answered = reactive(new Set());
+const touched = new Set();
 const summary = ref("");
 const { state, failure, conflict, restore, flush, submit, unsaved } =
   useIdeaDraft();
@@ -31,9 +33,14 @@ const router = useRouter();
 const workspace = useWorkspaceStore();
 const { isPreview } = usePreview();
 const draft = reactive(blankDraft());
+const interview = computed(() => [
+  ...basic,
+  ...evidenceFields.filter((f) => !f.when || f.when(draft)),
+]);
+const savedInputs = ref({});
 const step = ref(0);
 const editing = ref(null);
-const current = computed(() => interview[editing.value ?? step.value]);
+const current = computed(() => interview.value[editing.value ?? step.value]);
 const initial = computed(() => !answered.size && editing.value === null);
 const input = ref("");
 const error = ref("");
@@ -64,7 +71,7 @@ async function prepareQuestions() {
     personalized.value = data.questions || {};
     if (editing.value !== null || isEdit || initial.value || !auth.user) return;
     summary.value = data.summary || "";
-    for (const field of interview.slice(1, 6)) {
+    for (const field of interview.value.slice(1, 6)) {
       const value = data.inputs?.[field.key];
       if (
         !answered.has(field.key) &&
@@ -96,17 +103,26 @@ function body() {
     draft,
     answered,
     prompts,
-    version.value?.supplemental_inputs,
+    savedInputs.value,
     summary.value,
+    touched,
   );
 }
 function persist() {
   if (!isPreview.value && !isEdit) flush(body());
 }
 function advance() {
-  const index = interview.findIndex((f) => !answered.has(f.key));
-  step.value = index < 0 ? interview.length : index;
+  const index = interview.value.findIndex((f) => !answered.has(f.key));
+  step.value = index < 0 ? interview.value.length : index;
   ask();
+  if (restorePending()) return;
+  const reuse = {
+    "market_validation.first_customer": "target_customer",
+    "market_validation.problem": "problem_statement",
+    "technical_validation.core_function": "core_technology",
+  };
+  const original = reuse[current.value?.key];
+  if (original && !input.value) input.value = draft[original] || "";
 }
 async function resume(id) {
   loading.value = true;
@@ -134,17 +150,22 @@ async function resume(id) {
       }
       version.value = { ...source, title: data.title };
     } else restore(data);
+    savedInputs.value = source.supplemental_inputs || {};
     Object.assign(draft, restoreInputs(data.title, source));
     const conversation = isEdit ? source.conversation : data.conversation;
     const messages = conversation?.messages || [];
     let pos = 0;
-    for (const field of interview) {
+    for (const field of interview.value) {
       const key =
         { mvp_answer: "has_mvp", funding_answer: "has_funding_need" }[
           field.key
         ] || field.key;
       if (
-        (key === "title" ? data.title : key in source) &&
+        (field.evidence
+          ? field.key in draft
+          : key === "title"
+            ? data.title
+            : key in source) &&
         (field.optional || draft[field.key])
       ) {
         answered.add(field.key);
@@ -200,9 +221,23 @@ async function scrollToLatest() {
   });
   textbox.value?.focus({ preventScroll: true });
 }
-let pendingInput = "";
+// Keep unsent text local to its question, even when an edit reopens earlier steps.
+const pendingInputs = new Map();
+function restorePending() {
+  const key = current.value?.key;
+  if (!pendingInputs.has(key)) return false;
+  input.value = pendingInputs.get(key);
+  pendingInputs.delete(key);
+  return true;
+}
+function invalidateAnswers(key) {
+  for (const affected of invalidateEvidence(key, draft, answered)) {
+    pendingInputs.delete(affected);
+  }
+}
 function edit(index) {
-  pendingInput = input.value;
+  if (current.value && !current.value.choices)
+    pendingInputs.set(current.value.key, input.value);
   editing.value = index;
   input.value = current.value.choices ? "" : draft[current.value.key];
   error.value = "";
@@ -211,7 +246,8 @@ function edit(index) {
 function cancelEdit() {
   editing.value = null;
   error.value = "";
-  input.value = pendingInput;
+  input.value = "";
+  restorePending();
   scrollToLatest();
 }
 
@@ -219,9 +255,10 @@ async function answer(value) {
   const field = current.value;
   if (saving.value) return;
   value = value.trim();
-  const action = !initial.value && editing.value === null && command(value);
+  const action =
+    !initial.value && editing.value === null && command(value, interview.value);
   if (action) {
-    const target = interview[action.index];
+    const target = interview.value[action.index];
     if (
       !target ||
       !answered.has(target.key) ||
@@ -235,7 +272,10 @@ async function answer(value) {
     if (action.remove) {
       if (!confirm(target.label + " 답변을 삭제하고 다시 답할까요?")) return;
       answered.delete(target.key);
-      draft[target.key] = blankDraft()[target.key];
+      touched.add(target.key);
+      if (target.evidence) delete draft[target.key];
+      else draft[target.key] = blankDraft()[target.key];
+      invalidateAnswers(target.key);
       request?.abort();
       generating.value = false;
       summary.value = "";
@@ -256,6 +296,16 @@ async function answer(value) {
   if (!value && !field.optional) {
     error.value = "답변을 입력해 주세요.";
     return;
+  }
+  if (field.amount && value) {
+    if (
+      !/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(value) ||
+      !Number.isSafeInteger(Number(value.replaceAll(",", "")))
+    ) {
+      error.value = "금액은 0 이상의 원 단위 정수로 입력해 주세요.";
+      return;
+    }
+    value = String(Number(value.replaceAll(",", "")));
   }
   const firstTop = initial.value
     ? dock.value.getBoundingClientRect().top
@@ -283,8 +333,10 @@ async function answer(value) {
   }
   const changed = draft[field.key] !== value;
   draft[field.key] = value;
+  touched.add(field.key);
   answered.add(field.key);
   if (changed && editing.value !== null) {
+    invalidateAnswers(field.key);
     request?.abort();
     generating.value = false;
     summary.value = "";
@@ -302,12 +354,8 @@ async function answer(value) {
   )
     prepareQuestions();
   error.value = "";
-  if (editing.value !== null) {
-    editing.value = null;
-    input.value = pendingInput;
-  } else {
-    input.value = "";
-  }
+  editing.value = null;
+  input.value = "";
   advance();
   persist();
   await nextTick();
@@ -425,6 +473,10 @@ async function save() {
             </div>
           </template></template
         >
+        <p v-if="isEdit && copiedFrom && version" role="status" class="hint">
+          v{{ copiedFrom }}의 답변을 v{{ version.version_no }}에 복사해
+          저장했어요. 비용과 자격 정보가 지금도 같은지 확인해 주세요.
+        </p>
         <div v-if="current" class="guide latest" :key="current.key">
           <div>
             <span class="speaker">{{
@@ -450,11 +502,20 @@ async function save() {
         </div>
         <div v-else class="review">
           <p v-if="summary" class="hint">{{ summary }}</p>
-          <p v-if="isEdit && copiedFrom" role="status" class="hint">
-            v{{ copiedFrom }}의 답변을 v{{ version.version_no }}에 복사해
-            저장했어요. 비용과 자격 정보가 지금도 같은지 확인해 주세요.
-          </p>
           <h2>답변을 이렇게 정리했어요.</h2>
+          <p
+            v-if="
+              interview.some(
+                (f) =>
+                  f.evidence &&
+                  f.key !== 'program_opt_in' &&
+                  (!draft[f.key] || ['SKIP', 'UNKNOWN'].includes(draft[f.key])),
+              )
+            "
+            class="hint"
+          >
+            확인하지 못한 근거가 있으면 해당 영역과 종합점수는 보류될 수 있어요.
+          </p>
           <p class="hint">수정할 항목을 누르면 다시 답할 수 있어요.</p>
           <button
             v-for="(field, index) in interview"
@@ -565,8 +626,8 @@ async function save() {
         </button>
       </form>
       <p v-if="initial && !isPreview" class="footnote">
-        입력한 아이디어는 비공개로 자동저장돼요. AI가 질문을 준비하니 개인정보는
-        적지 마세요.
+        입력 내용은 비공개로 자동저장돼요. 질문 생성 시 첫 설명을, 분석 시
+        아이디어와 평가 근거를 외부 AI에 전달해요. 개인정보는 적지 마세요.
       </p>
       <p v-else-if="generating" class="footnote" role="status">
         아이디어에 맞는 질문을 준비하고 있어요…

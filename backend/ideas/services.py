@@ -44,7 +44,8 @@ def draft_questions(description, *, extract=False):
         for key in (*keys, "title"):
             value = raw.get(key)
             if (isinstance(value, str) and value.strip() and value in mask_contacts(description)
-                    and "[비공개]" not in value and len(value) <= {"title": 150, "revenue_model": 100}.get(key, 200)):
+                    and "[비공개]" not in value and "[REDACTED]" not in value
+                    and len(value) <= {"title": 150, "revenue_model": 100}.get(key, 200)):
                 inputs[key] = value.strip()
     summary = result.get("summary")
     return {"questions": questions, "inputs": inputs,
@@ -102,7 +103,27 @@ def _extract_high_risks(report) -> list[str] | None:
     return labels
 
 
-def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
+def _risk_changes(before, after):
+    """Only an explicit NO_GAP_FOUND can resolve a confirmed gap."""
+    levels = {"NO_GAP_FOUND": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3}
+    changes = []
+    for code in sorted(before.keys() | after.keys()):
+        old, new = before.get(code, "NEEDS_REVIEW"), after.get(code, "NEEDS_REVIEW")
+        if old not in levels or new not in levels:
+            change = "NEEDS_REVIEW"
+        elif old == new:
+            change = "UNCHANGED"
+        elif new == "NO_GAP_FOUND":
+            change = "RESOLVED"
+        elif levels[old] > levels[new]:
+            change = "IMPROVED"
+        else:
+            change = "WORSENED"
+        changes.append({"risk_type": code, "before": old, "after": new, "change": change})
+    return changes
+
+
+def _version_report_snapshot(idea_version):
     report = get_reusable_report(idea_version)
     if report is None or report.status != report.Status.COMPLETED:
         return (
@@ -114,11 +135,19 @@ def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
                 "top_company_names": [],
                 "high_risk_count": None,
             },
-            [],
+            [], {},
         )
 
     top_names = list(report.similar_companies.values_list("company__company_name", flat=True))
     high_risks = _extract_high_risks(report)
+    states = {}
+    if high_risks is not None:
+        for row in report.track_b_result.get("risk_assessments", []):
+            states[row["risk_type"]] = (
+                row["severity"] if row["status"] == "CONFIRMED_GAP" else row["status"]
+            )
+        for code in high_risks:
+            states.setdefault(code, "HIGH")
     return (
         {
             "version_no": idea_version.version_no,
@@ -128,7 +157,7 @@ def _version_report_snapshot(idea_version) -> tuple[dict, list[str]]:
             "top_company_names": top_names,
             "high_risk_count": len(high_risks) if high_risks is not None else None,
         },
-        high_risks or [],
+        high_risks or [], states,
     )
 
 
@@ -170,8 +199,8 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
                 }
             )
 
-    base_snap, base_high_risks = _version_report_snapshot(base_version)
-    target_snap, target_high_risks = _version_report_snapshot(target_version)
+    base_snap, _, base_states = _version_report_snapshot(base_version)
+    target_snap, target_high_risks, target_states = _version_report_snapshot(target_version)
 
     missing = [
         f"v{snap['version_no']}" for snap in (base_snap, target_snap) if snap["report_id"] is None
@@ -191,6 +220,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
             "score_delta": None,
             "added_companies": [],
             "removed_companies": [],
+            "risk_changes": None,
             "resolved_risks": [],
             "remaining_risks": [],
             "ai_diff_summary": f"입력 항목 {len(changed_fields)}개가 변경되었습니다. 분석 결과는 아직 비교할 수 없습니다.",
@@ -199,8 +229,9 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
         }
 
     risk_available = all(snap["high_risk_count"] is not None for snap in (base_snap, target_snap))
-    target_risk_set = set(target_high_risks)
-    resolved_risks = [risk for risk in base_high_risks if risk_available and risk not in target_risk_set]
+    changes = _risk_changes(base_states, target_states) if risk_available else None
+    resolved_risks = [row["risk_type"] for row in changes or []
+                      if row["before"] == "HIGH" and row["change"] == "RESOLVED"]
     remaining_risks = list(target_high_risks)
 
     if base_snap["overall_score"] is not None and target_snap["overall_score"] is not None:
@@ -226,7 +257,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
         if before_ai is not None:
             before_ai()
         risk_summary = (
-            f"해결된 고위험 리스크: {resolved_risks}, 잔여 고위험 리스크: {remaining_risks}"
+            f"서버 판정: {json.dumps(changes)}. RESOLVED만 해소입니다. 완화와 판단 보류를 해소로 설명하지 마세요."
             if risk_available else "리스크 비교 자료 없음. 리스크 해결이나 잔여 여부를 판단하지 마세요."
         )
         user_prompt = (
@@ -275,6 +306,7 @@ def compare_idea_versions(idea, base_version, target_version, *, use_ai: bool = 
         "score_delta": score_delta,
         "added_companies": added_companies,
         "removed_companies": removed_companies,
+        "risk_changes": changes,
         "resolved_risks": resolved_risks,
         "remaining_risks": remaining_risks,
         "ai_diff_summary": ai_diff_summary,

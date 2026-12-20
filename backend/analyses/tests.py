@@ -59,6 +59,9 @@ def _unit_vector(dim_weights):
 
 class TrackARecommendationTests(TestCase):
     def setUp(self):
+        self.ai04 = patch("analyses.services.report_builder.chat_json", return_value=None)
+        self.ai04.start()
+        self.addCleanup(self.ai04.stop)
         cache.clear()
         _EMBEDDING_MATRIX_CACHE.clear()
         self.temp_dir = TemporaryDirectory()
@@ -222,7 +225,8 @@ class TrackARecommendationTests(TestCase):
             candidate_threshold=0.35,
         )
         self.assertEqual(result.scoring_mode, "tfidf_fallback")
-        self.assertTrue(len(result.matches) >= 3)
+        self.assertEqual(len(result.matches), min(5, result.eligible_count))
+        self.assertTrue(all(c.similarity_score >= 0.35 for c in result.matches))
         self.assertIsNone(result.matches[0].score_breakdown["embedding"])
         top_names = [m.company.company_name for m in result.matches]
         self.assertIn("리뷰메이트", top_names)
@@ -279,9 +283,9 @@ class TrackARecommendationTests(TestCase):
             self.assertEqual(res_create.status_code, 201)
             body = res_create.json()
             self.assertFalse(body["cached"])
-            self.assertEqual(body["status"], "TRACK_A_COMPLETED")
-            self.assertEqual(body["track_b_status"], "NOT_STARTED")
-            self.assertFalse(body["is_fallback"])
+            self.assertEqual(body["status"], "COMPLETED")
+            self.assertEqual(body["track_b_status"], "COMPLETED")
+            self.assertTrue(body["is_fallback"])  # AI-04 offline
             self.assertEqual(body["company_scoring_mode"], "hybrid")
             self.assertEqual(body["similar_company_count"], 5)
             report_id = body["report_id"]
@@ -295,7 +299,7 @@ class TrackARecommendationTests(TestCase):
             )
             self.assertEqual(res_cached.status_code, 200)
             self.assertTrue(res_cached.json()["cached"])
-            self.assertEqual(res_cached.json()["status"], "TRACK_A_COMPLETED")
+            self.assertEqual(res_cached.json()["status"], "COMPLETED")
             self.assertEqual(res_cached.json()["report_id"], report_id)
             self.assertEqual(mock_embed.call_count, 1)
 
@@ -785,3 +789,186 @@ class TrackARecommendationTests(TestCase):
         )
         res = _build_discontinuation_reason(closed_company, [prevention_news])
         self.assertEqual(res["status"], "unverified")
+
+
+    def _offline_report(self):
+        return run_idea_analysis(
+            self.version, use_live_embedding=False, use_external_apis=False, use_ai_comparison=False,
+        )[0]
+
+    def test_pipeline_retries_same_snapshot_and_protects_completed_results(self):
+        original = self._offline_report()
+        client = APIClient()
+        client.force_authenticate(user=self.owner)
+        url = f"/api/v1/ideas/{self.idea.pk}/analyze/"
+        with patch("analyses.track_b.storage.calculate_saved_report", side_effect=RuntimeError("private")):
+            failure = client.post(url, {}, format="json")
+        self.assertEqual(failure.status_code, 503, failure.data)
+        self.assertNotIn("private", str(failure.data))
+        original.refresh_from_db()
+        self.assertEqual((original.status, original.track_b_status), ("TRACK_A_COMPLETED", "FAILED"))
+        with patch("analyses.services.orchestrator.fetch_external_evidence") as fetch:
+            response = client.post(url, {}, format="json")
+            fetch.assert_not_called()
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["report_id"], original.pk)
+        self.assertEqual(response.data["status"], "COMPLETED")
+        self.assertEqual(self.version.reports.count(), 1)
+        published = client.get(f"/api/v1/reports/{original.pk}/track-b/").data["result"]
+        self.assertEqual(published["component_status"]["final_report"], "COMPLETED")
+        self.assertEqual(published["source_report"]["status"], "COMPLETED")
+        detail = client.get(f"/api/v1/reports/{original.pk}/")
+        self.assertTrue(detail.data["result_is_current"])
+        self.assertEqual(len(detail.data["risk_assessments"]), 5)
+        self.assertIsNone(detail.data["overall_score"])
+        self.assertEqual(detail.data["track_a_handoff"], original.track_a_handoff)
+        self.assertEqual(detail.data["market_tech_analysis"]["ai04_status"], "fallback")
+        self.assertEqual(client.post(url, {}, format="json").status_code, 200)
+        self.assertEqual(client.post(f"/api/v1/reports/{original.pk}/track-b/",
+                                     {"force_refresh": True}, format="json").status_code, 409)
+
+    def test_pipeline_rejects_stale_snapshot_after_ai_and_resumes(self):
+        from analyses.services.report_builder import finalize_report
+        from analyses.track_b.storage import TrackBConflict, store_saved_report
+        original = self._offline_report()
+
+        def recompute(*args, **kwargs):
+            store_saved_report(original.pk, requester_id=self.owner.pk, force_refresh=True,
+                               programs_requested=True)
+            return None
+
+        with patch("analyses.services.report_builder.chat_json", side_effect=recompute):
+            with self.assertRaises(TrackBConflict):
+                finalize_report(original, requester_id=self.owner.pk)
+        original.refresh_from_db()
+        self.assertEqual(original.status, "TRACK_A_COMPLETED")
+        self.assertEqual(original.track_b_status, "COMPLETED")
+        final = finalize_report(original, requester_id=self.owner.pk)
+        self.assertEqual(final.status, "COMPLETED")
+        self.assertEqual(final.pk, original.pk)
+
+    def test_ai04_uses_only_server_sources_and_task_titles(self):
+        from analyses.services.report_builder import finalize_report
+        original = self._offline_report()
+
+        def draft(system, raw, **kwargs):
+            payload = json.loads(raw)
+            self.assertNotIn("applicant_context", raw)
+            self.assertNotIn("idea_embedding", raw)
+            self.assertEqual(kwargs["model"], "gpt-4o")
+            ref = next(iter(payload["VERIFIED_FACT"]))
+            return {"executive_summary": "검토 요약", "overall_score": 100,
+                    "score_breakdown": {"market": 100},
+                    "verified_facts": [{"source_ref": "program:999999", "text": "허위"}],
+                    "evaluation_rationale": [
+                        {"criterion": "market", "source_ref": "program:999999", "impact": "긍정"},
+                        {"criterion": "differentiation", "source_ref": ref, "fact": "허위", "impact": "중립"}],
+                    "risk_interpretations": [{"risk_type": "INVALID", "hypothesis_detail": "허위"}],
+                    "roadmap_summary": [{"task_key": "unknown", "task": "허위", "phase": "1개월"}]}
+
+        with patch("analyses.services.report_builder.chat_json", side_effect=draft):
+            final = finalize_report(original, requester_id=self.owner.pk)
+        self.assertEqual(final.executive_summary, "검토 요약")
+        self.assertIsNone(final.overall_score)
+        self.assertNotIn("허위", str([final.evaluation_rationale, final.market_tech_analysis, final.roadmap_summary]))
+        self.assertNotIn("program:999999", str(final.evaluation_rationale))
+        self.assertTrue(any(r.get("impact") == "중립" and r.get("source_ref") for r in final.evaluation_rationale))
+
+
+    def test_async_analysis_owned_progress_retry_and_cache(self):
+        from analyses import jobs
+        from analyses.models import AnalysisJob
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        url = f"/api/v1/ideas/{self.idea.pk}/analyze/"
+        headers = {"HTTP_PREFER": "respond-async"}
+        with patch("analyses.jobs.schedule") as schedule:
+            with self.captureOnCommitCallbacks(execute=True):
+                first = client.post(url, {}, format="json", **headers)
+            self.assertEqual(first.status_code, 202, first.data)
+            pk = first.data["job_id"]
+            schedule.assert_called_once_with(pk)
+            self.assertEqual(client.post(url, {}, format="json", **headers).data["job_id"], pk)
+            self.assertEqual(client.post(url, {}, format="json").status_code, 409)
+            self.assertEqual(client.delete(f"/api/v1/ideas/{self.idea.pk}/").status_code, 409)
+            client.force_authenticate(self.other)
+            self.assertEqual(client.get("/api/v1/analysis-jobs/").data, [])
+            client.force_authenticate(self.owner)
+            self.assertEqual(client.get("/api/v1/analysis-jobs/").data[0]["status"], "QUEUED")
+        with patch("analyses.jobs.run_idea_analysis", side_effect=RuntimeError("test")):
+            jobs.execute(pk)
+        self.assertEqual(client.get("/api/v1/analysis-jobs/").data[0]["status"], "FAILED")
+        retry = client.post(url, {}, format="json", **headers)
+        self.assertEqual(retry.status_code, 202)
+        self.assertNotEqual(pk, retry.data["job_id"])
+        seen = []
+        def local(version, *, progress, **kwargs):
+            def record(stage):
+                progress(stage)
+                seen.append(AnalysisJob.objects.get(version=version).stage)
+            return run_idea_analysis(version, progress=record, use_live_embedding=False,
+                                     use_external_apis=False, use_ai_comparison=False, **kwargs)
+        with patch("analyses.jobs.run_idea_analysis", side_effect=local):
+            jobs.execute(retry.data["job_id"])
+            jobs.execute(retry.data["job_id"])
+        self.assertEqual(seen, ["COMPANIES", "MARKET"])
+        done = client.get("/api/v1/analysis-jobs/").data[0]
+        self.assertEqual(done["status"], "COMPLETED", done)
+        self.assertEqual(done["report_id"], self.version.reports.get().pk)
+        cached = client.post(url, {}, format="json", **headers)
+        self.assertEqual(cached.status_code, 200)
+        self.assertTrue(cached.data["cached"])
+        failed = client.post(url, {"force_refresh": True}, format="json", **headers)
+        with patch("analyses.jobs.run_idea_analysis", side_effect=RuntimeError("refresh")):
+            jobs.execute(failed.data["job_id"])
+        pending = client.post(url, {}, format="json", **headers)
+        self.assertEqual(pending.status_code, 202)
+        self.assertTrue(AnalysisJob.objects.get(pk=pending.data["job_id"]).force_refresh)
+        self.assertEqual(self.version.reports.get().pk, done["report_id"])
+
+
+class AIPrivacyTests(TestCase):
+    @patch.dict("os.environ", {"GMS_API_KEY": "test-only"})
+    @patch("analyses.services.ai_client.OpenAI")
+    def test_chat_and_embedding_mask_sensitive_text_without_breaking_json(self, client):
+        from analyses.services.ai_client import chat_json, get_text_embedding
+        text = "010-1234-5678 000101-3123456 test@example.org https://example.org/path"
+        request = json.dumps({"text": text, "field": "유지"}, ensure_ascii=False)
+        chat = client.return_value.chat.completions.create
+        chat.return_value.choices[0].message.content = "{}"
+        chat_json("system", request)
+        masked = json.loads(chat.call_args.kwargs["messages"][1]["content"])
+        self.assertEqual(masked, {"text": " ".join(["[REDACTED]"] * 4), "field": "유지"})
+        embed = client.return_value.embeddings.create
+        embed.return_value.data[0].embedding = [1.0] * 512
+        get_text_embedding(text)
+        self.assertEqual(embed.call_args.kwargs["input"], masked["text"])
+
+
+class EvaluationPolicyTests(TestCase):
+    def test_five_weights_hold_and_explicit_none(self):
+        from analyses.services.evaluation import evaluate
+        from analyses.track_b.risks import TITLES
+        a = {"idea": {"revenue_model": "월 구독"}}
+        rows = {key: {"risk_type": key, "status": "NO_GAP_FOUND", "severity": None,
+                      "evidence_fact": "근거", "evidence_refs": [], "missing_evidence": []} for key in TITLES}
+        rows["COMPETITION_OVERLAP"].update(status="CONFIRMED_GAP", severity="HIGH")
+        rows["TECH_VALIDATION_GAP"].update(status="CONFIRMED_GAP", severity="LOW")
+        rows["FUNDING_GAP"].update(status="CONFIRMED_GAP", severity="MEDIUM")
+        answers = {"has_mvp": {"answer_status": "ANSWERED", "value": True},
+                   "market_validation.price_is_core": {"answer_status": "ANSWERED", "value": True},
+                   "market_validation.price_validated": {"answer_status": "NONE", "value": None}}
+        b = {"input_snapshot": {"responses": answers}, "risk_assessments": list(rows.values())}
+        scores, total, _ = evaluate(a, b)
+        self.assertEqual(scores, {"market": 100, "differentiation": 62.5, "tech_readiness": 75,
+                                  "business_model": 50, "execution_readiness": 75})
+        self.assertEqual(total, 74)
+        answers["has_mvp"] = {"answer_status": "NONE", "value": None}
+        self.assertEqual(evaluate(a, b)[0]["execution_readiness"], 50)
+        answers["has_mvp"]["answer_status"] = "UNKNOWN"
+        scores, total, _ = evaluate(a, b)
+        self.assertIsNone(total)
+        self.assertIsNone(scores["execution_readiness"])
+        self.assertEqual(scores["market"], 100)
+        rows["TECH_DIFF_REVIEW"].update(status="NEEDS_REVIEW")
+        self.assertIsNone(evaluate(a, b)[0]["differentiation"])

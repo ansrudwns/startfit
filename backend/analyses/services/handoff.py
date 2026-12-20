@@ -244,8 +244,8 @@ def build_track_a_handoff(
             limitations.append("일부 또는 전체 KIPRIS 특허 조회가 지연·실패해 선행 특허 범위가 제한될 수 있습니다.")
     if scoring_mode == "tfidf_fallback":
         limitations.append("임베딩 API를 사용하지 못해 TF-IDF·태그·4축 중심의 대체 유사도(tfidf_fallback)로 계산했습니다.")
-    if recommendation_result.matches and recommendation_result.eligible_count < len(recommendation_result.matches):
-        limitations.append("기본 후보 기준(0.35) 이상 기업이 부족해 차순위 유사 후보를 함께 포함했습니다.")
+    if 0 < recommendation_result.scored_count and recommendation_result.eligible_count < 5:
+        limitations.append(f"유사도 0.35 이상인 기업이 {recommendation_result.eligible_count}곳이라 비교 범위가 제한돼요.")
     if not limitations:
         limitations.append("공개 기업 정보 및 외부 API 응답 범위 내의 사실만 반영했습니다.")
 

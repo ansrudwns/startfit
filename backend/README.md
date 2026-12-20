@@ -384,7 +384,7 @@ Track B 계산/저장 진입점에 patents의 개별 특허 계획을 연결했�
 
 patent_review_summary의 source_coverage_status는 COMPLETE/PARTIAL/UNAVAILABLE/NOT_REQUESTED, relevance_review_status는 COMPLETE/PARTIAL/NOT_STARTED입니다. 검색 실패의 search_unique_count=null을 0으로 바꾸지 않으며 로컬 fallback을 전체 검색 완료로 표시하지 않습니다. 제목·법적 상태·원문은 분석 당시 정보이며 최신 확인이 필요합니다.
 
-종합 실행에서 검토 근거가 있다면 store_saved_report(report_id, requester_id=사용자ID, patent_relevance=검토객체)를 서버 내부에서 호출합니다. 검토객체는 기존 items[{application_no,status,core_function,evidence_quote,comparison_basis,source_refs}] 형식입니다. 공개 POST 본문에는 추가하지 않습니다. 같은 원본/버전의 재계산에서는 저장한 검토를 재사용하고, 원본/버전 해시가 달라지면 이전 판정을 자동 상속하지 않습니다.
+종합 실행은 [특허 검토 서비스](analyses/services/patent_review.py)에서 수집 후보의 초록과 핵심 기능을 비교합니다. GMS가 선택한 구절 번호를 서버에서 원문에 연결합니다. 핵심 기능·근거가 없거나 외부 호출이 실패하면 미검토로 유지합니다. [판정 범위](../docs/policies/18_리스크_진단_정책.md#patent-scope)는 수집한 후보에 한정합니다. 검토 근거가 있다면 store_saved_report(report_id, requester_id=사용자ID, patent_relevance=검토객체)를 서버 내부에서 호출합니다. 검토객체는 기존 items[{application_no,status,core_function,evidence_quote,comparison_basis,source_refs}] 형식입니다. 공개 POST 본문에는 추가하지 않습니다. 같은 원본/버전의 재계산에서는 저장한 검토를 재사용하고, 원본/버전 해시가 달라지면 이전 판정을 자동 상속하지 않습니다.
 
 기존 초안 저장본은 다음 POST에서 새 계획 형식으로 보완하며, GET만으로 DB를 바꾸지 않습니다. 최종 COMPLETED 보고서는 자동 보완하지 않고 당시 저장본을 유지합니다. 옛 저장본에 특허 필드가 없다면 null로 내려 정상 0건으로 가장하지 않습니다.
 
@@ -469,3 +469,7 @@ GET /api/v1/reports/{report_id}/programs/{program_id}/
 5. P07/P10에서 추천 목록·선택 상세·기존 versions 응답 저장/재분석·완료 체크 API를 연결합니다.
 
 최종 게시 전 같은 코드의 전체 백엔드 378건 통과(추천/선택/응답 회귀 26건 포함), 마이그레이션 추가 변경 없음. 원래 DB의 다른 28개 테이블과 공고/벡터 134개 보존, 검수 HTML의 데스크톱/모바일 및 예시 3개를 확인했습니다. 프론트 소스는 이번 공유 범위에 변경이 없습니다. 실제 AI·최종 보고서·화면까지 포함한 제품 통합 검증은 경준의 연결 이후 공동 수행합니다.
+
+### 백그라운드 분석 사용
+
+`python manage.py migrate`로 analyses.0004를 적용한 뒤 Django 서버를 실행한다. 별도 큐 설치는 필요 없다. P06은 `Prefer: respond-async`로 분석을 요청하고 사용자별 `GET /api/v1/analysis-jobs/`를 조회한다. 서버가 구조화·Track A·Track B 저장·시범 채점·AI-04를 수행한다. 서버 프로세스 중단 시 실행 중이던 작업은 15분간 갱신이 없으면 상태 조회에서 실패로 전환된다. 재시도는 사용자 확인 후 진행한다. 외부 서비스가 없는 로컬 검증에서는 근거가 부족한 영역과 종합점수가 보류될 수 있다.

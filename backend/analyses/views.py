@@ -9,7 +9,9 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from analyses.models import AnalysisReport, SimilarCompanyMatch
+from analyses.models import AnalysisJob, AnalysisReport, SimilarCompanyMatch
+from analyses import jobs
+from analyses.track_b.storage import TrackBConflict
 from analyses.serializers import (
     AnalysisReportDetailSerializer,
     AnalysisReportSummarySerializer,
@@ -17,7 +19,9 @@ from analyses.serializers import (
     SimilarCompanyMatchSerializer,
     StructureRequestSerializer,
 )
-from analyses.services.orchestrator import get_reusable_report, run_idea_analysis
+from analyses.services.orchestrator import final_report_ready, get_reusable_report, run_idea_analysis
+from analyses.services.report_builder import finalize_report
+from analyses.track_b.api import result_payload
 from analyses.services.structurer import structure_idea_version
 from ideas.models import IdeaVersion, StartupIdea
 from ideas.validators import validate_stored_choices
@@ -47,6 +51,8 @@ class IdeaStructureView(APIView):
         )
         check_revision(idea_version, serializer.validated_data.get("revision", idea_version.revision))
         validate_stored_choices(idea_version)
+        if AnalysisJob.objects.filter(version=idea_version, status__in=jobs.ACTIVE).exists():
+            raise TrackBConflict("분석 진행 중에는 구조화를 다시 실행할 수 없어요.")
         super().check_throttles(request)
         result = structure_idea_version(idea_version)
         return Response(result, status=status.HTTP_200_OK)
@@ -77,13 +83,31 @@ class IdeaAnalyzeView(APIView):
             )
             check_revision(idea_version, serializer.validated_data.get("revision", idea_version.revision))
             validate_stored_choices(idea_version)
-            if force_refresh or get_reusable_report(idea_version) is None:
+            asynchronous = request.headers.get("Prefer") == "respond-async"
+            previous = AnalysisJob.objects.filter(version=idea_version)
+            jobs.expire(previous)
+            active = previous.filter(status__in=jobs.ACTIVE).first()
+            if active:
+                if not asynchronous:
+                    raise TrackBConflict("이 버전의 분석이 진행 중이에요.")
+                return Response(jobs.payload(active), status=202)
+            ready = final_report_ready(get_reusable_report(idea_version))
+            if ready and previous.filter(status="FAILED", force_refresh=True).exists():
+                # Retry a refresh that failed before a new Track A snapshot was written.
+                force_refresh = True
+            if force_refresh or not ready:
                 super().check_throttles(request)
                 if not idea_version.analysis_started_at:
                     idea_version.analysis_started_at = timezone.now()
                     idea_version.save(update_fields=["analysis_started_at"])
+                if asynchronous:
+                    job = jobs.enqueue(idea_version, force_refresh)
+                    return Response(jobs.payload(job), status=202)
 
         report, cached = run_idea_analysis(idea_version, force_refresh=force_refresh)
+        if not final_report_ready(report):
+            report = finalize_report(report, requester_id=request.user.pk)
+            cached = False
         summary = AnalysisReportSummarySerializer(report).data
         payload = {
             "report_id": summary["report_id"],
@@ -127,6 +151,17 @@ class AnalysisReportDetailView(RetrieveAPIView):
     serializer_class = AnalysisReportDetailSerializer
     permission_classes = [IsAuthenticated, IsIdeaOwner]
     lookup_url_kwarg = "report_id"
+
+    @transaction.atomic
+    def retrieve(self, request, *args, **kwargs):
+        report = self.get_object()
+        result = result_payload(report)
+        data = self.get_serializer(report).data
+        for key in ("result_available", "result_is_current", "risk_assessments",
+                    "risk_gaps", "recommendations", "program_recommendations",
+                    "patent_recommendations", "program_discovery_summary", "patent_review_summary"):
+            data[key] = result[key]
+        return Response(data)
 
 
 class AnalysisReportCompanyListView(ListAPIView):

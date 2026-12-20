@@ -128,13 +128,13 @@ class DraftTests(TestCase):
         self.assertEqual(structure.status_code, 200)
         offline = partial(run_idea_analysis, use_live_embedding=False,
                           use_external_apis=False, use_ai_comparison=False)
-        with patch("analyses.views.run_idea_analysis", side_effect=offline):
+        with patch("analyses.views.run_idea_analysis", side_effect=offline), patch("analyses.services.report_builder.chat_json", return_value=None):
             analysis = self.client.post(self.idea+"analyze/", params, format="json")
         self.assertEqual(analysis.status_code, 201, analysis.data)
-        self.assertEqual(analysis.data["status"], "TRACK_A_COMPLETED")
+        self.assertEqual(analysis.data["status"], "COMPLETED")
         version = IdeaVersion.objects.get()
         self.assertNotIn("원문", str(version.reports.get().track_a_handoff))
         self.assertIsNotNone(version.analysis_started_at)
         latest = self.client.get(self.idea).data["versions"][0]
-        self.assertEqual(latest["last_analysis_status"], "TRACK_A_COMPLETED")
-        self.assertIsNone(latest["latest_report_id"])
+        self.assertEqual(latest["last_analysis_status"], "COMPLETED")
+        self.assertEqual(latest["latest_report_id"], analysis.data["report_id"])

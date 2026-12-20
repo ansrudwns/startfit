@@ -22,7 +22,7 @@
 
 ## 2. 전체 ERD 다이어그램
 
-> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 아래는 목표 설계다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 ideas/0004에 반영됐으며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
+> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 분석 작업은 analyses/0004와 아래 Mermaid·DBML을 기준으로 하며 정적 그림은 작업 테이블 추가 전이다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 ideas/0004에 반영됐으며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
 
 ```mermaid
 %%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
@@ -38,6 +38,18 @@ erDiagram
 
     ideas_startupidea ||--o{ ideas_ideaversion : "has_versions"
 
+    ideas_ideaversion ||--o| analyses_analysisjob : "latest_job"
+    analyses_analysisreport |o--o{ analyses_analysisjob : "result"
+    analyses_analysisjob {
+        bigint id PK
+        bigint version_id FK,UK
+        int revision
+        bool force_refresh
+        string status
+        string stage
+        bigint report_id FK
+        datetime updated_at
+    }
     ideas_ideaversion ||--o{ analyses_analysisreport : "analyzed_by"
 
     datasets_startupcompany ||--o{ datasets_companysignal : "has_signals"
@@ -531,6 +543,10 @@ erDiagram
 
 ### 4.4 `analyses` 앱
 
+#### 버전별 최근 분석 작업 `analyses_analysisjob` (AnalysisJob)
+
+`id` PK, `version_id` UNIQUE FK(IdeaVersion, CASCADE), `revision`, `force_refresh`, `status`(QUEUED/RUNNING/COMPLETED/FAILED, 인덱스), `stage`(STRUCTURE/COMPANIES/MARKET/RISKS/REPORT), `report_id` nullable FK(AnalysisReport, SET_NULL), `updated_at`. 소유자는 버전의 아이디어로 확인한다. 같은 버전의 대기·실행 요청은 중복 생성하지 않고 재시도 시 종료된 작업만 교체한다. 기존 보고서 이력은 별도 보존한다.
+
 #### ⑨ `analyses_analysisreport` (`AnalysisReport`)
 | 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
 | --- | --- | --- | --- |
@@ -541,7 +557,7 @@ erDiagram
 | `track_a_handoff` | `JSONField` | `DEFAULT {}` | 같은 버전의 Track A 원본 |
 | `track_b_result` | `JSONField` | `DEFAULT {}` | 5개 판단·공고 검토/추천·입력/출처·저장 해시 스냅샷. {}는 미저장 |
 | `overall_score` | `IntegerField` / `INT` | `NULL` | 종합 사업성·준비도 점수. Track B 저장만으로 채우지 않음 |
-| `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 세부 항목 점수 (`market`, `differentiation`, `tech_readiness`, `funding_fit`) |
+| `score_breakdown` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 세부 항목 점수 (`market`, `differentiation`, `tech_readiness`, `business_model`, `execution_readiness`). 영역별 근거 부족 시 null |
 | `executive_summary` | `TextField` / `TEXT` | `NOT NULL` | 보고서 핵심 요약 |
 | `market_tech_analysis` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT {}` | 시장·기술 분석 결과 (Fact vs Hypothesis 구조 포함) |
 | `evaluation_rationale` | `JSONField` / `JSON` | `NOT NULL`, `DEFAULT []` | 평가 근거 목록 (근거 유형, 출처, 설명) |
@@ -650,7 +666,7 @@ erDiagram
 
 1. **초안 전환** — 소유자와 revision을 확인하고 필수값을 검증한다. 아이디어에 제목을, v1에 입력·대화 원문·요약을 저장하고 source_draft_id를 기록한 뒤 같은 트랜잭션에서 해당 초안을 삭제한다. 실패 시 전체 롤백한다. 다른 초안은 유지한다. 분석은 커밋 후 시작하며 분석 실패로 초안을 되살리지 않는다.
 2. **번호 발급** — 최초 등록 시 두 번호는 1이다. 동일 아이디어의 생성·삭제 요청은 직렬화한다. 발급 시 last_issued_version_no + 1을 사용해 버전을 저장하고 두 번호를 함께 갱신한다. (idea_id, version_no) 유일성을 유지한다. 삭제 시 해당 버전과 연결 보고서를 함께 제거하고 latest_version_no만 남은 최댓값으로 갱신한다. 마지막 하나는 전체 삭제 재확인 없이 지우지 않는다.
-3. **실행 경계** — 초안 질문, 저장, 필수값 검사, 구조화와 보완은 분석 실행 전이다. analyze 요청의 권한·입력·한도 검사를 통과해 실제 실행을 확정할 때 최초 시각을 기록하고 커밋한다. 이후 외부 호출 실패나 보고서 저장 롤백으로 이 시각을 지우지 않는다. 편집 요청은 같은 잠금 안에서 실행 여부와 revision을 다시 확인한다.
+3. **실행 경계** — 최초 분석 접수 확정 시 `analysis_started_at`을 기록한다. 비동기 작업은 작업 등록과 같은 트랜잭션에서 기록하며, 접수 거절 시 새로 기록하지 않는다. 외부 호출 실패나 보고서 저장 실패로 이 시각을 지우지 않는다. 편집 시 같은 잠금 안에서 실행 여부와 revision을 검사한다. [입력 정책 4절](policies/19_창업자_아이디어_입력_정책.md#version-boundary)
 4. **기존 데이터 이관 설계** — 새 필드를 추가한 뒤 현재 최신 번호와 남은 버전 번호 중 최댓값 이상으로 마지막 발급 번호를 초기화한다. 과거 발급 이력이 더 크면 해당 값을 우선한다. 기존 보고서가 있는 버전은 최초 보고서 시각을 실행 시각의 대체값으로 사용한다. 결과 없이 실패한 과거 실행은 확인 가능한 기록을 대조하고 불명확한 이력은 이관 전에 검토한다. 기존 입력과 보고서는 덮어쓰지 않는다.
 
 [초안·버전 API 명세](./04_API_명세서.md#draft-version-contract)에서 요청과 오류 처리를 정의한다.

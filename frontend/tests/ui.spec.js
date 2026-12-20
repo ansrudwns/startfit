@@ -14,6 +14,7 @@ test("비로그인 사용자의 비공개 화면은 로그인으로 안내한다
 test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복귀한다", async ({
   page,
 }) => {
+  await page.route("**/api/v1/analysis-jobs/", (r) => r.fulfill({ json: [] }));
   let revision = 0;
   await page.route("**/api/v1/ideas/drafts/**", (route) => {
     const request = route.request();
@@ -77,6 +78,117 @@ test("빌드에서는 preview 쿼리로 인증을 우회하지 못한다", async
 });
 
 test.describe("개발 전용 화면 검수", () => {
+  test.describe("답변 수정 중 임시 입력", () => {
+    const click = (page, name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const box = (page, name) =>
+      page.getByRole("textbox", { name, exact: true });
+    async function send(page, name, value) {
+      const input = box(page, name);
+      await input.fill(value);
+      await input.press("Enter");
+    }
+    test.beforeEach(async ({ page }) => {
+      await page.goto("/?preview=1");
+      await page.getByRole("link", { name: "시작하기" }).click();
+      await send(page, "평가할 아이디어", "판매자 문의 분류 서비스");
+      await send(page, "아이디어 이름", "분류 도우미");
+      await send(page, "목표 고객", "판매자");
+      await send(page, "해결하려는 문제", "반복 문의");
+      await send(page, "핵심 기능·기술", "문의 유형 분류");
+      await click(page, "건너뛰기");
+      await click(page, "아이디어 단계");
+      await click(page, "나중에 답할게요");
+      await click(page, "지원이 필요해요");
+    });
+
+    async function budget(page) {
+      await click(page, "건너뛰기");
+      await click(page, "건너뛰기");
+      await send(page, "다음 준비 목표", "개발");
+      await send(page, "예산 기간", "1개월");
+      await send(page, "비용 용도", "인건비");
+    }
+
+    test("가용 예산이 기간 변경 후 예상 비용으로 옮겨가지 않는다", async ({
+      page,
+    }) => {
+      await budget(page);
+      await send(page, "예상 비용", "500,000");
+      await box(page, "가용 예산").fill("120000");
+      await click(page, "예산 기간 수정");
+      await send(page, "예산 기간", "3개월");
+      await expect(box(page, "예상 비용")).toHaveValue("");
+      await send(page, "예상 비용", "900000");
+      await expect(box(page, "가용 예산")).toHaveValue("");
+      await send(page, "가용 예산", "0");
+      await expect(
+        page.getByRole("group", { name: "자금 부족 영향" }),
+      ).toBeVisible();
+    });
+
+    test("수정 취소·동일 답변·무관한 수정은 작성 중 금액을 유지하고 용도 변경은 초기화한다", async ({
+      page,
+    }) => {
+      await budget(page);
+      const cost = box(page, "예상 비용");
+      await cost.fill("120,000");
+      await click(page, "예산 기간 수정");
+      await box(page, "예산 기간").fill("2개월");
+      await click(page, "취소");
+      await expect(cost).toHaveValue("120,000");
+      await click(page, "예산 기간 수정");
+      await send(page, "예산 기간", "1개월");
+      await expect(cost).toHaveValue("120,000");
+      await click(page, "아이디어 이름 수정");
+      await send(page, "아이디어 이름", "새 도우미");
+      await expect(cost).toHaveValue("120,000");
+      await click(page, "비용 용도 수정");
+      await send(page, "비용 용도", "홍보비");
+      await expect(cost).toHaveValue("");
+    });
+
+    test("앞선 질문이 다시 열리면 기술 답변을 고객 질문에 복원하지 않는다", async ({
+      page,
+    }) => {
+      await click(page, "네");
+      await expect(box(page, "첫 고객군")).toHaveValue("판매자");
+      await send(page, "첫 고객군", "1인 판매자");
+      await send(page, "검증할 문제", "문의 처리 지연");
+      await click(page, "건너뛰기");
+      await click(page, "네");
+      await box(page, "시험 대상 기능").fill("기술 답변 작성 중");
+      await click(page, "첫 고객군 수정");
+      await send(page, "첫 고객군", "해외 판매자");
+      await expect(box(page, "검증할 문제")).toHaveValue("반복 문의");
+      await send(page, "검증할 문제", "다국어 문의");
+      await click(page, "건너뛰기");
+      await expect(box(page, "시험 대상 기능")).toHaveValue(
+        "기술 답변 작성 중",
+      );
+    });
+
+    test("모바일에서 자금 질문을 숨겼다 다시 열어도 이전 금액은 사라진다", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await budget(page);
+      await send(page, "예상 비용", "300000");
+      await box(page, "가용 예산").fill("200000");
+      await click(page, "자금 지원 필요 여부 수정");
+      await click(page, "아직 필요한 비용을 계산해보지 않았어요");
+      await click(page, "자금 지원 필요 여부 수정");
+      await click(page, "지원이 필요해요");
+      await expect(box(page, "다음 준비 목표")).toHaveValue("");
+      await send(page, "다음 준비 목표", "시험");
+      await send(page, "예산 기간", "2개월");
+      await send(page, "비용 용도", "재료비");
+      await expect(box(page, "예상 비용")).toHaveValue("");
+      await send(page, "예상 비용", "400000");
+      await expect(box(page, "가용 예산")).toHaveValue("");
+    });
+  });
+
   test("검수용 마이페이지는 실제 프로필을 요청하지 않는다", async ({
     page,
   }) => {
@@ -145,6 +257,8 @@ test.describe("개발 전용 화면 검수", () => {
     await page
       .getByRole("button", { name: "아직 필요한 비용을 계산해보지 않았어요" })
       .click();
+    for (let i = 0; i < 3; i++)
+      await page.getByRole("button", { name: "건너뛰기" }).click();
     await expect(
       page.getByRole("heading", { name: "답변을 이렇게 정리했어요." }),
     ).toBeVisible();
@@ -153,6 +267,7 @@ test.describe("개발 전용 화면 검수", () => {
       .getByRole("textbox", { name: "목표 고객" })
       .fill("소규모 온라인 판매자");
     await page.getByRole("button", { name: "답변 보내기" }).click();
+    await page.getByRole("button", { name: "건너뛰기" }).click();
     await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
     await page.getByRole("button", { name: "검수용으로 저장" }).click();
     await expect(
@@ -241,6 +356,7 @@ test.describe("개발 전용 화면 검수", () => {
 });
 
 test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }) => {
+  await page.route("**/api/v1/analysis-jobs/", (r) => r.fulfill({ json: [] }));
   await page.route("**/accounts/token/refresh/", (r) =>
     r.fulfill({ json: { access: "test", refresh: "token" } }),
   );
@@ -280,7 +396,21 @@ test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }
         added_companies: ["새 기업"],
         removed_companies: [],
         remaining_risks: [],
-        resolved_risks: ["FUNDING_GAP"],
+        resolved_risks: [],
+        risk_changes: [
+          {
+            risk_type: "FUNDING_GAP",
+            before: "HIGH",
+            after: "MEDIUM",
+            change: "IMPROVED",
+          },
+          {
+            risk_type: "TECH_DIFF_REVIEW",
+            before: "LOW",
+            after: "NEEDS_REVIEW",
+            change: "NEEDS_REVIEW",
+          },
+        ],
         recommendation_changes: {
           added: ["고객 인터뷰"],
           removed: [],
@@ -300,6 +430,8 @@ test("최종 보고서 비교와 선택한 버전의 재분석", async ({ page }
   await expect(page.getByText("1건 → 0건")).toBeVisible();
   await expect(page.getByText("고객 인터뷰")).toBeVisible();
   await expect(page.getByText("자금 부족")).toBeVisible();
+  await expect(page.getByText("높음 → 중간 (완화)")).toBeVisible();
+  await expect(page.getByText("낮음 → 미확인 (판단 보류)")).toBeVisible();
   await page.getByLabel("기준 버전").selectOption("3");
   await expect(page.getByRole("button", { name: "비교하기" })).toBeDisabled();
   await page.getByLabel("기준 버전").selectOption("1");

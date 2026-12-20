@@ -109,6 +109,15 @@ class VersionInputSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         responses = attrs["supplemental_inputs"].get("responses", {})
+        from analyses.track_b.contracts import FIELDS, RiskInputError, response
+        for path, answer in responses.items():
+            group, _, name = path.partition(".")
+            kind = bool if path == "program_opt_in" else FIELDS.get(group, {}).get(name)
+            if kind is not None:
+                try:
+                    response({k: answer[k] for k in ("answer_status", "value")}, kind)
+                except RiskInputError:
+                    raise serializers.ValidationError({path: "보완 답변 형식을 확인해 주세요."})
         for field in ("funding.estimated_cost", "funding.available_budget"):
             amount = responses.get(field, {}).get("value")
             if amount is not None and (type(amount) is not int or amount < 0):

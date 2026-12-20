@@ -196,6 +196,8 @@ class VersionEditView(APIView):
                   .values_list("version_no", flat=True).first())
         if latest is None:
             raise Conflict("LAST_VERSION", "마지막 버전이에요. 아이디어 전체 삭제 여부를 확인해 주세요.")
+        if idea.versions.filter(pk=version.pk, analysis_job__status__in=["QUEUED", "RUNNING"]).exists():
+            raise Conflict("ANALYSIS_ACTIVE", "분석이 끝난 후 삭제해주세요.")
         version.delete()
         idea.latest_version_no = latest
         idea.save(update_fields=["latest_version_no", "updated_at"])

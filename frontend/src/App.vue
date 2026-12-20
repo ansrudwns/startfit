@@ -2,8 +2,17 @@
 import { usePreview } from "./composables/usePreview";
 import AppHeader from "./components/common/AppHeader.vue";
 import { useAuthStore } from "./stores/auth";
+import { watch, onUnmounted } from "vue";
+import { useAnalysisStore } from "./stores/analysis";
+const analysis = useAnalysisStore();
 const auth = useAuthStore();
 const { isPreview } = usePreview();
+watch(
+  () => (isPreview.value ? null : auth.user?.id),
+  (id) => analysis.reset(id),
+  { immediate: true, flush: "sync" },
+);
+onUnmounted(() => analysis.reset(null));
 </script>
 <template>
   <AppHeader />
@@ -27,6 +36,31 @@ const { isPreview } = usePreview();
           " /></Transition
     ></RouterView>
   </main>
+  <div class="job-notices" aria-live="polite">
+    <div class="panel" v-for="job in analysis.notices" :key="job.job_id">
+      <strong>{{ job.title }} v{{ job.version_no }}</strong>
+      <p>
+        {{
+          job.status === "COMPLETED"
+            ? "분석이 완료되었어요."
+            : "분석을 완료하지 못했어요."
+        }}
+      </p>
+      <RouterLink
+        class="text-link"
+        :to="
+          job.report_id
+            ? '/reports/' + job.report_id
+            : '/ideas/' + job.idea_id + '?version=' + job.version_no
+        "
+        @click="analysis.dismiss(job.job_id)"
+        >{{ job.report_id ? "보고서 보기" : "상세에서 다시 시도" }}</RouterLink
+      >
+      <button class="quiet-button" @click="analysis.dismiss(job.job_id)">
+        닫기
+      </button>
+    </div>
+  </div>
   <footer class="site-footer">
     <div class="container footer-inner">
       <span>StartFit</span>
@@ -35,3 +69,27 @@ const { isPreview } = usePreview();
     </div>
   </footer>
 </template>
+<style scoped>
+.job-notices {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  max-width: min(340px, calc(100vw - 32px));
+  max-height: 65vh;
+  overflow: auto;
+}
+.job-notices .panel {
+  padding: 18px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px #0006;
+}
+.job-notices p {
+  font-size: 14px;
+  margin: 6px 0;
+}
+.job-notices button {
+  margin-left: 18px;
+}
+</style>
