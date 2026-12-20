@@ -4,10 +4,12 @@ import logging
 from datasets.services.kipris_client import search_patents_multi
 from datasets.services.naver_hub_client import fetch_naver_news, fetch_naver_trend
 
+from .market import market_queries, news_queries, select_news
+
 logger = logging.getLogger(__name__)
 
 
-def _derive_queries(idea_version) -> tuple[list[str], list[str], str]:
+def _derive_queries(idea_version) -> tuple[list[str], list[str], list[str]]:
     sq = idea_version.search_queries if isinstance(idea_version.search_queries, dict) else {}
     kw = idea_version.structured_keywords if isinstance(idea_version.structured_keywords, dict) else {}
 
@@ -24,8 +26,8 @@ def _derive_queries(idea_version) -> tuple[list[str], list[str], str]:
         else:
             patent_queries = core_keywords[:2] or [idea_version.idea.title[:20]]
 
-    news_query = trend_queries[0] if trend_queries else idea_version.idea.title
-    return trend_queries, patent_queries, news_query
+    trend_queries = market_queries(core_keywords, trend_queries)
+    return trend_queries, patent_queries, news_queries(trend_queries)
 
 
 def fetch_external_evidence(idea_version, *, timeout: float = 3.5) -> dict:
@@ -35,9 +37,9 @@ def fetch_external_evidence(idea_version, *, timeout: float = 3.5) -> dict:
     trend_res = {"status": "error", "trend_snapshot": None, "sources": {}}
     news_res = {"status": "error", "items": [], "sources": {}}
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=3) as executor:
         trend_future = executor.submit(fetch_naver_trend, trend_queries, timeout=timeout)
-        news_future = executor.submit(fetch_naver_news, news_query, display=5, timeout=timeout)
+        news_futures = [executor.submit(fetch_naver_news, q, display=15, timeout=timeout) for q in news_query]
 
         # Execute KIPRIS DB-backed search on the main thread concurrently with NAVER HTTP calls
         try:
@@ -55,10 +57,14 @@ def fetch_external_evidence(idea_version, *, timeout: float = 3.5) -> dict:
         except Exception as exc:
             logger.warning("NAVER trend worker raised unexpectedly: %s", exc)
 
-        try:
-            news_res = news_future.result()
-        except Exception as exc:
-            logger.warning("NAVER news worker raised unexpectedly: %s", exc)
+        news_results = []
+        for future in news_futures:
+            try:
+                news_results.append(future.result())
+            except Exception as exc:
+                logger.warning("NAVER news worker failed: %s", type(exc).__name__)
+                news_results.append({"status": "error"})
+        news_res = select_news(news_results, trend_queries)
 
     merged_sources = {}
     merged_sources.update(trend_res.get("sources") or {})

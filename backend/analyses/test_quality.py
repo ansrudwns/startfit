@@ -1,0 +1,110 @@
+from unittest.mock import patch
+
+from django.test import SimpleTestCase
+
+from datasets.management.commands.enrich_startups import extract, supported
+from .services.market import market_queries, news_queries, select_news
+from .services.recommender import matching_tags
+from .services.report_language import clean_prose, fallback_summary, summary_text
+from .services.report_language import present_risk, report_guidance
+
+
+class MarketTests(SimpleTestCase):
+    def test_specific_queries_are_stable(self):
+        core = ["마감 할인", "카페", "서비스"]
+        queries = market_queries(core, ["지역 상점", "할인 서비스", "카페 할인", "보험"])
+        self.assertEqual(queries, ["카페 할인", "마감 할인", "카페"])
+        self.assertEqual(market_queries(core, queries), queries)
+        self.assertLessEqual(len(news_queries(queries)), 2)
+        self.assertEqual(news_queries(market_queries([], ["앱", "AI"])), [])
+
+    def test_news_filter_and_reindex_on_partial_failure(self):
+        items = [
+            ("선물세트 할인", "한식과 카페 등", "a"),
+            ("동네 쇼핑몰 개장", "서점과 카페", "b"),
+            ("카페 마감 할인 확대", "남은 재고", "c"),
+            ("마감 할인 카페", "", "c#dup"),
+            ("카페 마감 할인 확대", "", "d"),
+            ("카페 할인 도입", "", ""),
+        ]
+        ok = {"status": "ok", "items": [
+            {"source_ref": i, "title": t, "summary": s} for i, (t, s, _) in enumerate(items)
+        ], "sources": {i: {"source_url": "https://test.com/" + u if u else ""}
+                       for i, (_, _, u) in enumerate(items)}}
+        result = select_news([{"status": "timeout"}, ok], ["카페 할인", "동네 카페", "마감 할인"])
+        self.assertEqual([r["title"] for r in result["items"]], ["카페 마감 할인 확대"])
+        self.assertEqual(result["sources"], {"news:naver-1": ok["sources"][2]})
+        self.assertEqual(items[2][0], ok["items"][2]["title"])
+        self.assertEqual(select_news([], [])["status"], "not_requested")
+        self.assertEqual(select_news([{"status": "timeout"}], [])["status"], "timeout")
+
+
+class CompanyTests(SimpleTestCase):
+    @patch("datasets.management.commands.enrich_startups.chat_json")
+    def test_excerpts_are_checked_per_company(self, chat):
+        chat.return_value = {"1": ["점주", "비용", "재고 추적", "구독"], "2": ["없는 값"]}
+        self.assertEqual(extract({"1": "점주 재고 추적", "2": "비용 구독"}),
+                         {"1": ["점주", None, "재고 추적", None]})
+        self.assertFalse(supported("structured_bm", "인증", "인증"))
+        self.assertTrue(supported("structured_bm", "구독", "유료 구독"))
+        self.assertFalse(supported("structured_customer", "anyone", "anyone"))
+
+    def test_subsector_and_explicit_customer_tags(self):
+        tags = {"Commerce"}
+        target = matching_tags(tags, "카페 재고", "B2B")
+        self.assertEqual(target, matching_tags(tags, "B2B coffee inventory"))
+        self.assertEqual(target & matching_tags(tags, "gift cards"), tags)
+        self.assertEqual(tags, {"Commerce"})
+
+
+class ReportTests(SimpleTestCase):
+    def test_narrative(self):
+        for text in ("Track B가 실패", "TF-IDF로 검색", "GMS 오류", "company:123"):
+            self.assertFalse(clean_prose(text, {}))
+        self.assertEqual(clean_prose("고객 검증 필요", {}), "고객 검증 필요")
+
+    def test_display_keeps_internal_facts(self):
+        row = dict(risk_type="COMPETITION_OVERLAP", evidence_fact="ACTIVE", metrics={"n_active": 0})
+        self.assertIn("조사 범위", present_risk(row)["evidence_fact"])
+        self.assertEqual(row["evidence_fact"], "ACTIVE")
+
+    def test_scope_and_program_guidance_do_not_reorder(self):
+        b = {"program_recommendations": [5, 2], "risk_assessments": [
+            {"risk_type": "FUNDING_GAP", "status": "NEEDS_REVIEW"}]}
+        scores = dict(market=50, differentiation=75, tech_readiness=50,
+                      business_model=50, execution_readiness=None)
+        notes = " ".join(report_guidance({"idea": {"has_mvp": False},
+                         "company_search_summary": {"count": 0}}, b, scores))
+        for phrase in ("차별성이 입증", "업종", "자격", "비용"):
+            self.assertIn(phrase, notes)
+        self.assertEqual(b["program_recommendations"], [5, 2])
+        self.assertEqual(scores["differentiation"], 75)
+
+
+    def test_summary_requires_three_distinct_sentences_and_an_action(self):
+        valid = ("점주가 재고를 올려야 주민이 빵을 예약할 수 있습니다. "
+                 "주민이 실제로 수령하는지는 아직 확인하지 않았습니다. "
+                 "할인 상품을 등록하고 수령한 건을 기록하세요.")
+        self.assertEqual(summary_text(valid, {}), valid)
+        for invalid in (valid.split(". ")[0], valid.replace("점주가", "귀하의 점주가"),
+                        valid.replace("기록하세요.", "기록하는 것이 중요합니다."),
+                        valid.replace("주민이", "주민 100명이"), valid.replace("빵", "Track B")):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(summary_text(invalid, {}), "")
+
+    def test_unsupported_claims_and_generic_interpretations_are_omitted(self):
+        for text in ("경쟁사가 없습니다.", "매출이 20% 올랐습니다.", "직접적인 시장 수요 검증이 필요하다.",
+                     "귀하의 솔루션입니다.", "추가 테스트가 필요합니다.", "문제없이 작동할 수 있다.", None):
+            self.assertEqual(clean_prose(text, {}), "")
+        self.assertEqual(clean_prose("B2B 거래", {"target_customer": "B2B 고객"}), "B2B 거래")
+
+    def test_fallback_uses_confirmed_evidence_and_no_unsupported_program(self):
+        rows = [
+            {"risk_type": "FUNDING_GAP", "status": "NEEDS_REVIEW", "evidence_fact": "비용 미확인"},
+            {"risk_type": "TECH_VALIDATION_GAP", "status": "CONFIRMED_GAP", "evidence_fact": "필수 시험이 남았습니다."},
+        ]
+        self.assertIn("필수 시험이 남았습니다.", fallback_summary(rows))
+        self.assertIn("기록하세요", fallback_summary(rows))
+        self.assertIn("예산", fallback_summary(rows[:1]))
+        self.assertNotIn("부족", fallback_summary(rows[:1]))
+        self.assertNotIn("0건", fallback_summary([]))
