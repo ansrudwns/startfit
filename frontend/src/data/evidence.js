@@ -282,9 +282,11 @@ export function invalidateEvidence(key, draft, answered) {
   const clear = new Set(affected[key]);
   for (const field of evidenceFields) {
     if (clear.has(field.key) || (field.when && !field.when(draft))) {
+      clear.add(field.key);
       for (const child of affected[field.key] || []) clear.add(child);
       answered.delete(field.key);
       delete draft[field.key];
     }
   }
+  return clear;
 }

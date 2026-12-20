@@ -4,6 +4,76 @@ const password = "River!74928sun";
 const refresh = (page) =>
   page.evaluate(() => sessionStorage.getItem("startfit.refresh"));
 
+test("예산 기간 삭제 후 초안을 다시 열어도 이전 금액과 미전송 답변은 저장되지 않는다", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const username = "budget_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "예산테스터",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    (await signup.json()).refresh,
+  );
+  await page.goto("/ideas/new");
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const box = (name) => page.getByRole("textbox", { name, exact: true });
+  const send = async (name, value) => {
+    await box(name).fill(value);
+    await box(name).press("Enter");
+  };
+  await send("평가할 아이디어", "판매자 문의 분류 서비스");
+  await send("아이디어 이름", "예산 검증 도우미");
+  await send("목표 고객", "판매자");
+  await send("해결하려는 문제", "반복 문의");
+  await click("건너뛰기");
+  await click("건너뛰기");
+  await click("아이디어 단계");
+  await click("나중에 답할게요");
+  await click("지원이 필요해요");
+  await click("건너뛰기");
+  await click("건너뛰기");
+  await send("다음 준비 목표", "개발");
+  await send("예산 기간", "1개월");
+  await send("비용 용도", "개발비");
+  await send("예상 비용", "500000");
+  await box("가용 예산").fill("120000");
+  await click("예산 기간 수정");
+  await send("예산 기간", "2개월");
+  await expect(box("예상 비용")).toHaveValue("");
+  await send("예상 비용", "800000");
+  page.once("dialog", (dialog) => dialog.accept());
+  await send("가용 예산", "예산 기간 삭제");
+  await expect(box("예산 기간")).toHaveValue("");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  const resumed = page.waitForResponse("**/ideas/drafts/*/");
+  await page.getByRole("button", { name: /예산 검증 도우미/ }).click();
+  const draft = await (await resumed).json();
+  const answers = draft.inputs.supplemental_inputs.responses;
+  expect(answers["funding.purpose"].value).toBe("개발비");
+  for (const key of ["period", "expected_cost", "available_budget", "currency"])
+    expect(answers["funding." + key]).toBeUndefined();
+  expect(JSON.stringify(draft.conversation)).not.toMatch(
+    /120000|500000|800000/,
+  );
+  await send("예산 기간", "3개월");
+  await expect(box("예상 비용")).toHaveValue("");
+  await send("예상 비용", "900000");
+  await expect(box("가용 예산")).toHaveValue("");
+});
+
 test("가입과 로그인, 세션 복원, 로그아웃, 원래 보호 화면 복귀", async ({
   page,
 }) => {

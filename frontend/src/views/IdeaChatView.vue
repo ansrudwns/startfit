@@ -115,6 +115,7 @@ function advance() {
   const index = interview.value.findIndex((f) => !answered.has(f.key));
   step.value = index < 0 ? interview.value.length : index;
   ask();
+  if (restorePending()) return;
   const reuse = {
     "market_validation.first_customer": "target_customer",
     "market_validation.problem": "problem_statement",
@@ -220,9 +221,23 @@ async function scrollToLatest() {
   });
   textbox.value?.focus({ preventScroll: true });
 }
-let pendingInput = "";
+// Keep unsent text local to its question, even when an edit reopens earlier steps.
+const pendingInputs = new Map();
+function restorePending() {
+  const key = current.value?.key;
+  if (!pendingInputs.has(key)) return false;
+  input.value = pendingInputs.get(key);
+  pendingInputs.delete(key);
+  return true;
+}
+function invalidateAnswers(key) {
+  for (const affected of invalidateEvidence(key, draft, answered)) {
+    pendingInputs.delete(affected);
+  }
+}
 function edit(index) {
-  pendingInput = input.value;
+  if (current.value && !current.value.choices)
+    pendingInputs.set(current.value.key, input.value);
   editing.value = index;
   input.value = current.value.choices ? "" : draft[current.value.key];
   error.value = "";
@@ -231,7 +246,8 @@ function edit(index) {
 function cancelEdit() {
   editing.value = null;
   error.value = "";
-  input.value = pendingInput;
+  input.value = "";
+  restorePending();
   scrollToLatest();
 }
 
@@ -259,7 +275,7 @@ async function answer(value) {
       touched.add(target.key);
       if (target.evidence) delete draft[target.key];
       else draft[target.key] = blankDraft()[target.key];
-      invalidateEvidence(target.key, draft, answered);
+      invalidateAnswers(target.key);
       request?.abort();
       generating.value = false;
       summary.value = "";
@@ -320,7 +336,7 @@ async function answer(value) {
   touched.add(field.key);
   answered.add(field.key);
   if (changed && editing.value !== null) {
-    invalidateEvidence(field.key, draft, answered);
+    invalidateAnswers(field.key);
     request?.abort();
     generating.value = false;
     summary.value = "";
@@ -338,12 +354,8 @@ async function answer(value) {
   )
     prepareQuestions();
   error.value = "";
-  if (editing.value !== null) {
-    editing.value = null;
-    input.value = pendingInput;
-  } else {
-    input.value = "";
-  }
+  editing.value = null;
+  input.value = "";
   advance();
   persist();
   await nextTick();
