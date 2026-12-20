@@ -31,6 +31,26 @@ class CommunityApiTests(TestCase):
             tags=["AI/ML", "지원사업"],
         )
 
+    def test_shared_history_filters_before_pagination_and_excludes_revoked_posts(self):
+        url = "/api/v1/community/posts/"
+        params = {"shared": "true", "page_size": 1}
+        self.assertEqual(self.client.get(url, params).status_code, 401)
+        self.client.force_authenticate(self.author)
+        for author, summary in [(self.author, "첫 요약"), (self.author, "둘째 요약"),
+                                (self.other, "타인 요약"), (self.author, "")]:
+            CommunityPost.objects.create(
+                author=author, title="공유 테스트", content="본문", public_summary=summary,
+            )
+        first = self.client.get(url, params).data
+        self.assertEqual(first["count"], 2)
+        row = first["results"][0]
+        self.assertEqual(row["public_summary"], "둘째 요약")
+        second = self.client.get(url, {**params, "mine": "true", "page": 2}).data
+        self.assertEqual(second["results"][0]["public_summary"], "첫 요약")
+        self.client.patch(f"{url}{row['id']}/", {"public_summary": ""}, format="json")
+        self.assertEqual(self.client.get(url, params).data["count"], 1)
+        self.assertEqual(self.client.get(url, {"mine": "true"}).data["count"], 4)
+
     def test_only_explicit_summary_is_shared_and_can_be_removed(self):
         self.client.force_authenticate(self.author)
         url = "/api/v1/community/posts/"

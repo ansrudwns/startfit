@@ -481,6 +481,11 @@ test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", 
   await page.getByLabel("공개 요약").fill("회원용 요약");
   await button("등록").click();
   await expect(page.getByText("회원용 요약")).toBeVisible();
+  await page.goto("/mypage");
+  const activity = page.getByRole("region", { name: "내 활동" });
+  await button("공유한 요약").click();
+  await activity.getByRole("link", { name: /회원용 요약/ }).click();
+  await expect(page.locator("article h1")).toHaveText("팀원 구해요");
   await button("좋아요 0").click();
   await expect(button("좋아요 1")).toHaveAttribute("aria-pressed", "true");
   await button("북마크").click();
@@ -504,6 +509,12 @@ test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", 
   page.on("dialog", (dialog) => dialog.accept());
   await button("삭제").first().click();
   await expect(page.locator(".comment")).toHaveCount(0);
+  await page.goto("/mypage");
+  await button("공유한 요약").click();
+  await expect(activity).toContainText("현재 공유 중인 요약이 없어요.");
+  await button("작성한 글").click();
+  await activity.getByRole("link", { name: /모집 완료/ }).click();
+  await expect(page.locator("article h1")).toHaveText("모집 완료");
   await page.goto("/community");
   await page.getByLabel("북마크").check();
   await page.getByLabel("내 글", { exact: true }).check();
@@ -596,6 +607,16 @@ test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 
   ).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   const reportUrl = page.url();
+  await page.goto("/mypage");
+  const activity = page.getByRole("region", { name: "내 활동" });
+  await expect(
+    activity.getByRole("link", { name: /문의 도우미/ }),
+  ).toBeVisible();
+  await activity
+    .getByRole("button", { name: /문의 도우미 평가 보고서 이력/ })
+    .click();
+  await activity.getByRole("link", { name: /보고서 보기/ }).click();
+  await expect(page).toHaveURL(reportUrl);
   await page.getByRole("link", { name: "보고서 이력" }).click();
   await page
     .getByRole("button", { name: /문의 도우미 평가 보고서 이력/ })

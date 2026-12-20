@@ -584,6 +584,8 @@ Request 예시 (`POST`):
 
 목록은 `page` 기준 기본 12건이며 `count`, `next`, `previous`, `results`를 반환한다. `mine=true`, `bookmarked=true`, `sort=latest|likes`를 조합할 수 있다.
 
+P15 내 활동은 기존 `GET /ideas/`와 `GET /ideas/{id}/reports/`로 본인의 등록 아이디어와 아이디어별 분석 이력을 조회한다. 게시글 목록의 `mine=true`는 본인 작성 글 전체를 반환한다. `shared=true`는 `mine` 지정 여부와 관계없이 본인 글 중 `public_summary`가 비어 있지 않은 글만 페이지 분할 전에 선별한다. 공유 해제 시 다음 조회부터 제외한다.
+
 `public_summary`는 작성자가 직접 입력해 회원에게 공개하는 문자열이다. 비공개 아이디어·보고서 원문은 자동으로 가져오지 않는다. 생성 시 생략하면 빈 문자열, 수정 시 생략하면 기존 값 유지, 공유 해제 시 빈 문자열로 PATCH한다.
 
 #### 16. 게시글 상세·수정·삭제 / 좋아요·북마크 토글 / 댓글 API
