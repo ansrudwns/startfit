@@ -857,7 +857,7 @@ class TrackARecommendationTests(TestCase):
             self.assertNotIn("idea_embedding", raw)
             self.assertEqual(kwargs["model"], "gpt-4o")
             ref = next(iter(payload["VERIFIED_FACT"]))
-            return {"executive_summary": "검토 요약", "overall_score": 100,
+            return {"executive_summary": "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.", "overall_score": 100,
                     "score_breakdown": {"market": 100},
                     "verified_facts": [{"source_ref": "program:999999", "text": "허위"}],
                     "evaluation_rationale": [
@@ -868,7 +868,7 @@ class TrackARecommendationTests(TestCase):
 
         with patch("analyses.services.report_builder.chat_json", side_effect=draft):
             final = finalize_report(original, requester_id=self.owner.pk)
-        self.assertEqual(final.executive_summary, "검토 요약")
+        self.assertEqual(final.executive_summary, "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.")
         self.assertIsNone(final.overall_score)
         self.assertNotIn("허위", str([final.evaluation_rationale, final.market_tech_analysis, final.roadmap_summary]))
         self.assertNotIn("program:999999", str(final.evaluation_rationale))

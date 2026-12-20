@@ -22,6 +22,7 @@ from analyses.serializers import (
 from analyses.services.orchestrator import final_report_ready, get_reusable_report, run_idea_analysis
 from analyses.services.report_builder import finalize_report
 from analyses.track_b.api import result_payload
+from analyses.services.report_language import present_risk
 from analyses.services.structurer import structure_idea_version
 from ideas.models import IdeaVersion, StartupIdea
 from ideas.validators import validate_stored_choices
@@ -161,6 +162,8 @@ class AnalysisReportDetailView(RetrieveAPIView):
                     "risk_gaps", "recommendations", "program_recommendations",
                     "patent_recommendations", "program_discovery_summary", "patent_review_summary"):
             data[key] = result[key]
+        if data["risk_assessments"]:
+            data["risk_assessments"] = [present_risk(row) for row in data["risk_assessments"]]
         return Response(data)
 
 

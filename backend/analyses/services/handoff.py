@@ -153,7 +153,7 @@ def build_track_a_handoff(
         fact_desc = _non_empty(comp.one_liner) or _non_empty(comp.summary_ko) or comp.company_name
         verified_facts.append(
             {
-                "text": f"{comp.company_name}: {fact_desc} (운영 상태: {comp.operating_status})",
+                "text": f"{comp.company_name}: {fact_desc}",
                 "source_ref": comp_ref,
             }
         )
@@ -231,23 +231,25 @@ def build_track_a_handoff(
     limitations = []
     if external_evidence is None:
         limitations.append(
-            "현재 분석은 기업 데이터셋 기반 유사 기업 탐색 결과만 포함하며 네이버 트렌드·뉴스 및 KIPRIS 특허 조회는 미실행 상태입니다."
+            "공개된 기업 소개를 기준으로 비교했습니다. 검색 관심도와 뉴스, 특허는 이번 검토에 포함되지 않았습니다."
         )
     else:
         if trend_snapshot is not None:
             limitations.append("검색 관심도는 상대 지표이며 실제 매출이나 고객 수요 검증을 대신할 수 없습니다.")
         elif ext_status.get("naver_trend") in {"timeout", "error"}:
-            limitations.append("네이버 트렌드 API 조회 실패 또는 지연으로 검색 관심도 추이를 확인하지 못했습니다.")
+            limitations.append("이 기간의 검색 관심도는 확인하지 못했습니다.")
         if ext_status.get("naver_news") in {"timeout", "error"}:
-            limitations.append("네이버 뉴스 API 조회 실패 또는 지연으로 최신 시장 기사를 확인하지 못했습니다.")
+            limitations.append("최근 관련 기사를 확인하지 못했습니다.")
+        elif not market_news:
+            limitations.append("이번 조사에서 아이디어와 직접 연결할 기사를 확보하지 못했습니다.")
         if ext_status.get("kipris") in {"timeout", "error", "partial"}:
-            limitations.append("일부 또는 전체 KIPRIS 특허 조회가 지연·실패해 선행 특허 범위가 제한될 수 있습니다.")
+            limitations.append("특허 자료를 모두 확인하지 못해 검토 범위가 제한됩니다.")
     if scoring_mode == "tfidf_fallback":
-        limitations.append("임베딩 API를 사용하지 못해 TF-IDF·태그·4축 중심의 대체 유사도(tfidf_fallback)로 계산했습니다.")
-    if 0 < recommendation_result.scored_count and recommendation_result.eligible_count < 5:
-        limitations.append(f"유사도 0.35 이상인 기업이 {recommendation_result.eligible_count}곳이라 비교 범위가 제한돼요.")
+        limitations.append("기업 소개의 표현과 분류를 중심으로 비교해 같은 의미의 다른 표현은 놓칠 수 있습니다.")
+    if 0 < recommendation_result.scored_count and 0 < recommendation_result.eligible_count < 5:
+        limitations.append(f"비교 기준을 충족한 기업은 {recommendation_result.eligible_count}곳입니다. 조사 범위 밖에도 경쟁사가 있을 수 있습니다.")
     if not limitations:
-        limitations.append("공개 기업 정보 및 외부 API 응답 범위 내의 사실만 반영했습니다.")
+        limitations.append("분석 시점에 확인한 공개 자료를 기준으로 비교했습니다.")
 
     diff_evidence = (
         {
@@ -256,7 +258,7 @@ def build_track_a_handoff(
             "facts": [verified_facts[0]],
             "missing_evidence": [],
         }
-        if verified_facts
+        if recommendation_result.matches
         else {
             "criterion": "differentiation",
             "status": "insufficient",

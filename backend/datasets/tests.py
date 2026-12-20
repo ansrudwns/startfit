@@ -304,7 +304,7 @@ class PatentSearchTests(TestCase):
         self.assertEqual(res["status"], "ok")
         self.assertEqual(mock_post.call_count, 2)
         self.assertEqual(len(res["trend_snapshot"]["series"]), 2)
-        self.assertEqual(res["trend_snapshot"]["keywords"], ["이커머스", "AI", "고객", "서비스"])
+        self.assertEqual(res["trend_snapshot"]["keywords"], ["이커머스"])
 
     def test_kipris_cache_refreshes_when_requested_limit_exceeds_cached_items(self):
         def make_xml(count):

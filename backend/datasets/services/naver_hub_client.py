@@ -51,21 +51,18 @@ def _parse_pub_date(pub_date: str | None) -> str | None:
         return None
 
 
+BROAD_TERMS = set("지역 상점 고객 서비스 플랫폼 시스템 기술 기반 시장 산업 트렌드 동향 관련 솔루션 관리 지원 개발 사업 온라인 모바일 사용자 앱 데이터 정보".split())
+
+
+def search_terms(phrase):
+    return [t for t in re.findall(r"[a-z0-9가-힣]+", phrase.casefold())
+            if (len(t) >= 2 or t in {"빵", "약", "책", "차"}) and t not in BROAD_TERMS]
+
+
 def _relax_trend_keywords(keywords: list[str]) -> list[str]:
-    """Split multi-word phrases into single broader search terms for NAVER DataLab relaxation."""
-    stopwords = {"트렌드", "시장", "산업", "동향", "관련", "기반"}
-    relaxed = []
-    seen = set()
-    for phrase in keywords:
-        for token in re.split(r"[\s,/·]+", phrase):
-            tok = token.strip()
-            if len(tok) < 2 or tok in stopwords or tok in seen:
-                continue
-            seen.add(tok)
-            relaxed.append(tok)
-            if len(relaxed) >= 4:
-                return relaxed
-    return relaxed
+    # Do not broaden an empty result to generic single words.
+    return list(dict.fromkeys(t for phrase in keywords for t in search_terms(phrase)
+                              if len(t) >= 2 and t not in {"할인", "예약", "마감", "ai"}))[:4]
 
 
 def _query_naver_trend_raw(headers: dict, keywords: list[str], start_str: str, end_str: str, timeout: float):

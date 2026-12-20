@@ -24,7 +24,7 @@ const statusLabels = {
 };
 </script>
 <template>
-  <section class="panel detail-panel">
+  <section id="market" class="panel detail-panel">
     <h2>시장과 경쟁 환경</h2>
     <p class="small muted">
       검색 추이 ·
@@ -33,11 +33,24 @@ const statusLabels = {
       {{ statusLabels[report.external_api_status?.naver_news] || "미확인" }}
     </p>
     <div v-if="trend?.series?.length">
-      <span class="tag">사실</span> {{ trend.keywords.join(" · ") }} 검색 관심도
+      <span class="tag">사실</span> {{ trend.keywords?.join(" · ") }} 검색
+      관심도
       <p>
         {{ trend.start_date }} ~ {{ trend.end_date }} · 처음
         {{ trend.series[0].ratio }} → 마지막 {{ trend.series.at(-1).ratio }}
       </p>
+      <div class="series" aria-label="기간별 상대 검색 관심도">
+        <div v-for="v in trend.series" :key="v.period">
+          <time>{{ v.period }}</time><span
+            ><i
+              v-if="Number.isFinite(v.ratio)"
+              :style="{ width: Math.max(0, Math.min(100, v.ratio)) + '%' }"
+            ></i
+          ></span>
+          <b>{{ v.ratio ?? "미확인" }}</b>
+        </div>
+      </div>
+      <p>조회 종료일이 속한 마지막 구간은 집계 기간이 짧을 수 있습니다.</p>
       <small>{{ trend.note }}</small>
       <ReportSource :source="sources[trend.source_ref]" />
     </div>
@@ -48,6 +61,12 @@ const statusLabels = {
       <ReportSource :source="sources[news.source_ref]" />
     </details>
     <h3>유사 기업</h3>
+    <p v-if="snapshot.company_search_summary?.scored_count">
+      비교 대상
+      {{
+        snapshot.company_search_summary.scored_count.toLocaleString("ko-KR")
+      }}곳 · 선정 {{ companies.length }}곳
+    </p>
     <p v-if="!companies.length">
       {{
         snapshot.processing_status?.company_search === "ok"
@@ -101,6 +120,10 @@ const statusLabels = {
       {{ statusLabels[report.external_api_status?.kipris] || "미확인" }} · 검색
       후보 전체가 관련 특허로 판정된 것은 아니에요.
     </p>
+    <p v-if="report.patent_review_summary?.reviewed_unique_count != null">
+      초록 검토 {{ report.patent_review_summary.reviewed_unique_count }}건 ·
+      관련 {{ report.patent_review_summary.related_unique_count ?? "미확인" }}건
+    </p>
     <p v-if="!snapshot.patent_search?.items?.length">
       {{
         snapshot.patent_search?.total_unique_matches === 0 &&
@@ -124,3 +147,28 @@ const statusLabels = {
     </p>
   </section>
 </template>
+
+<style scoped>
+.series {
+  margin: 20px 0;
+}
+.series > div {
+  display: grid;
+  grid-template-columns: 95px 1fr 65px;
+  align-items: center;
+  margin: 10px 0;
+  font-size: 14px;
+}
+.series span {
+  background: #eee;
+  height: 14px;
+}
+.series i {
+  display: block;
+  height: 100%;
+  background: #222;
+}
+.series b {
+  text-align: right;
+}
+</style>

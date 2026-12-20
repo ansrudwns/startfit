@@ -72,7 +72,39 @@ TAG_KEYWORDS = {
     ),
 }
 
+# These descriptors refine local matching only. Keep the public ten-tag vocabulary intact.
+SUBSECTORS = {
+    "bakery": ("베이커리", "제과", "빵집", "bakery", "bakeries", "bread"),
+    "cafe": ("카페", "커피", "cafe", "coffee"),
+    "surplus": ("마감 할인", "마감할인", "식품 폐기", "surplus food", "food waste"),
+    "inventory": ("재고", "inventory", "stock management"),
+    "booking": ("예약", "booking", "reservation"),
+    "agriculture": ("농업", "농기계", "agriculture", "farming"),
+    "gift_cards": ("상품권", "기프트카드", "gift card", "gift cards"),
+    "tutoring": ("과외", "tutoring", "개인 교습"),
+    "clinical": ("진료", "병원", "clinic", "hospital"),
+    "payroll": ("급여", "payroll"),
+}
+
+
+def matching_tags(industries, text, customer_type=None):
+    tags = set(industries)
+    lowered = text.casefold()
+    for key, terms in SUBSECTORS.items():
+        if any(_keyword_matches_text(t, lowered) for t in terms):
+            tags.add("topic:" + key)
+    if customer_type in {"B2B", "B2C", "B2B2C", "B2G"}:
+        tags.add(customer_type)
+    else:
+        tags.update(re.findall(r"(?<![A-Z0-9])(?:B2B2C|B2B|B2C|B2G)(?![A-Z0-9])", text.upper()))
+    return tags
+
+
 BILINGUAL_BRIDGE = (
+    (("카페", "커피"), "cafe coffee"),
+    (("빵집", "제과", "베이커리"), "bakery bread"),
+    (("재고",), "inventory"),
+    (("예약",), "booking reservation"),
     (("인공지능", "에이아이", "llm", "생성형", "챗봇", "감성분석", "자연어"), "ai ml llm nlp generative chatbot"),
     (("이커머스", "쇼핑몰", "셀러", "유통", "마켓플레이스", "커머스"), "ecommerce retail commerce seller merchant marketplace"),
     (("리뷰", "후기"), "review feedback sentiment"),
@@ -355,11 +387,10 @@ def _build_grounded_narratives(
     reason_parts = []
     if shared_tags:
         reason_parts.append(f"{'·'.join(shared_tags[:3])} 분야가 겹침")
-    if scored_axes:
+    if scored_axes and max(value for _, value in scored_axes) > 0:
         best_axis, best_val = max(scored_axes, key=lambda item: item[1])
         reason_parts.append(f"{axis_labels[best_axis]} 축 유사도 {best_val:.2f}")
-    reason_parts.append(f"현재 운영 상태는 {company.operating_status}")
-    recommendation_reason = ", ".join(reason_parts) + "입니다."
+    recommendation_reason = " · ".join(reason_parts) or "공개된 사업 소개를 바탕으로 선정한 비교 사례입니다."
 
     commonalities = []
     if shared_tags:
@@ -468,6 +499,7 @@ def recommend_similar_companies(
     )
     idea_tags = infer_canonical_tags(kw.get("industry_tags", []), idea_text)
 
+    query_tags = matching_tags(idea_tags, idea_text, kw.get("target_customer_type"))
     company_docs = []
     company_tags_list = []
     for company in companies:
@@ -502,8 +534,9 @@ def recommend_similar_companies(
     ranked: list[CompanyRecommendationCandidate] = []
     for idx, company in enumerate(companies):
         c_tags = company_tags_list[idx]
-        if idea_tags and c_tags:
-            tag_score = len(idea_tags & c_tags) / len(idea_tags | c_tags)
+        candidate_tags = matching_tags(c_tags, company_docs[idx])
+        if query_tags and candidate_tags:
+            tag_score = len(query_tags & candidate_tags) / len(query_tags | candidate_tags)
         else:
             tag_score = 0.0
 
