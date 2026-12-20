@@ -3,6 +3,7 @@ import { useAuthStore } from "../stores/auth";
 import { usePreview } from "../composables/usePreview";
 import { useWorkspaceStore } from "../stores/workspace";
 import AppIcon from "../components/common/AppIcon.vue";
+import MyActivity from "../components/MyActivity.vue";
 import ProfilePanel from "../components/ProfilePanel.vue";
 const auth = useAuthStore();
 const workspace = useWorkspaceStore();
@@ -42,7 +43,10 @@ const { isPreview } = usePreview();
         <AppIcon class="card-arrow" :size="20"
       /></RouterLink>
     </div>
-    <ProfilePanel v-if="!isPreview && auth.user" :key="auth.user.id" />
+    <template v-if="!isPreview && auth.user">
+      <ProfilePanel :key="auth.user.id" />
+      <MyActivity :key="'activity-' + auth.user.id" />
+    </template>
     <div v-else class="notice-panel">
       <p>검수 모드에서는 실제 프로필을 조회하거나 수정하지 않아요.</p>
     </div>

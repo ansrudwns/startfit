@@ -75,6 +75,9 @@ class CommunityPostListCreateView(ListCreateAPIView):
         if params.get("mine", "").strip().lower() in {"1", "true", "yes"}:
             queryset = queryset.filter(author=self.request.user)
 
+        if params.get("shared", "").strip().lower() in {"1", "true", "yes"}:
+            queryset = queryset.filter(author=self.request.user).exclude(public_summary="")
+
         if params.get("bookmarked", "").strip().lower() in {"1", "true", "yes"}:
             queryset = queryset.filter(bookmarks__user=self.request.user)
 
