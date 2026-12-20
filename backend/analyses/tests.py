@@ -222,7 +222,8 @@ class TrackARecommendationTests(TestCase):
             candidate_threshold=0.35,
         )
         self.assertEqual(result.scoring_mode, "tfidf_fallback")
-        self.assertTrue(len(result.matches) >= 3)
+        self.assertEqual(len(result.matches), min(5, result.eligible_count))
+        self.assertTrue(all(c.similarity_score >= 0.35 for c in result.matches))
         self.assertIsNone(result.matches[0].score_breakdown["embedding"])
         top_names = [m.company.company_name for m in result.matches]
         self.assertIn("리뷰메이트", top_names)

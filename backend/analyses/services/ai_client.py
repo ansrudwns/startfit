@@ -5,6 +5,8 @@ import os
 
 from openai import OpenAI
 
+from ideas.privacy import mask_contacts
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_GMS_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
@@ -47,14 +49,14 @@ def get_text_embedding(
     base_url = os.getenv("GMS_BASE_URL", DEFAULT_GMS_BASE_URL).strip() or DEFAULT_GMS_BASE_URL
     try:
         client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
-        response = client.embeddings.create(model=model, input=cleaned, dimensions=dimensions)
+        response = client.embeddings.create(model=model, input=mask_contacts(cleaned), dimensions=dimensions)
         embedding = list(response.data[0].embedding)
         if not is_valid_embedding(embedding, expected_dim=dimensions):
             logger.warning("GMS returned an invalid embedding vector.")
             return None
         return embedding
     except Exception as exc:
-        logger.warning("Failed to fetch GMS embedding; falling back to TF-IDF: %s", exc)
+        logger.warning("Failed to fetch GMS embedding; falling back to TF-IDF: %s", type(exc).__name__)
         return None
 
 
@@ -73,8 +75,14 @@ def chat_json(
         return None
 
     base_url = os.getenv("GMS_BASE_URL", DEFAULT_GMS_BASE_URL).strip() or DEFAULT_GMS_BASE_URL
-    client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+    try:
+        client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+    except Exception:
+        logger.warning("GMS chat client unavailable.")
+        return None
 
+    system_prompt = mask_contacts(system_prompt)
+    user_prompt = mask_contacts(user_prompt)
     for attempt in range(2):
         sys_msg = system_prompt
         temp = temperature
@@ -97,10 +105,10 @@ def chat_json(
             if isinstance(parsed, dict):
                 return parsed
             logger.warning("GMS chat_json returned non-object JSON on attempt %d.", attempt + 1)
-        except json.JSONDecodeError as exc:
-            logger.warning("GMS chat_json parse error on attempt %d: %s", attempt + 1, exc)
+        except json.JSONDecodeError:
+            logger.warning("GMS chat_json parse error on attempt %d", attempt + 1)
             continue
         except Exception as exc:
-            logger.warning("GMS chat_json request failed: %s", exc)
+            logger.warning("GMS chat_json request failed: %s", type(exc).__name__)
             return None
     return None

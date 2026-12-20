@@ -228,9 +228,13 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await button("아이디어 단계").click();
   await button("나중에 답할게요").click();
   await button("아직 필요한 비용을 계산해보지 않았어요").click();
+  await button("잘 모르겠어요").click();
+  await button("건너뛰기").click();
+  await button("추천받을게요").click();
   page.once("dialog", (d) => d.accept());
   await send("답변 변경 요청", "목표 고객 지워줘");
   await send("목표 고객", "소상공인");
+  await button("건너뛰기").click();
   await button("저장하고 분석 시작").click();
   await expect(page.getByRole("alert")).toContainText("분석 서버 점검 중", {
     timeout: 15000,
@@ -246,6 +250,7 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await page.getByRole("link", { name: "내용 수정" }).click();
   await button("목표 고객 수정").click();
   await send("목표 고객", "고객 지원팀");
+  await button("건너뛰기").click();
   await button("수정 저장").click();
   await expect(
     page.locator("dd").filter({ hasText: "고객 지원팀" }),
@@ -275,6 +280,7 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
     headers: { Authorization: "Bearer " + access },
     data: {
       title: "문의 도우미",
+      revenue_model: "월 구독",
       solution_summary: "분류 서비스",
       problem_statement: "반복 문의",
       target_customer: "판매자",
@@ -295,13 +301,56 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   await expect(select).toHaveValue("1");
   page.on("dialog", (d) => d.accept());
   await button("새 버전").click();
+  await button("아니요").click();
+  await button("답변 보내기").click();
+  await button("답변 보내기").click();
+  await page.getByLabel("고객 접근 방법", { exact: true }).fill("판매자 모임");
+  await button("답변 보내기").click();
+  await button("네").click();
+  await button("아니요").click();
+  await button("아니요").click();
+  await page.getByLabel("시험 대상 기능", { exact: true }).fill("문의 분류");
+  await button("답변 보내기").click();
+  await button("계속 진행할 수 있어요").click();
+  for (const value of ["베타 출시", "3개월", "개발", "-10", "300,000", "0"]) {
+    const box = page.locator(".idea-composer textarea");
+    await box.fill(value);
+    await box.press("Enter");
+    if (value === "-10")
+      await expect(page.getByRole("alert")).toContainText("정수");
+  }
+  await button("필수 준비가 멈춰요").click();
+  await button("추천받을게요").click();
   await expect(page.getByText(/v1의 답변을 v2/)).toBeVisible();
   await button("목표 고객 수정").click();
   const input = page.getByRole("textbox", { name: "목표 고객", exact: true });
   await input.fill("온라인 브랜드");
   await input.press("Enter");
+  await button("건너뛰기").click();
   await button("수정 저장").click();
   await expect(select).toHaveValue("2");
+  const saved = await page.request.get("/api/v1/ideas/" + id + "/", {
+    headers: { Authorization: "Bearer " + access },
+  });
+  const versions = (await saved.json()).versions;
+  const responses = versions.find((v) => v.version_no === 2).supplemental_inputs
+    .responses;
+  expect(responses["funding.expected_cost"].value).toBe(300000);
+  expect(responses["funding.available_budget"].value).toBe(0);
+  expect(responses["funding.blocking_next_step"].value).toBe(true);
+  expect(responses["technical_validation.tested"].value).toBe(false);
+  expect(responses["market_validation.validated"].answer_status).toBe(
+    "UNANSWERED",
+  );
+  expect(responses["market_validation.first_customer"]).toBeUndefined();
+  expect(responses["market_validation.price_is_core"].value).toBe(true);
+  expect(responses["market_validation.price_validated"].value).toBe(false);
+  expect(responses.program_opt_in.value).toBe(true);
+  const confirmed = versions.find((v) => v.version_no === 2).supplemental_inputs
+    .confirmed_fields;
+  expect(confirmed).toContain("funding.available_budget");
+  expect(confirmed).not.toContain("market_validation.first_customer");
+  expect(confirmed).not.toContain("market_validation.validated");
   await page.getByRole("link", { name: "버전 비교" }).click();
   await expect(page.getByText("판매자 → 온라인 브랜드")).toBeVisible();
   await expect(page.getByText(/최종 보고서가 필요/)).toBeVisible();

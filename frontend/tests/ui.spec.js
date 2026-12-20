@@ -146,6 +146,8 @@ test.describe("개발 전용 화면 검수", () => {
       .getByRole("button", { name: "아직 필요한 비용을 계산해보지 않았어요" })
       .click();
     await expect(
+    for (let i = 0; i < 3; i++)
+      await page.getByRole("button", { name: "건너뛰기" }).click();
       page.getByRole("heading", { name: "답변을 이렇게 정리했어요." }),
     ).toBeVisible();
     await page.getByRole("button", { name: "목표 고객 수정" }).click();
@@ -154,6 +156,7 @@ test.describe("개발 전용 화면 검수", () => {
       .fill("소규모 온라인 판매자");
     await page.getByRole("button", { name: "답변 보내기" }).click();
     await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
+    await page.getByRole("button", { name: "건너뛰기" }).click();
     await page.getByRole("button", { name: "검수용으로 저장" }).click();
     await expect(
       page.getByRole("heading", { name: "셀러메이트" }),

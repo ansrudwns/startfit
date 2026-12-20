@@ -67,6 +67,18 @@ class IdeaCrudVersionCompareTests(TestCase):
             "has_mvp": {"answer_status": "UNANSWERED", "value": None},
         }}
         created = self.client.post("/api/v1/ideas/", {
+    def test_evidence_types_are_checked_before_analysis(self):
+        self.client.force_authenticate(user=self.owner)
+        data = {"title": "검증", "problem_statement": "문제", "solution_summary": "해결",
+                "target_customer": "고객", "preparation_stage": "IDEA", "has_funding_need": False}
+        for key, value in (("funding.expected_cost", -1), ("funding.available_budget", True),
+                           ("technical_validation.tested", "no"), ("market_validation.price_is_core", 1),
+                           ("market_validation.remaining_gap", "INVALID"), ("program_opt_in", "yes")):
+            with self.subTest(key=key):
+                data["supplemental_inputs"] = {"responses": {key: {"answer_status": "ANSWERED", "value": value}}}
+                self.assertEqual(self.client.post("/api/v1/ideas/", data, format="json").status_code, 400)
+        self.assertFalse(StartupIdea.objects.filter(user=self.owner).exists())
+
             **data, "title": "초안", "has_mvp": None, "has_funding_need": None, "applicant_context": context,
             "supplemental_inputs": answers,
         }, format="json")

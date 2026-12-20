@@ -566,17 +566,6 @@ def recommend_similar_companies(
     eligible_count = len(eligible)
 
     pool = list(eligible[:20])
-    if len(pool) < top_k:
-        backfill_floor = 0.25 if scoring_mode == "hybrid" else 0.15
-        pool_ids = {c.company.pk for c in pool}
-        target_pool_size = max(top_k, 10)
-        for cand in ranked[:20]:
-            if len(pool) >= target_pool_size:
-                break
-            if cand.company.pk not in pool_ids and cand.similarity_score >= backfill_floor:
-                pool.append(cand)
-                pool_ids.add(cand.company.pk)
-
     selected: list[CompanyRecommendationCandidate] = []
     seen_ids: set[int] = set()
 
@@ -596,11 +585,11 @@ def recommend_similar_companies(
         if disc_in_pool is not None:
             add_candidate(disc_in_pool)
         else:
-            min_disc_score = 0.25 if scoring_mode == "hybrid" else 0.10
+            min_disc_score = candidate_threshold
             disc_fallback = next(
                 (
                     c
-                    for c in ranked[:50]
+                    for c in eligible[:50]
                     if c.company.pk not in seen_ids
                     and c.case_category == "DISCONTINUED"
                     and c.similarity_score >= min_disc_score
