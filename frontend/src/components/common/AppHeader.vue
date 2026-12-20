@@ -32,7 +32,7 @@ async function leave() {
   if (leaving.value) return;
   leaving.value = true;
   try {
-    await auth.logout();
+    void auth.logout();
     await router.replace("/");
   } finally {
     leaving.value = false;

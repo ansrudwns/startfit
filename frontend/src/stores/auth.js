@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import { accountApi, api } from "../api/client";
+import { accountApi, api, logoutApi } from "../api/client";
 import { useWorkspaceStore } from "./workspace";
 
 const storageKey = "startfit.refresh";
@@ -35,6 +35,8 @@ export const useAuthStore = defineStore("auth", () => {
 
   function clearSession(message) {
     generation++;
+    refreshing = null;
+    restoring = null;
     saveTokens({ access: "", refresh: "" });
     workspace.startDraft();
     notice.value = message;
@@ -54,6 +56,7 @@ export const useAuthStore = defineStore("auth", () => {
         .post("/accounts/token/refresh/", { refresh })
         .then(({ data }) => {
           if (current === generation) saveTokens(data);
+          return data;
         })
         .catch((error) => {
           if (
@@ -64,7 +67,7 @@ export const useAuthStore = defineStore("auth", () => {
           throw error;
         })
         .finally(() => {
-          refreshing = null;
+          if (current === generation) refreshing = null;
         });
     }
     return refreshing;
@@ -73,8 +76,6 @@ export const useAuthStore = defineStore("auth", () => {
   api.interceptors.request.use((config) => {
     config.session = generation;
     if (access) config.headers.Authorization = `Bearer ${access}`;
-    // 재전송 시에는 회전 후의 refresh 토큰으로 로그아웃한다.
-    if (config.url === "/accounts/logout/") config.data = { refresh };
     return config;
   });
 
@@ -111,32 +112,59 @@ export const useAuthStore = defineStore("auth", () => {
               "로그인 상태를 확인하지 못했어요. 다시 시도해 주세요.";
         })
         .finally(() => {
-          restoring = null;
+          if (current === generation) restoring = null;
         });
     }
     await restoring;
   }
 
   async function authenticate(kind, fields) {
+    const current = generation;
     const { data } = await accountApi.post(`/accounts/${kind}/`, fields);
+    if (current !== generation) return;
     generation++;
+    refreshing = null;
+    restoring = null;
     saveTokens(data);
     expired.value = false;
     user.value = data.user;
     notice.value = "";
   }
 
+  async function revoke(tokens) {
+    await logoutApi.post(
+      "/accounts/logout/",
+      { refresh: tokens.refresh },
+      {
+        headers: { Authorization: "Bearer " + tokens.access },
+      },
+    );
+  }
+
   async function logout() {
-    let message = "";
+    // await 전에 현재 세션을 단절한다. 이전 갱신 응답은 폐기에만 사용한다.
+    const previous = { access, refresh };
+    const pending = refreshing;
+    expired.value = false;
+    clearSession("");
+    const signedOut = generation;
+    if (!previous.refresh) return;
     try {
-      if (refresh) await api.post("/accounts/logout/");
-    } catch (error) {
-      if (refresh)
-        message =
+      const tokens = pending ? await pending : previous;
+      try {
+        await revoke(tokens);
+      } catch (error) {
+        if (pending || error.response?.status !== 401) throw error;
+        // 만료된 액세스 토큰이면 폐기할 세션만 한 번 회전한다.
+        const { data } = await logoutApi.post("/accounts/token/refresh/", {
+          refresh: tokens.refresh,
+        });
+        await revoke(data);
+      }
+    } catch {
+      if (generation === signedOut)
+        notice.value =
           "이 탭에서 로그아웃했어요. 서버의 세션 종료는 확인하지 못했어요.";
-    } finally {
-      expired.value = false;
-      clearSession(message);
     }
   }
 
