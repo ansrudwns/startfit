@@ -836,6 +836,24 @@ textarea {
   color: #c1a4df;
   font-size: 10px;
 }
+.page-heading,
+.article-page,
+.post-meta,
+.notice-panel,
+.form-error,
+[role="alert"] {
+  overflow-wrap: anywhere;
+}
+.post-meta,
+.form-actions {
+  flex-wrap: wrap;
+}
+.post-meta > *,
+.notice-panel > *,
+.detail-list dd,
+.field > select {
+  min-width: 0;
+}
 .detail-page {
   max-width: 920px;
 }
@@ -1421,6 +1439,13 @@ textarea {
   }
   .choice-inline {
     gap: 7px;
+  }
+  .account-nav .quiet-button,
+  .account-nav .quiet-link,
+  .filter-tabs button,
+  .form-actions button,
+  .tools button {
+    min-height: 36px;
   }
   .form-actions > .small {
     font-size: 10px;

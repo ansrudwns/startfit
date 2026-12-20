@@ -124,7 +124,11 @@ function advance() {
   const original = reuse[current.value?.key];
   if (original && !input.value) input.value = draft[original] || "";
 }
+let resumeId;
+const retryable = ref(false);
 async function resume(id) {
+  resumeId = id;
+  retryable.value = false;
   loading.value = true;
   loadError.value = "";
   try {
@@ -186,6 +190,7 @@ async function resume(id) {
     showDrafts.value = false;
     advance();
   } catch (e) {
+    retryable.value = true;
     loadError.value = apiError(e);
   } finally {
     loading.value = false;
@@ -424,7 +429,11 @@ async function save() {
 <template>
   <IdeaSkeleton v-if="loading" />
   <div v-else-if="loadError" class="panel empty-state" role="alert">
-    {{ loadError }} <RouterLink to="/ideas">목록으로</RouterLink>
+    {{ loadError }}
+    <button class="quiet-button" v-if="retryable" @click="resume(resumeId)">
+      다시 시도
+    </button>
+    <RouterLink to="/ideas">목록으로</RouterLink>
   </div>
   <section v-else class="idea-chat" :class="{ initial }">
     <div v-if="initial" class="opening">
@@ -644,6 +653,7 @@ async function save() {
 <style scoped>
 .idea-chat {
   width: min(760px, calc(100% - 40px));
+  overflow-wrap: anywhere;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -707,7 +717,7 @@ progress::-webkit-progress-value {
 }
 .thread {
   flex: 1;
-  min-height: 0;
+  min-height: 6rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px 10px 14px 0;

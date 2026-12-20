@@ -52,7 +52,10 @@ async function change(action) {
   }
 }
 const loading = ref(true);
-onMounted(async () => {
+onMounted(load);
+async function load() {
+  error.value = "";
+  loading.value = true;
   try {
     if (isPreview.value)
       post.value = workspace.posts.find(
@@ -67,7 +70,7 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-});
+}
 </script>
 <template>
   <section class="container inner-page article-page">
@@ -75,8 +78,9 @@ onMounted(async () => {
       ><AppIcon name="back" :size="16" />커뮤니티</RouterLink
     >
     <IdeaSkeleton v-if="loading" label="게시글을 불러오고 있어요" />
-    <div v-else-if="error || !post" class="panel empty-state">
+    <div v-else-if="error || !post" class="panel empty-state" role="alert">
       <p>{{ error || "게시글을 찾을 수 없어요." }}</p>
+      <button v-if="error" class="quiet-button" @click="load">다시 시도</button>
     </div>
     <template v-else
       ><article class="panel article-panel">

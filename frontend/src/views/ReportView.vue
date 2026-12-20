@@ -81,7 +81,12 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
     <div v-if="error" role="alert" class="panel empty-state">
       {{ error }} <button class="quiet-button" @click="load">다시 시도</button>
     </div>
-    <IdeaSkeleton v-else-if="!report" label="평가 보고서를 불러오고 있어요" />
+    <IdeaSkeleton
+      v-else-if="!report"
+      layout="report"
+      :rows="5"
+      label="평가 보고서를 불러오고 있어요"
+    />
     <template v-else>
       <div class="page-heading">
         <span class="eyebrow"

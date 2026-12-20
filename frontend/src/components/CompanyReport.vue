@@ -58,6 +58,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
     </div>
     <IdeaSkeleton
       v-else-if="!report"
+      :layout="detail ? 'detail' : 'companies'"
       label="기업 비교 자료를 불러오고 있어요"
     />
     <div

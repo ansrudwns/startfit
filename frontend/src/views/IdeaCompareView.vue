@@ -125,7 +125,6 @@ async function compare() {
   if (base.value === target.value || isPreview.value) return;
   const active = ++ticket;
   busy.value = true;
-  result.value = null;
   error.value = "";
   try {
     const { data } = await api.get(path.value + "/compare/", {
@@ -134,7 +133,13 @@ async function compare() {
     });
     if (active === ticket) result.value = data;
   } catch (e) {
-    if (active === ticket) error.value = apiError(e);
+    if (active === ticket) {
+      if ([401, 403, 404].includes(e.response?.status)) {
+        idea.value = null;
+        result.value = null;
+      }
+      error.value = apiError(e);
+    }
   } finally {
     if (active === ticket) busy.value = false;
   }
@@ -168,7 +173,10 @@ watch(() => [route.params.id, route.query.target, isPreview.value], load, {
         >기준 버전<select
           v-model="base"
           :disabled="busy"
-          @change="result = null"
+          @change="
+            result = null;
+            error = '';
+          "
         >
           <option v-for="v in versions" :key="v.id" :value="v.version_no">
             v{{ v.version_no }}
@@ -179,7 +187,10 @@ watch(() => [route.params.id, route.query.target, isPreview.value], load, {
         >비교 버전<select
           v-model="target"
           :disabled="busy"
-          @change="result = null"
+          @change="
+            result = null;
+            error = '';
+          "
         >
           <option v-for="v in versions" :key="v.id" :value="v.version_no">
             v{{ v.version_no }}
@@ -193,11 +204,22 @@ watch(() => [route.params.id, route.query.target, isPreview.value], load, {
         서로 다른 버전을 선택해 주세요.
       </p>
     </form>
-    <IdeaSkeleton v-if="busy" />
+    <IdeaSkeleton
+      v-if="busy && !result"
+      layout="comparison"
+      :rows="5"
+      label="버전 비교 결과를 불러오고 있어요"
+    />
+    <p v-else-if="busy" role="status" class="small muted">
+      비교 결과를 갱신하고 있어요.
+    </p>
     <div v-else-if="error" role="alert" class="notice-panel">
-      {{ error }} <button class="quiet-button" @click="load">다시 시도</button>
+      {{ error }}
+      <button class="quiet-button" @click="idea ? compare() : load()">
+        다시 시도
+      </button>
     </div>
-    <template v-else-if="result">
+    <template v-if="result">
       <div class="notice-panel" role="status">
         <div>
           <h2>v{{ base }} → v{{ target }}</h2>
