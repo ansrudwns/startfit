@@ -1,7 +1,9 @@
 <script setup>
 import { computed } from "vue";
 import ReportSource from "./ReportSource.vue";
+import { reportCompanies, similarity } from "../data/companies";
 const props = defineProps({ report: Object });
+const companies = computed(() => reportCompanies(props.report));
 const snapshot = computed(() => props.report.track_a_handoff || {});
 const sources = computed(() => snapshot.value.sources || {});
 const market = computed(() => props.report.market_tech_analysis || {});
@@ -46,18 +48,18 @@ const statusLabels = {
       <ReportSource :source="sources[news.source_ref]" />
     </details>
     <h3>유사 기업</h3>
-    <p v-if="!report.similar_companies?.length">
+    <p v-if="!companies.length">
       {{
         snapshot.processing_status?.company_search === "ok"
           ? "수집한 자료에서 선정 기준을 충족한 기업이 없어요."
           : "기업 비교 결과를 확인할 수 없어요."
       }}
     </p>
-    <article v-for="c in report.similar_companies" :key="c.company_id">
+    <article v-for="c in companies" :key="c.company_id">
       <RouterLink :to="'/reports/' + report.id + '/companies/' + c.company_id"
         >{{ c.name }} ↗</RouterLink
       >
-      · 유사도 {{ Math.round(c.similarity_score * 1000) / 10 }}%
+      · 유사도 {{ similarity(c.similarity_score) }}
       <p v-if="companyFacts['company:' + c.company_id]">
         <span class="tag">사실</span>
         {{ companyFacts["company:" + c.company_id] }}
@@ -86,7 +88,7 @@ const statusLabels = {
       <ReportSource :source="sources['company:' + c.company_id] || c" />
     </article>
     <RouterLink
-      v-if="report.similar_companies?.length"
+      v-if="companies.length"
       :to="'/reports/' + report.id + '/companies'"
       >유사 기업 목록 보기 →</RouterLink
     >
