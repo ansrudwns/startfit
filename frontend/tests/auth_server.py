@@ -28,6 +28,18 @@ if __name__ == "__main__":
     if settings.DATABASES["default"]["NAME"] != test_db:
         raise RuntimeError("Expected an isolated temporary database")
     call_command("migrate", interactive=False, verbosity=0)
+    from datasets.models import StartupCompany, CompanySignal
+
+    company = StartupCompany.objects.create(
+        source_name="KDB_NEXTROUND", external_id="e2e-company", company_name="문의 도우미",
+        description="반복 문의 분류 서비스 판매자", structured_customer="판매자",
+        structured_problem="반복 문의", one_liner="분류 서비스", operating_status="ACTIVE",
+        homepage_url="https://example.org/home", source_url="https://example.org/company",
+    )
+    CompanySignal.objects.create(
+        company=company, signal_type="NAVER_NEWS", source_name="검증용 자료",
+        source_url="https://example.org/news", title="고객 응대 도구 출시", summary="판매자 대상 분류 서비스 공개",
+    )
     with make_server("127.0.0.1", 45800, application) as server:
         def offline_evidence(version):
             # Leave time to navigate while exercising the real worker and DB without external calls.

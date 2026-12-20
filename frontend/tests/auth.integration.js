@@ -604,4 +604,22 @@ test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서",
     ),
   ).toBe(true);
   await expect(page.locator(".job-count")).toHaveCount(0);
+  await page.getByRole("link", { name: /유사 기업 목록 보기/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "유사 기업", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "문의 도우미 기업 상세 보기" }).click();
+  await expect(page.getByText("고객 응대 도구 출시").first()).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "기업 홈페이지 ↗", exact: true }),
+  ).toHaveAttribute("href", "https://example.org/home");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page
+    .getByRole("link", { name: "평가 보고서 보기", exact: true })
+    .click();
+  await expect(page).toHaveURL(reportUrl);
 });
