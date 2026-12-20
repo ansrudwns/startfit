@@ -516,8 +516,10 @@ test("커뮤니티 게시글·공개 요약·댓글·답글·반응과 필터", 
   await expect(page.locator(".empty-state")).toBeVisible();
 });
 
-test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서", async ({ page }) => {
-  test.setTimeout(60000);
+test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 답변 재분석", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
   const username = "async_" + Date.now();
   const res = await page.request.post("/api/v1/accounts/signup/", {
     data: {
@@ -535,6 +537,11 @@ test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서",
     data: {
       title: "문의 도우미",
       solution_summary: "분류 서비스",
+      supplemental_inputs: {
+        responses: {
+          program_opt_in: { answer_status: "ANSWERED", value: true },
+        },
+      },
       problem_statement: "반복 문의",
       target_customer: "판매자",
       preparation_stage: "IDEA",
@@ -622,4 +629,71 @@ test("백그라운드 분석 이동·새로고침·완료 알림 및 보고서",
     .getByRole("link", { name: "평가 보고서 보기", exact: true })
     .click();
   await expect(page).toHaveURL(reportUrl);
+  await page.getByRole("link", { name: /맞춤 추천 보기/ }).click();
+  await expect(page.getByRole("heading", { name: "맞춤 추천" })).toBeVisible();
+  const firstTask = page.locator("article[id^='task-']").first();
+  const taskId = await firstTask.getAttribute("id");
+  await firstTask.getByRole("button", { name: /완료 표시/ }).click();
+  await expect(
+    firstTask.getByRole("button", { name: /완료 취소/ }),
+  ).toBeVisible();
+  await page.reload();
+  await page
+    .locator("#" + taskId)
+    .getByRole("button", { name: /완료 취소/ })
+    .click();
+  await expect(
+    page.locator("#" + taskId).getByRole("button", { name: /완료 표시/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("판매자 문의 분류 서비스 개발 지원", { exact: true }),
+  ).toBeVisible();
+  await firstTask.getByRole("button", { name: /완료 표시/ }).click();
+  await expect(
+    firstTask.getByRole("button", { name: /완료 취소/ }),
+  ).toBeVisible();
+  await button("신청 조건 확인").click();
+  await page
+    .getByRole("combobox", { name: /답변 방식/ })
+    .selectOption("ANSWERED");
+  await page.locator("fieldset input").fill("광주");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  page.once("dialog", (d) => d.accept());
+  const saved = page.waitForResponse("**/ideas/*/versions/");
+  const started = page.waitForResponse("**/ideas/*/analyze/");
+  await button("새 버전에 저장하고 분석").click();
+  const next = await (await saved).json();
+  expect(next.version_no).toBe(2);
+  expect(next.applicant_context.business_region).toBe("광주");
+  expect(
+    next.supplemental_inputs.responses["applicant_context.business_region"]
+      .value,
+  ).toBe("광주");
+  expect((await started).status()).toBe(202);
+  await expect(page).toHaveURL("/ideas/" + id + "?version=2");
+  await expect(page.locator(".job-notices")).toContainText(
+    "분석이 완료되었어요",
+    { timeout: 20000 },
+  );
+  await page.locator(".job-notices a").click();
+  await expect(page.getByText(/평가 보고서 · v2/)).toBeVisible();
+  await page.getByRole("link", { name: /맞춤 추천 보기/ }).click();
+  await expect(page.getByText(/개 중 0개 완료/)).toBeVisible();
+  await button("신청 조건 확인").click();
+  await expect(page.getByText(/저장 당시 결과예요/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /답변 방식/ })).toHaveCount(
+    0,
+  );
+  await page.goto(reportUrl + "/actions");
+  await expect(
+    page.locator("#" + taskId).getByRole("button", { name: /완료 취소/ }),
+  ).toBeVisible();
+  await button("신청 조건 확인").click();
+  await expect(page.getByRole("combobox", { name: /답변 방식/ })).toHaveValue(
+    "",
+  );
 });

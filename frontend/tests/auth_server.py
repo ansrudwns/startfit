@@ -28,7 +28,19 @@ if __name__ == "__main__":
     if settings.DATABASES["default"]["NAME"] != test_db:
         raise RuntimeError("Expected an isolated temporary database")
     call_command("migrate", interactive=False, verbosity=0)
-    from datasets.models import StartupCompany, CompanySignal
+    from datetime import timedelta
+    from django.utils import timezone
+    from datasets.models import StartupCompany, CompanySignal, SupportProgram
+
+    today = timezone.localdate()
+    SupportProgram.objects.create(
+        source_name="KSTARTUP", external_id="e2e-program", title="판매자 문의 분류 서비스 개발 지원",
+        detail_url="https://example.org/program", program_category="RND", target_stage="EARLY",
+        apply_start_date=today - timedelta(days=5), apply_end_date=today + timedelta(days=20),
+        source_payload={"raw": {"aply_trgt_ctnt": "사업장 소재지: 광주광역시"},
+                        "normalization": {"description": "판매자 반복 문의 분류 서비스 개발",
+                                          "period_valid": True, "recruiting_flag": "Y"}},
+    )
 
     company = StartupCompany.objects.create(
         source_name="KDB_NEXTROUND", external_id="e2e-company", company_name="문의 도우미",
