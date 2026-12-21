@@ -125,7 +125,10 @@ test("같은 버전의 과거 보고서 선택과 점수·근거·출처 표시"
   await expect(page.getByText(/저장 당시의 분석 결과/)).toBeVisible();
   await page.getByText("시장성 평가 근거").click();
   await expect(page.getByText("인터뷰 4건")).toBeVisible();
-  await expect(page.locator("dd").first()).toContainText("0점");
+  const marketScore = page.locator("#scores dd").filter({
+    has: page.getByText("시장성 평가 근거", { exact: true }),
+  });
+  await expect(marketScore).toHaveText(/^\s*0점/);
   await page.getByText("시장 소식").click();
   await expect(page.getByText("공개 자료")).toBeVisible();
   await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
@@ -140,6 +143,95 @@ test("같은 버전의 과거 보고서 선택과 점수·근거·출처 표시"
   await expect(
     page.locator('a[href="/ideas/4/compare?target=2"]'),
   ).toBeVisible();
+});
+test("기본 요약을 AI 요약과 구분하고 과제에 연결된 제안을 표시한다", async ({
+  page,
+}) => {
+  await page.route("**/reports/31/", (route) =>
+    route.fulfill({
+      json: {
+        ...report,
+        executive_summary: "예산 항목을 확인하세요.",
+        market_tech_analysis: { ai04_status: "fallback" },
+        roadmap_summary: [
+          {
+            task_key: "task",
+            phase: "1개월",
+            ai_suggestion: {
+              method: "카페 방문 고객에게 예약 화면을 보여주세요.",
+              observe: "주문을 멈춘 지점을 기록하세요.",
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/reports/31");
+  await page.getByText(/^기본 요약/).click();
+  await expect(page.getByText("예산 항목을 확인하세요.")).toBeVisible();
+  await expect(page.getByText(/AI 분석 요약/)).toHaveCount(0);
+  await expect(page.locator("#plan dl")).toContainText("주문을 멈춘 지점");
+});
+test("선정 기업이 없을 때 참고 사례와 원문만 별도 표시한다", async ({
+  page,
+}) => {
+  await page.route("**/reports/31/", (route) =>
+    route.fulfill({
+      json: {
+        ...report,
+        similar_companies: [],
+        track_a_handoff: {
+          ...report.track_a_handoff,
+          processing_status: { company_search: "ok" },
+          company_search_summary: { scored_count: 1091, eligible_count: 0 },
+        },
+        market_tech_analysis: {
+          related_examples: [
+            {
+              company_id: 7,
+              name: "주문 사례",
+              reason: "주문 접수를 비교하세요.",
+              source_url: "https://example.org/menu",
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto("/reports/31");
+  await expect(page.getByText("참고할 만한 사례")).toBeVisible();
+  await expect(
+    page.locator('a[href="https://example.org/menu"]'),
+  ).toBeVisible();
+  await expect(
+    page.getByText("유사 기업 목록 보기", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator('a[href="/reports/31/companies/7"]')).toHaveCount(
+    0,
+  );
+});
+test("실행 로드맵에서 완료와 미완료 상태를 숨긴다", async ({ page }) => {
+  await page.route("**/reports/31/", (route) =>
+    route.fulfill({
+      json: {
+        ...report,
+        recommendations: [
+          ...report.recommendations,
+          {
+            task_key: "next",
+            priority_rank: 2,
+            title: "비용 확인",
+            is_completed: false,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/reports/31");
+  const plan = page.locator("#plan dl");
+  await expect(plan).toContainText("고객 조사");
+  await expect(plan).toContainText("비용 확인");
+  await expect(plan).not.toContainText("완료");
 });
 test("공고 선택 후에만 질문을 불러오고 지난 모집과 구분한다", async ({
   page,

@@ -89,48 +89,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
       </p>
       <div v-else class="results">
         <ReportBrief :key="report.id" :report="report" :model="model" />
-        <section class="panel detail-panel" id="scores">
-          <h2>영역별 평가 근거</h2>
-          <p v-if="idea">
-            {{ idea.target_customer }} · {{ idea.problem_statement }}
-          </p>
-          <details>
-            <summary>점수 산출 기준</summary>
-            <p v-for="line in scoring" :key="line">{{ line }}</p>
-          </details>
-          <dl class="detail-list">
-            <div v-for="{ label, key, proof } in model.scores" :key="key">
-              <dt>{{ label }}</dt>
-              <dd>
-                {{
-                  report.score_breakdown?.[key] == null
-                    ? "근거 부족 · 보류"
-                    : report.score_breakdown[key] + "점"
-                }}
-                <details v-if="proof.length">
-                  <summary>{{ label }} 평가 근거</summary>
-                  <div v-for="(r, i) in proof" :key="i">
-                    <p>
-                      <span v-if="r.risk_type" class="tag">{{
-                        riskNames[r.risk_type]
-                      }}</span>
-                      {{ evidenceText(r) }}
-                      <span v-if="r.impact">· {{ r.impact }}</span>
-                    </p>
-                    <p v-if="r.missing_evidence?.length">
-                      추가 확인 · {{ r.missing_evidence.join(" · ") }}
-                    </p>
-                    <ReportSource
-                      :source="report.track_a_handoff?.sources?.[r.source_ref]"
-                    />
-                  </div>
-                </details>
-                <span v-else class="small muted"> · 저장된 근거 없음</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-        <ReportEvidence :report="report" />
+        <ReportEvidence :report="report" :model="model" />
         <section id="risks" class="panel detail-panel">
           <h2>리스크 진단</h2>
           <p
@@ -150,6 +109,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                       : "판단 보류"
                 }}</strong>
                 <p>{{ r.evidence_fact }}</p>
+                <p v-if="r.action"><b>다음 행동　</b>{{ r.action }}</p>
                 <p
                   v-for="note in r.limitations"
                   :key="note"
@@ -161,7 +121,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                   v-for="h in interpretations(r.risk_type)"
                   :key="h.hypothesis_detail"
                 >
-                  <span class="tag">가설</span> {{ h.hypothesis_detail }}
+                  <span class="tag">AI 가설</span> {{ h.hypothesis_detail }}
                 </p>
                 <p v-if="r.missing_evidence?.length">
                   추가 확인 · {{ r.missing_evidence.join(" · ") }}
@@ -190,14 +150,15 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
               </dt>
               <dd>
                 <strong>{{ task.title }}</strong>
-                <span class="tag">{{
-                  task.is_completed ? "완료" : "미완료"
-                }}</span>
                 <p>{{ task.description }}</p>
                 <p v-if="task.match_reason">
                   추천 이유 · {{ task.match_reason }}
                 </p>
                 <p v-if="task.deadline_note">{{ task.deadline_note }}</p>
+                <template v-if="task.suggestion">
+                  <p><b>AI 제안 · </b>{{ task.suggestion.method }}</p>
+                  <p><b>기록할 결과 · </b>{{ task.suggestion.observe }}</p>
+                </template>
               </dd>
             </div>
           </dl>
@@ -206,19 +167,82 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             :to="'/reports/' + report.id + '/actions'"
             >맞춤 추천 보기 →</RouterLink
           >
+          <aside v-if="model.firstCriteria" class="takeaway">
+            <b>첫 과제의 완료 기준 · </b>{{ model.firstCriteria }}
+          </aside>
+          <aside v-else-if="!model.tasks[0]?.suggestion" class="takeaway">
+            {{ model.next }}
+          </aside>
         </section>
         <ReportPrograms
           id="programs"
+          :conclusion="model.program"
           v-if="report.result_available"
           :key="report.id"
           :report="report"
         />
-        <section class="panel detail-panel">
-          <h2>출처 및 분석 한계</h2>
-          <p>{{ model.sources }}</p>
+        <section class="panel detail-panel" id="scores">
+          <h2>평가 방법과 자료 출처</h2>
+          <h3>영역별 평가 근거</h3>
+          <dl class="detail-list">
+            <div
+              v-for="{ label, key, proof, weight } in model.scores"
+              :key="key"
+            >
+              <dt>{{ label }} · {{ weight }}%</dt>
+              <dd>
+                {{
+                  report.score_breakdown?.[key] == null
+                    ? "근거 부족 · 보류"
+                    : report.score_breakdown[key] + "점"
+                }}
+                <details v-if="proof.length">
+                  <summary>{{ label }} 평가 근거</summary>
+                  <div v-for="(r, i) in proof" :key="i">
+                    <p>
+                      <span v-if="r.risk_type" class="tag">{{
+                        riskNames[r.risk_type]
+                      }}</span>
+                      {{ evidenceText(r) }}
+                      <span v-if="r.impact">· {{ r.impact }}</span>
+                    </p>
+                    <p v-if="r.missing_evidence?.length">
+                      추가 확인 · {{ r.missing_evidence.join(" · ") }}
+                    </p>
+                    <ReportSource
+                      :source="report.track_a_handoff?.sources?.[r.source_ref]"
+                    />
+                  </div>
+                </details>
+                <span v-else class="small muted"> · 저장된 근거 없음</span>
+              </dd>
+            </div>
+          </dl>
+          <h3>점수 산출 기준</h3>
+          <p v-for="line in scoring" :key="line">{{ line }}</p>
+          <p v-if="model.calculation">
+            {{
+              model.scores
+                .map((s) => s.value + " × " + s.weight + "%")
+                .join(" + ")
+            }}
+            = {{ model.calculation }}
+          </p>
+          <h3>출처 및 분석 한계</h3>
+          <p class="source-list">
+            <span v-for="(name, i) in model.sources.split(' · ')" :key="i">{{
+              name
+            }}</span>
+          </p>
           <p>
             {{ report.analysis_limitations || "기록된 분석 한계가 없어요." }}
           </p>
+          <aside class="takeaway">
+            {{
+              model.reason ||
+              "분석 당시의 준비 수준입니다. 다음 실험 결과를 새 버전에 기록하고 달라진 점수를 비교하세요."
+            }}
+          </aside>
         </section>
         <nav aria-label="보고서 관련 작업">
           <RouterLink class="button button-primary" :to="detailPath"
@@ -243,6 +267,20 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   </section>
 </template>
 <style scoped>
+.results :deep(:is(h1, h2, h3, h4)) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.source-list span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.source-list span + span::before {
+  content: "·";
+  margin: 0 0.45em;
+}
 .paper {
   background: #fff;
   color: #161616;
@@ -263,6 +301,13 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   margin: 0;
   font-size: 14px;
   color: #555;
+}
+.results :deep(.takeaway) {
+  border-left: 3px solid #111;
+  background: #f4f4f4;
+  padding: 18px 22px;
+  margin-top: 24px;
+  font-size: 16px;
 }
 .results {
   line-height: 1.7;

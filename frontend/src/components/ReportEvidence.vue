@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import ReportSource from "./ReportSource.vue";
 import { reportCompanies, similarity } from "../data/companies";
-const props = defineProps({ report: Object });
+const props = defineProps({ report: Object, model: Object });
 const companies = computed(() => reportCompanies(props.report));
 const snapshot = computed(() => props.report.track_a_handoff || {});
 const sources = computed(() => snapshot.value.sources || {});
@@ -25,7 +25,27 @@ const statusLabels = {
 </script>
 <template>
   <section id="market" class="panel detail-panel">
-    <h2>시장과 경쟁 환경</h2>
+    <h2>시장과 고객</h2>
+    <dl class="detail-list">
+      <div
+        v-for="(label, key) in {
+          solution_summary: '아이디어',
+          target_customer: '목표 고객',
+          problem_statement: '고객 문제',
+          revenue_model: '수익모델',
+        }"
+        :key="key"
+      >
+        <dt>{{ label }}</dt>
+        <dd>
+          {{ model.displayIdea[key] || "미확인" }}
+          <details v-if="model.displayIdea[key] !== model.idea[key]">
+            <summary>입력 원문 전체 보기</summary>
+            <p>{{ model.idea[key] }}</p>
+          </details>
+        </dd>
+      </div>
+    </dl>
     <p class="small muted">
       검색 추이 ·
       {{ statusLabels[report.external_api_status?.naver_trend] || "미확인" }}　
@@ -44,7 +64,7 @@ const statusLabels = {
           <time>{{ v.period }}</time><span
             ><i
               v-if="Number.isFinite(v.ratio)"
-              :style="{ width: Math.max(0, Math.min(100, v.ratio)) + '%' }"
+              :style="{ height: Math.max(0, Math.min(100, v.ratio)) + '%' }"
             ></i
           ></span>
           <b>{{ v.ratio ?? "미확인" }}</b>
@@ -60,6 +80,10 @@ const statusLabels = {
       <p>{{ news.summary }}</p>
       <ReportSource :source="sources[news.source_ref]" />
     </details>
+    <aside class="takeaway">{{ model.market }}</aside>
+  </section>
+  <section class="panel detail-panel">
+    <h2>경쟁 환경과 선행 특허</h2>
     <h3>유사 기업</h3>
     <p v-if="snapshot.company_search_summary?.scored_count">
       비교 대상
@@ -74,6 +98,19 @@ const statusLabels = {
           : "기업 비교 결과를 확인할 수 없어요."
       }}
     </p>
+    <p v-if="model.sampleNote">{{ model.sampleNote }}</p>
+    <template v-if="model.examples.length">
+      <h3>참고할 만한 사례</h3>
+      <p>
+        일부 기능이나 고객이 겹치는 사례입니다. 경쟁 중복 평가와 차별성 점수에서
+        제외했습니다.
+      </p>
+      <article v-for="item in model.examples" :key="item.company_id">
+        <strong>{{ item.name }}</strong>
+        <p>{{ item.reason }}</p>
+        <ReportSource :source="item" />
+      </article>
+    </template>
     <article v-for="c in companies" :key="c.company_id">
       <RouterLink :to="'/reports/' + report.id + '/companies/' + c.company_id"
         >{{ c.name }} ↗</RouterLink
@@ -111,10 +148,14 @@ const statusLabels = {
       :to="'/reports/' + report.id + '/companies'"
       >유사 기업 목록 보기 →</RouterLink
     >
-  </section>
-  <section class="panel detail-panel">
-    <h2>기술과 선행 특허</h2>
-    <p>{{ snapshot.idea?.core_technology || "핵심 기술 미확인" }}</p>
+    <h3>기술과 선행 특허</h3>
+    <p>{{ model.displayIdea.core_technology || "핵심 기술 미확인" }}</p>
+    <details
+      v-if="model.displayIdea.core_technology !== model.idea.core_technology"
+    >
+      <summary>핵심 기술 입력 원문 보기</summary>
+      <p>{{ model.idea.core_technology }}</p>
+    </details>
     <p class="small muted">
       KIPRIS ·
       {{ statusLabels[report.external_api_status?.kipris] || "미확인" }} · 검색
@@ -145,30 +186,42 @@ const statusLabels = {
     <p v-for="(h, i) in market.analytical_hypotheses" :key="i">
       <span class="tag">가설</span> {{ h }}
     </p>
+    <aside class="takeaway">{{ model.conclusion }}</aside>
   </section>
 </template>
 
 <style scoped>
 .series {
-  margin: 20px 0;
+  display: flex;
+  overflow-x: auto;
+  gap: 16px;
+  margin: 24px 0;
+  max-width: 700px;
 }
 .series > div {
-  display: grid;
-  grid-template-columns: 95px 1fr 65px;
-  align-items: center;
-  margin: 10px 0;
-  font-size: 14px;
+  flex: 1 0 82px;
+  display: flex;
+  flex-direction: column-reverse;
+  text-align: center;
+  font-size: 13px;
+  gap: 7px;
 }
 .series span {
-  background: #eee;
-  height: 14px;
+  height: 130px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid #aaa;
+  background: repeating-linear-gradient(#eee 0 1px, transparent 1px 25%);
 }
 .series i {
-  display: block;
-  height: 100%;
-  background: #222;
+  width: min(48%, 60px);
+  background: #151515;
 }
-.series b {
-  text-align: right;
+.series > div:nth-child(3n + 2) i {
+  background: #555;
+}
+.series > div:nth-child(3n) i {
+  background: #999;
 }
 </style>

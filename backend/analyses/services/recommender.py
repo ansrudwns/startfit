@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 import numpy as np
@@ -76,7 +76,16 @@ TAG_KEYWORDS = {
 SUBSECTORS = {
     "bakery": ("베이커리", "제과", "빵집", "bakery", "bakeries", "bread"),
     "cafe": ("카페", "커피", "cafe", "coffee"),
-    "surplus": ("마감 할인", "마감할인", "식품 폐기", "surplus food", "food waste"),
+    "surplus": ("마감 할인", "마감할인", "식품 폐기", "surplus food", "food waste", "unsold food"),
+    "support": ("고객 상담", "고객상담", "고객 문의", "고객문의", "고객 지원", "고객 응대",
+                "customer support", "customer service", "helpdesk", "help desk"),
+    "inspection": ("불량 검사", "외관 검사", "검사 자동화", "결함 검출", "비전 검사",
+                   "visual inspection", "defect detection", "quality inspection"),
+    "defects": ("불량 예측", "불량률 예측", "불량품", "제조 결함", "defect prediction"),
+    "pcb": ("pcb", "회로 기판", "회로기판", "printed circuit board"),
+    "food_service": ("카페", "커피", "빵집", "베이커리", "음식점", "식당", "레스토랑",
+                     "restaurant", "restaurants", "cafe", "coffee", "bakery"),
+    "orders": ("주문", "메뉴", "food orders", "digital menu", "online ordering"),
     "inventory": ("재고", "inventory", "stock management"),
     "booking": ("예약", "booking", "reservation"),
     "agriculture": ("농업", "농기계", "agriculture", "farming"),
@@ -101,6 +110,11 @@ def matching_tags(industries, text, customer_type=None):
 
 
 BILINGUAL_BRIDGE = (
+    (SUBSECTORS["support"], "customer support helpdesk 고객 상담"),
+    (SUBSECTORS["inspection"], "visual inspection defect detection 불량 검사"),
+    (SUBSECTORS["pcb"], "pcb printed circuit board"),
+    (SUBSECTORS["defects"], "defect prediction 불량 예측"),
+    (SUBSECTORS["surplus"], "surplus food food waste 마감 할인"),
     (("카페", "커피"), "cafe coffee"),
     (("빵집", "제과", "베이커리"), "bakery bread"),
     (("재고",), "inventory"),
@@ -148,6 +162,47 @@ class RecommendationResult:
     scored_count: int
     eligible_count: int
     matches: list[CompanyRecommendationCandidate]
+    references: list[dict] = field(default_factory=list)
+
+
+def _related_examples(ranked, query_tags, topics_by_id):
+    """When direct matches are absent, surface narrow functional overlaps outside scoring."""
+    references = []
+    if not query_tags & {"topic:support", "topic:inspection", "topic:defects",
+                         "topic:food_service", "topic:surplus"}:
+        return references
+    for candidate in ranked:
+        company = candidate.company
+        if not topics_by_id[company.pk] & {"topic:support", "topic:inspection", "topic:defects",
+                                           "topic:orders", "topic:surplus", "topic:food_service"}:
+            continue
+        text = " ".join(filter(None, (company.description, company.one_liner, company.summary_ko)))
+        tags = matching_tags([], text)
+        shared = query_tags & tags
+        if "topic:support" in shared:
+            reason = "고객 문의를 접수하거나 상담을 지원하는 방식을 비교해 보세요."
+        elif "topic:inspection" in shared or "topic:defects" in shared:
+            reason = "제품의 불량을 찾는 방식과 필요한 데이터를 비교해 보세요."
+        elif "topic:defects" in query_tags and "topic:inspection" in tags:
+            reason = "제품 검사 사례입니다. 불량을 예측하는 시점과 검사로 확인하는 시점을 비교해 보세요."
+        elif "topic:food_service" in shared and "topic:orders" in tags and (
+            query_tags & {"topic:orders", "topic:booking", "topic:surplus"}
+        ):
+            reason = "외식 매장의 메뉴 안내와 주문 접수 방식을 비교해 보세요."
+        elif "topic:surplus" in query_tags and (
+            "topic:surplus" in tags or re.search(r"unsold (?:at farms|produce)", text, re.I)
+        ):
+            reason = "팔리지 않은 식품의 유통 경로를 비교해 보세요."
+        else:
+            continue
+        references.append({
+            "company_id": company.pk, "name": company.company_name, "reason": reason,
+            "source_name": company.source_name, "source_url": sanitize_http_url(company.source_url),
+            "collected_at": company.collected_at.isoformat(),
+        })
+        if len(references) == 3:
+            break
+    return references
 
 
 def _clean_text(value):
@@ -532,9 +587,11 @@ def recommend_similar_companies(
     axis_scores_list = _compute_axis_scores_matrix(idea_axes, companies)
 
     ranked: list[CompanyRecommendationCandidate] = []
+    topics_by_id = {}
     for idx, company in enumerate(companies):
         c_tags = company_tags_list[idx]
         candidate_tags = matching_tags(c_tags, company_docs[idx])
+        topics_by_id[company.pk] = candidate_tags
         if query_tags and candidate_tags:
             tag_score = len(query_tags & candidate_tags) / len(query_tags | candidate_tags)
         else:
@@ -669,4 +726,5 @@ def recommend_similar_companies(
         scored_count=len(companies),
         eligible_count=eligible_count,
         matches=selected,
+        references=[] if eligible else _related_examples(ranked, query_tags, topics_by_id),
     )

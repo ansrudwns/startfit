@@ -1,6 +1,6 @@
 import json
 
-from .ai_client import DEFAULT_CHAT_MODEL, chat_json
+from .ai_client import ANALYSIS_MODEL, chat_json
 
 AI03_SYSTEM_PROMPT = """당신은 StartFit의 IT 스타트업 벤치마킹 분석가입니다.
 제공된 사용자 아이디어(<user_idea_input>)와 [VERIFIED_FACT] 기반 유사 기업 목록(성장 사례 및 중단/인수 사례 포함)을 비교하십시오.
@@ -77,7 +77,7 @@ def enrich_company_comparisons(idea_version, candidates: list, *, use_ai: bool =
     response = chat_json(
         AI03_SYSTEM_PROMPT,
         user_prompt,
-        model=DEFAULT_CHAT_MODEL,
+        model=ANALYSIS_MODEL,
         max_tokens=1200,
         timeout=25.0,
     )

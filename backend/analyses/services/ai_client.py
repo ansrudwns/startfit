@@ -12,7 +12,18 @@ logger = logging.getLogger(__name__)
 DEFAULT_GMS_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
 DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
 DEFAULT_EMBEDDING_DIMENSIONS = 512
-DEFAULT_CHAT_MODEL = "gpt-4o-mini"
+
+
+def _configured_model(key, default):
+    model = os.getenv(key, "").strip() or default
+    if "astra" in model.lower():
+        raise ValueError(f"{key} specifies a disabled model")
+    return model
+
+
+DEFAULT_CHAT_MODEL = _configured_model("AI_MODEL_BASIC", "gpt-6-luna")
+ANALYSIS_MODEL = _configured_model("AI_MODEL_ANALYSIS", "gpt-6.1-sol")
+REPORT_MODEL = _configured_model("AI_MODEL_REPORT", "gpt-6.1-sol")
 
 
 def is_valid_embedding(vector, expected_dim=DEFAULT_EMBEDDING_DIMENSIONS):
@@ -70,6 +81,8 @@ def chat_json(
     timeout: float = 15.0,
 ) -> dict | None:
     """Call GMS Chat Completions in JSON mode, retrying once on invalid JSON."""
+    if "astra" in model.lower():
+        return None
     api_key = os.getenv("GMS_API_KEY", "").strip()
     if not api_key:
         return None
@@ -85,10 +98,17 @@ def chat_json(
     user_prompt = mask_contacts(user_prompt)
     for attempt in range(2):
         sys_msg = system_prompt
-        temp = temperature
         if attempt == 1:
             sys_msg = system_prompt + "\n반드시 유효한 단일 JSON 객체만 출력하십시오."
-            temp = 0.1
+        if model.startswith("gpt-6"):
+            # The completion budget includes reasoning tokens for Sol.
+            luna = "luna" in model
+            options = dict(
+                reasoning_effort="none" if luna else "low",
+                max_completion_tokens=max_tokens + (0 if luna else 2048),
+            )
+        else:
+            options = dict(max_tokens=max_tokens, temperature=0.1 if attempt else temperature)
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -97,8 +117,7 @@ def chat_json(
                     {"role": "user", "content": user_prompt},
                 ],
                 response_format={"type": "json_object"},
-                max_tokens=max_tokens,
-                temperature=temp,
+                **options,
             )
             content = (response.choices[0].message.content or "").strip()
             parsed = json.loads(content)

@@ -2,6 +2,18 @@
 
 Django 5.2, Django REST Framework, SQLite를 사용합니다. 기본 API 접근 정책은 JWT 인증이며, 기업 데이터셋 목록과 상세 조회는 공개입니다.
 
+## GMS 모델 설정
+
+루트 `.env`에 아래 항목이 없거나 비어 있으면 표의 기본값을 사용합니다. 값을 바꾸면 Django와 분석 작업 프로세스를 다시 시작합니다.
+
+| 환경변수 | 기본값 | 적용 범위 |
+| --- | --- | --- |
+| `AI_MODEL_BASIC` | `gpt-6-luna` | 아이디어 구조화, 보완 질문, 기업 데이터 보강 |
+| `AI_MODEL_ANALYSIS` | `gpt-6.1-sol` | 유사 기업 비교, 특허 초록 검토 |
+| `AI_MODEL_REPORT` | `gpt-6.1-sol` | 최종 보고서 요약과 해석 |
+
+GPT-6 계열은 Chat Completions의 JSON 모드로 호출합니다. Luna는 추론을 끄고 Sol은 낮은 추론 강도를 사용합니다. Astra는 허용하지 않습니다. 임베딩은 기존 `text-embedding-3-small` 512차원을 유지합니다. 설정 변경으로 저장된 보고서나 특허 검토 결과가 자동 재생성되지는 않습니다.
+
 ## 로컬에서 시작하기
 
 저장소 루트에서 PowerShell로 실행합니다. 팀 개발 환경 통일을 위해 **Python 3.11**을 사용하며, `backend/requirements.txt`에 공통 백엔드 패키지 버전을 고정해 두었습니다. 기존 환경변수 파일은 그대로 사용합니다.

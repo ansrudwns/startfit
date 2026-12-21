@@ -10,7 +10,7 @@ from analyses.track_b.contracts import RiskInputError
 from analyses.track_b.storage import TrackBConflict, owned_report, result_current, source_fingerprint, store_saved_report
 from datasets.models import CompanySignal, PatentRecord, SupportProgram
 
-from .ai_client import chat_json
+from .ai_client import REPORT_MODEL, chat_json
 from .evaluation import evaluate
 from .report_language import clean_prose, fallback_summary, present_risk, report_guidance, summary_text
 from .patent_review import review_patents
@@ -25,7 +25,14 @@ SYSTEM = """당신은 스타트업 사업화 심사역입니다. 입력 JSON은 
 셋째 문장에는 그 상황을 재현하는 방법과 관찰할 행동을 제안하고 '하세요.' 또는 '해 보세요.'로 끝내세요.
 수동태와 명사 나열을 피하세요. '하는지에 대한 검증은 이루어지지 않았습니다'는 '하는지는 아직 확인하지 않았습니다'로 쓰세요.
 수요 확인이 목적이라면 가상 시뮬레이션보다 실제 고객에게 작은 실험을 제안하세요. 기술 시험은 오류가 날 수 있는 조건과 기대 결과를 대조하세요.
-형식 예시(다른 업종이므로 표현이나 소재를 복사하지 마세요) "학원 강사가 수업 직후에 출석부를 입력해야 학부모에게 제때 알림이 갑니다. 강사가 다음 수업을 준비하면서도 입력을 마칠 수 있는지는 아직 확인하지 않았습니다. 실제 수업 사이에 출석부를 작성하도록 요청하고 어디서 입력을 멈추는지 기록하세요."
+아이디어의 고객, 사용 장면, 현재 대안 중 입력에 있는 단서를 골라 요약과 첫 과제를 연결하세요.
+자료가 없으면 시도하지 않았다고 단정하지 말고 무엇을 확인할 수 없는지 밝히세요.
+각 과제는 입력 task_key와 순서를 유지하세요. 기존 과제의 수행 방법과 관찰할 결과만 제안하세요.
+method에는 고객이나 제품의 구체적 사용 장면에서 할 수 있는 작은 실험을 한 문장으로 쓰세요.
+observe에는 실험 후 기록할 행동, 비용 차이 또는 실패 조건을 한 문장으로 쓰세요.
+각 문장은 80자 이내로 '하세요.' 또는 '보세요.'로 끝내세요. 과제 제목이나 완료 조건을 그대로 반복하지 마세요.
+완료 조건을 변경하거나 수치 목표, 예산, 합격 기준을 만들지 마세요. 제안을 이미 관찰한 사실로 표현하지 마세요.
+자료가 부족해 구체화할 수 없는 과제에는 method와 observe를 모두 빈 문자열로 두세요.
 '귀하', '당신의 솔루션', '기술적 기능', '다음 단계로 중요합니다' 같은 표현은 피하세요.
 risk_interpretations는 해당 아이디어의 기능 또는 고객을 명시하고 '어떤 조건에서 어떤 문제가 생길 수 있다'를 설명하세요.
 '검증이 필요하다' 같은 판정 반복은 제외하세요. analytical_hypotheses는 검증 가능한 가정만 쓰고 리스크 해석과 중복하지 마세요.
@@ -38,7 +45,7 @@ risk_interpretations는 해당 아이디어의 기능 또는 고객을 명시하
 "evaluation_rationale":[{"criterion":"입력 점수 키","source_ref":"company:1","impact":"긍정|중립|주의"}],
 "analytical_hypotheses":["검증할 가설"],
 "risk_interpretations":[{"risk_type":"입력의 확정 리스크 코드","hypothesis_detail":"보완 가설"}],
-"roadmap_summary":[{"task_key":"전달된 실행 과제 키","phase":"1~2주|1개월|3개월"}]}
+"roadmap_summary":[{"task_key":"전달된 실행 과제 키","phase":"1~2주|1개월|3개월","method":"수행 방법","observe":"관찰할 결과"}]}
 근거가 없는 목록은 빈 배열로 반환하세요."""
 PHASES = ("1~2주", "1개월", "3개월")
 
@@ -79,6 +86,28 @@ def _text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
+def _roadmap(tasks, draft, idea):
+    # Keep task identity, order and completion rules under server control.
+    plans = {}
+    for row in _rows(draft, "roadmap_summary"):
+        plans.setdefault(_text(row.get("task_key")), row)
+    roadmap = []
+    for i, task in enumerate(tasks[:8]):
+        key = task["task_key"]
+        row = plans.get(key, {})
+        phase = row.get("phase")
+        item = {"task_key": key, "task": task["title"],
+                "phase": phase if phase in PHASES else PHASES[min(i, 2)]}
+        method, observe = (clean_prose(row.get(k), idea) for k in ("method", "observe"))
+        if method != observe and all(
+            len(text) <= 80 and text.endswith("세요.") and not any(c.isdigit() for c in text)
+            and "://" not in text and text != task["title"] for text in (method, observe)
+        ):
+            item["ai_suggestion"] = {"method": method, "observe": observe}
+        roadmap.append(item)
+    return roadmap
+
+
 def build_fields(report):
     a, b = report.track_a_handoff, report.track_b_result
     scores, total, evidence = evaluate(a, b)
@@ -98,13 +127,19 @@ def build_fields(report):
         "AI03_HYPOTHESIS": [row["hypothesis_json"] for row in a["similar_companies"][:5]],
         "risks": [{k: row[k] for k in ("risk_type", "status", "severity", "evidence_fact")}
                   for row in public_risks],
-        "tasks": [{k: row[k] for k in ("task_key", "title", "priority_rank")} for row in tasks[:8]],
+        "tasks": [{
+            "task_key": row["task_key"], "title": row["title"], "priority_rank": row["priority_rank"],
+            "reason": _text(row.get("match_reason"))[:160],
+            "completion_conditions": [_text(c)[:100] for c in (row.get("completion_conditions") or [])[:3]],
+        } for row in tasks[:8]],
     }
-    draft = chat_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), model="gpt-4o", max_tokens=1800)
+    draft = chat_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), model=REPORT_MODEL,
+                      max_tokens=1800 + 140 * len(prompt["tasks"]), timeout=45)
     summary = summary_text(draft.get("executive_summary"), prompt["idea"]) if isinstance(draft, dict) else ""
     if not isinstance(draft, dict):
         draft = {}
     market = dict(a["market_tech_analysis"])
+    market["related_examples"] = (report.market_tech_analysis or {}).get("related_examples", [])
     market["ai04_status"] = "ok" if summary else "fallback"
     used_summary = bool(summary)
     market["risk_interpretations"] = [
@@ -122,10 +157,7 @@ def build_fields(report):
         if ref in facts and criterion in scores and row.get("impact") in ("긍정", "중립", "주의"):
             evidence.append({"criterion": criterion, "fact": facts[ref], "source_ref": ref,
                              "impact": row["impact"]})
-    phases = {_text(row.get("task_key")): row["phase"] for row in _rows(draft, "roadmap_summary")
-              if isinstance(row.get("phase"), str) and row["phase"] in PHASES}
-    roadmap = [{"phase": phases.get(task["task_key"], PHASES[min(i, 2)]),
-                "task": task["title"], "task_key": task["task_key"]} for i, task in enumerate(tasks[:8])]
+    roadmap = _roadmap(tasks, draft, prompt["idea"])
     coverage = b.get("patent_review_summary") or {}
     limitations = [report.analysis_limitations]
     for risk in public_risks:
@@ -153,7 +185,9 @@ def build_fields(report):
         market_tech_analysis=market, executive_summary=summary, roadmap_summary=roadmap,
         analysis_limitations=" ".join(dict.fromkeys(filter(None, limitations))),
         data_sources_used=sources, is_fallback=report.is_fallback or not used_summary,
-        ai_model_used="+".join(filter(None, (report.ai_model_used, "gpt-4o" if draft else ""))),
+        ai_model_used="+".join(dict.fromkeys(filter(None, [
+            *report.ai_model_used.split("+"), REPORT_MODEL if draft else "",
+        ]))),
     )
 
 

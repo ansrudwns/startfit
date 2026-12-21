@@ -1,3 +1,4 @@
+import { reading, riskAction } from "./reading.js";
 import { riskNames, reportDate } from "../data/report.js";
 import { reportCompanies } from "../data/companies.js";
 
@@ -92,10 +93,20 @@ export function reportModel(r) {
   if (r.is_fallback)
     flags.push("일부 항목은 대체 자료나 정해진 기준으로 평가했습니다.");
   const coverage = a.company_search_summary;
+  const examples =
+    !companies.length && coverage?.eligible_count === 0
+      ? r.market_tech_analysis?.related_examples || []
+      : [];
+  const sampleNote =
+    companies.length > 0 && companies.length <= 2
+      ? "비교 기업이 " +
+        companies.length +
+        "곳뿐이므로 시장 전체의 경쟁 상황으로 확대해 해석하기 어렵습니다."
+      : "";
   const caveat =
     coverage?.scored_count > 0 && coverage.eligible_count === 0
       ? coverage.scored_count.toLocaleString("ko-KR") +
-        "곳 중 유사도 기준을 충족한 기업이 없습니다. 차별성 점수만으로 경쟁 우위를 판단하기 어렵습니다."
+        "곳을 조사했지만 직접 비교할 기업을 찾지 못했습니다. 고객이 현재 쓰는 대안부터 비교하세요."
       : "";
   const pending = scores.filter((x) => x.value === null).map((x) => x.label);
   const total =
@@ -106,20 +117,32 @@ export function reportModel(r) {
     r.overall_score == null && pending.length
       ? pending.join(" · ") + " 평가에 필요한 근거를 추가로 확인하세요."
       : "";
+  const summaryStatus = r.market_tech_analysis?.ai04_status;
   const tasks = r.result_available
-    ? (r.recommendations || []).map((t) => ({
-        ...t,
-        phase:
-          r.roadmap_summary?.find((s) => s.task_key === t.task_key)?.phase ||
-          "일정 미정",
-      }))
+    ? (r.recommendations || []).map((t) => {
+        const plan = r.roadmap_summary?.find((s) => s.task_key === t.task_key);
+        const advice = plan?.ai_suggestion;
+        return {
+          ...t,
+          phase: plan?.phase || "일정 미정",
+          suggestion: advice?.method && advice.observe ? advice : null,
+        };
+      })
     : [];
-  return {
+  const model = {
+    summaryLabel:
+      summaryStatus === "ok"
+        ? "AI 분석 요약"
+        : summaryStatus === "fallback"
+          ? "기본 요약 · AI 요약을 사용할 수 없어 진단 결과로 작성했습니다."
+          : "저장된 요약",
     idea,
     flags,
     series,
     trend,
     companies,
+    examples,
+    sampleNote,
     coverage,
     caveat,
     scores,
@@ -134,6 +157,15 @@ export function reportModel(r) {
     profile: profile(risks),
     risks: risks.map((x) => ({
       ...x,
+      action: riskAction(x),
+      evidence_fact:
+        x.risk_type === "FUNDING_GAP" &&
+        x.status === "CONFIRMED_GAP" &&
+        x.metrics?.shortfall_krw > 0
+          ? "계획한 기간에 필요한 비용이 가용 예산보다 " +
+            x.metrics.shortfall_krw.toLocaleString("ko-KR") +
+            "원 많습니다."
+          : x.evidence_fact,
       name: riskNames[x.risk_type] || "기타",
       label: scale.find((s) => s[0] === bucket(x))[1],
     })),
@@ -150,4 +182,12 @@ export function reportModel(r) {
         )
         .join(" · ") || "출처 미확인",
   };
+  const raw = scores.every((s) => Number.isFinite(s.value))
+    ? scores.reduce((sum, s) => sum + s.value * s.weight, 0) / 100
+    : null;
+  model.calculation =
+    raw !== null && Math.round(raw) === r.overall_score
+      ? Number(raw.toFixed(4)) + "점 (소수 첫째 자리에서 반올림)"
+      : null;
+  return { ...model, ...reading(r, model) };
 }

@@ -47,7 +47,7 @@ async function download() {
     <div class="toolbar">
       <img :src="logo" alt="StartFit" width="108" />
       <div class="jump">
-        <a @click="jump" href="#scores">평가 근거</a
+        <a @click="jump" href="#scores">평가 방법</a
         ><a @click="jump" href="#market">시장과 경쟁</a
         ><a @click="jump" href="#risks">리스크</a
         ><a @click="jump" href="#plan">실행 계획</a
@@ -73,14 +73,14 @@ async function download() {
       <div>
         <b>●　사업화 가능성 진단 보고서</b>
         <h1>{{ model.title }}</h1>
-        <p>{{ model.idea.solution_summary }}</p>
+        <p>{{ model.lead }}</p>
         <small
           >{{ model.date }}　 /　 평가 보고서 · v{{ report.version_no }}</small
         >
       </div>
       <div class="distribution">
         <div class="rule">
-          <b>리스크 진단 분포</b><small>RISK PROFILE</small>
+          <b>리스크 진단 분포</b>
         </div>
         <div v-if="model.risks.length" class="plot">
           <div class="ring" aria-hidden="true">
@@ -110,7 +110,6 @@ async function download() {
     </div>
     <div class="columns">
       <div>
-        <small>READINESS</small>
         <h2>영역별 준비도</h2>
         <div class="rule">
           <span>평가 영역 · 가중치</span><span>100점 기준</span>
@@ -130,16 +129,32 @@ async function download() {
         <p v-if="model.reason">{{ model.reason }}</p>
       </div>
       <div>
-        <small>KEY FINDINGS</small>
         <h2>핵심 진단 의견</h2>
-        <p>{{ report.executive_summary || "저장된 요약이 없습니다." }}</p>
-        <p class="caution" v-if="model.caveat">{{ model.caveat }}</p>
-        <template v-if="model.tasks.length"
-          ><h3>우선 실행 과제</h3>
-          <p>{{ model.priority }}</p></template
+        <div
+          class="finding"
+          v-for="(finding, i) in model.findings"
+          :key="finding.title"
         >
+          <b>0{{ i + 1 }}</b>
+          <div>
+            <strong>{{ finding.title }}</strong>
+            <p>{{ finding.text }}</p>
+          </div>
+        </div>
       </div>
     </div>
+    <aside class="caution">
+      <strong
+        >우선 실행 과제<span v-if="model.priority"
+          >　/　{{ model.priority }}</span
+        ></strong
+      >
+      <p>{{ model.next }}</p>
+    </aside>
+    <details v-if="report.executive_summary">
+      <summary>{{ model.summaryLabel }}</summary>
+      <p>{{ report.executive_summary }}</p>
+    </details>
   </div>
 </template>
 <style scoped>
@@ -309,7 +324,22 @@ h3 {
 .pending {
   background: repeating-linear-gradient(120deg, #eee 0 3px, #ccc 3px 4px);
 }
+.finding {
+  display: grid;
+  grid-template-columns: 2.5em 1fr;
+  padding: 16px 0;
+  border-top: 1px solid #ddd;
+}
+.finding p {
+  font-size: 15px;
+  line-height: 1.65;
+  margin-top: 4px;
+}
+.brief details {
+  margin-top: 20px;
+}
 .caution {
+  margin-top: 24px;
   padding: 16px;
   border-left: 3px solid #111;
   background: #f5f5f5;

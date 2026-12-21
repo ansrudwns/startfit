@@ -469,6 +469,36 @@ Response 예시 (`200 OK`):
 }
 ```
 
+신규 보고서의 `roadmap_summary[]`는 `task_key`로 저장된 과제와 연결한다. 선택 필드 `ai_suggestion`의 `method`는 수행 방법, `observe`는 기록할 결과다. 둘 중 하나라도 유효하지 않으면 제안 객체를 생략한다. 과제 제목·순위·완료 기준은 기존 추천 결과를 따른다. `market_tech_analysis.ai04_status`는 요약의 출처를 판별하며, 과제별 제안 유무는 각 과제에서 확인한다.
+
+보고서의 선택 항목 `market_tech_analysis.related_examples`는 직접 선정된 기업이 없을 때 제시하는 참고 사례 목록이다. 각 사례에 `company_id`, `name`, `reason`, `source_name`, `source_url`, `collected_at`을 저장한다. 기존 보고서에서 항목이 없으면 빈 목록으로 처리한다. 보고서의 유사 기업 상세 경로는 직접 선정 기업에만 사용한다.
+
+**D08 목표 응답안 · 아직 제공하지 않는 필드**
+
+기존 분석 접수와 보고서 상세 조회를 사용한다. 별도 사용자 검색 API는 추가하지 않는다. 다음은 로컬에서 1곳을 선정하고 두 검색 채널을 통해 중복을 제외한 2곳을 추가한 가상 예시다. 필드명은 구현 시 계약 테스트로 확정한다.
+
+```json
+{
+  "market_tech_analysis": {
+    "company_discovery": {
+      "local_count": 1,
+      "status": "ok",
+      "webkr": "ok",
+      "news": "ok",
+      "added_count": 2,
+      "final_count": 3,
+      "limitations": []
+    }
+  }
+}
+```
+
+- `local_count`는 검색 전 직접 선정 수, `added_count`는 최종 목록에 새로 포함된 외부 기업 수, `final_count`는 최종 고유 기업 수다. 재정렬로 기존 기업이 빠질 수 있어 두 수를 단순 합산하지 않는다. 미확인 건수는 `null`이다.
+- `status`는 보완 검색 전체, `webkr`와 `news`는 채널별 상태다. 두 채널 정상 처리 시 결과가 없어도 `ok`, 일부 실패하거나 검증이 중단되면 `partial`, 전부 실패하면 `error`, 검색을 시작하지 않았으면 `not_requested`다. 채널별 시간 초과는 `timeout`으로 표시한다. 미실행·실패 사유는 `limitations`에 남긴다.
+- `final_count=0`이면 `score_breakdown.differentiation`과 `overall_score`는 `null`이다. `evaluation_rationale`에 비교 근거 부족 사유를 담고 다른 영역의 근거를 유지한다. 보고서는 완료될 수 있다.
+- 최종 기업은 기존 `similar_companies`와 `sources`에 연결한다. 검색 결과 원문 목록과 인증 정보는 응답하지 않는다. 과거 보고서에 `company_discovery`가 없으면 기존 값만 표시한다. [선정 규칙과 검증 예시](05_추천_기능_설계서.md#company-discovery)
+
+
 #### 11. 보고서 하위 리소스 및 실행 과제 완료 체크 API
 
 아래 응답은 주요 필드 발췌다. 실제 [Track B 저장·조회](#track-b-storage-api)와 [관심 공고 선택](#program-discovery) 계약을 함께 적용한다.

@@ -49,10 +49,10 @@ async function toggle(task) {
     </p>
     <article v-for="t in tasks" :key="t.id" :id="'task-' + t.id">
       <div class="idea-card-top">
-        <span class="tag">우선순위 {{ t.priority_rank }}</span
-        ><span class="small">{{
-          t.is_completed ? "완료 · " + reportDate(t.completed_at) : "미완료"
-        }}</span>
+        <span class="tag">우선순위 {{ t.priority_rank }}</span>
+        <span v-if="t.is_completed" class="small">
+          완료 · {{ reportDate(t.completed_at) }}
+        </span>
       </div>
       <h3>{{ t.title }}</h3>
       <p class="small muted" v-if="t.related_risk_types?.length">

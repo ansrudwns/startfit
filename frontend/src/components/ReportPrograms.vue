@@ -3,10 +3,12 @@ import { ref, onMounted, nextTick } from "vue";
 import { api, apiError } from "../api/client";
 import ReportSource from "./ReportSource.vue";
 import IdeaSkeleton from "./IdeaSkeleton.vue";
+import { programCopy } from "../report/reading.js";
 import { riskNames } from "../data/report";
 
 const props = defineProps({
   report: Object,
+  conclusion: String,
   busy: Boolean,
   initialProgram: String,
 });
@@ -123,8 +125,17 @@ async function select(id) {
             {{ p.start_date || "시작일 미확인" }} ~
             {{ p.deadline || "마감일 미확인" }}
           </div>
-          <p v-if="p.support_summary">{{ p.support_summary }}</p>
-          <p v-if="p.match_reason">추천 이유 · {{ p.match_reason }}</p>
+          <p>{{ programCopy(p).summary }}</p>
+          <details v-if="p.support_summary?.length > 100">
+            <summary>지원 내용 전체 보기</summary>
+            <p>{{ p.support_summary }}</p>
+          </details>
+          <p v-if="p.application_target">
+            신청 대상 · {{ p.application_target }}
+          </p>
+          <p v-if="p.match_reason || p.matched_topics?.length">
+            <strong>추천 이유 · </strong>{{ programCopy(p).reason }}
+          </p>
           <p class="small muted">
             {{
               p.schedule_note ||
@@ -162,9 +173,6 @@ async function select(id) {
               label="신청 조건을 확인하고 있어요"
             />
             <template v-else>
-              <p v-if="p.application_target">
-                지원 대상 · {{ p.application_target }}
-              </p>
               <p
                 v-if="
                   detail.eligibility_status === 'NEEDS_REVIEW' &&
@@ -215,6 +223,12 @@ async function select(id) {
         </article>
       </template>
     </template>
+    <aside
+      v-if="conclusion && report.program_recommendations?.length"
+      class="takeaway"
+    >
+      {{ conclusion }}
+    </aside>
   </section>
 </template>
 <style scoped>

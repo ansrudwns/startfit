@@ -9,6 +9,26 @@ from .services.report_language import clean_prose, fallback_summary, summary_tex
 from .services.report_language import present_risk, report_guidance
 
 
+class RoadmapTests(SimpleTestCase):
+    def test_advice_is_optional_and_bound_to_saved_task(self):
+        from .services.report_builder import _roadmap
+        tasks = [{"task_key": "a", "title": "고객 조사"}, {"task_key": "b", "title": "비용 검토"}]
+        advice = {"method": "마감 전에 카페에 할인 메뉴를 게시해 보세요.",
+                  "observe": "예약 뒤 실제로 수령한 메뉴를 기록하세요."}
+        draft = {"roadmap_summary": [
+            {"task_key": "unknown", **advice},
+            {"task_key": "b", "phase": "내일", **advice, "observe": "매출 50%를 달성하세요."},
+            {"task_key": "a", "phase": "1개월", "task": "대체 제목", **advice},
+        ]}
+        rows = _roadmap(tasks, draft, {})
+        self.assertEqual([row["task"] for row in rows], ["고객 조사", "비용 검토"])
+        self.assertEqual(rows[0]["ai_suggestion"], advice)
+        self.assertEqual(rows[1], _roadmap(tasks, {}, {})[1])
+        for invalid in (None, {}, "API 응답을 확인하세요.", "자격이 보장됩니다.", "기록하세요." * 30):
+            draft["roadmap_summary"][-1]["method"] = invalid
+            self.assertNotIn("ai_suggestion", _roadmap(tasks, draft, {})[0])
+
+
 class MarketTests(SimpleTestCase):
     def test_specific_queries_are_stable(self):
         core = ["마감 할인", "카페", "서비스"]
