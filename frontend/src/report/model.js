@@ -71,7 +71,7 @@ function profile(risks) {
   }
   return { arcs, legend };
 }
-export function reportModel(r) {
+export function reportModel(r, authorNickname = "") {
   const a = r.track_a_handoff || {},
     idea = a.idea || {};
   const risks = r.result_available ? r.risk_assessments || [] : [];
@@ -160,6 +160,7 @@ export function reportModel(r) {
       ? "추천 공고를 검토하기 전에 서비스 업종과 신청 자격이 맞는지 확인하세요."
       : tasks[0]?.title,
     title: r.idea_title || idea.title || "사업화 가능성 진단 보고서",
+    authorNickname: authorNickname || r.author_nickname || "예비창업자",
     date: reportDate(r.created_at),
     profile: profile(risks),
     risks: risks.map((x) => ({

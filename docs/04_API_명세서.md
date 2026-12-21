@@ -473,6 +473,15 @@ Response 예시 (`200 OK`):
 
 보고서의 선택 항목 `market_tech_analysis.related_examples`는 직접 선정된 기업이 없을 때 제시하는 참고 사례 목록이다. 각 사례에 `company_id`, `name`, `reason`, `source_name`, `source_url`, `collected_at`을 저장한다. 기존 보고서에서 항목이 없으면 빈 목록으로 처리한다. 보고서의 유사 기업 상세 경로는 직접 선정 기업에만 사용한다.
 
+**SCRUM-63 추가 보고서 필드** (`GET /api/v1/reports/{report_id}/`, 기존 보고서 호환)
+- 최상위 읽기 전용 `author_nickname`: 보고서 표지용 작성자 닉네임(없으면 `username` 또는 빈 문자열)
+- `market_tech_analysis.positioning`: 1,091개 스타트업 임베딩 기반 4사분면 좌표(`x`, `y`, `mean_x`, `mean_y`, `delta_x`, `delta_y`, `sample_count`, `archetype`, `archetype_desc`, `source`)
+- `market_tech_analysis.answer_fidelity`: 5파트 사용자 답변 성실도(`score`, `threshold`, `low_confidence`, `parts[]`)
+- `market_tech_analysis.bm_summary`: 02장 사업모델·수요 진단 요약 문자열
+- `market_tech_analysis.bm_metrics`: 02장 구어체 확인 지표(`solution`, `target_customer`, `problem`, `revenue_model`)
+- `market_tech_analysis.page_summaries`: 02~05장 하단 페이지별 분석 요약(`market`, `landscape`, `risks`, `programs`)
+- `positioning`/`answer_fidelity`가 없는 과거 보고서는 클라이언트가 저장된 스냅샷으로 동일한 구조의 대체 값을 계산한다.
+
 **D08 목표 응답안 · 아직 제공하지 않는 필드**
 
 기존 분석 접수와 보고서 상세 조회를 사용한다. 별도 사용자 검색 API는 추가하지 않는다. 다음은 로컬에서 1곳을 선정하고 두 검색 채널을 통해 중복을 제외한 2곳을 추가한 가상 예시다. 필드명은 구현 시 계약 테스트로 확정한다.

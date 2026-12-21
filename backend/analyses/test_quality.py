@@ -155,3 +155,73 @@ class ReportTests(SimpleTestCase):
         self.assertIn("예산", fallback_summary(rows[:1]))
         self.assertNotIn("부족", fallback_summary(rows[:1]))
         self.assertNotIn("0건", fallback_summary([]))
+
+
+class PositioningAndFidelityTests(SimpleTestCase):
+    def test_positioning_bounds_and_archetypes(self):
+        from .services.positioning import compute_positioning
+
+        high = compute_positioning(
+            None,
+            {"market": 90, "differentiation": 90, "tech_readiness": 90, "business_model": 90, "execution_readiness": 90},
+            [],
+        )
+        self.assertGreaterEqual(high["x"], 0.4)
+        self.assertLessEqual(high["x"], 4.7)
+        self.assertGreaterEqual(high["y"], 0.4)
+        self.assertLessEqual(high["y"], 4.7)
+        self.assertEqual(high["archetype"], "사업화 도약형")
+        low = compute_positioning(
+            None,
+            {"market": 20, "differentiation": 20, "tech_readiness": 20, "business_model": 20, "execution_readiness": 20},
+            [{"similarity_score": 0.9}],
+        )
+        self.assertEqual(low["archetype"], "기초 다지기형")
+
+    def test_answer_fidelity_scores_five_parts(self):
+        from .services.positioning import compute_answer_fidelity
+
+        empty = compute_answer_fidelity({}, {})
+        self.assertEqual(empty["score"], 0)
+        self.assertTrue(empty["low_confidence"])
+        self.assertEqual(len(empty["parts"]), 5)
+
+        rich = compute_answer_fidelity(
+            {
+                "solution_summary": "동네 카페 마감 직전 남는 디저트와 음료를 실시간 할인 예약으로 연결하는 방문 픽업 플랫폼입니다.",
+                "target_customer": "동네 카페 사장님과 20~30대 직장인",
+                "problem_statement": "마감 직전 폐기되는 디저트를 단골 외 소비자에게 알릴 수단이 부족합니다.",
+                "core_technology": "위치 기반 마감 재고 실시간 알림 및 픽업 예약",
+                "revenue_model": "거래 수수료 10%",
+                "has_mvp": True,
+            },
+            {
+                "funding.step": {"answer_status": "ANSWERED", "value": "초기 개발"},
+                "funding.period": {"answer_status": "ANSWERED", "value": "6개월"},
+                "funding.expected_cost": {"answer_status": "ANSWERED", "value": 1000},
+                "funding.available_budget": {"answer_status": "ANSWERED", "value": 1000},
+                "market_validation.validated": {"answer_status": "ANSWERED", "value": True},
+                "market_validation.method": {"answer_status": "ANSWERED", "value": "인터뷰"},
+                "market_validation.result": {"answer_status": "ANSWERED", "value": "확인"},
+                "technical_validation.tested": {"answer_status": "ANSWERED", "value": True},
+                "technical_validation.result": {"answer_status": "ANSWERED", "value": "완료"},
+            },
+        )
+        self.assertGreater(rich["score"], 60)
+        self.assertFalse(rich["low_confidence"])
+
+    def test_sanitize_map_rejects_internal_terms(self):
+        from .services.report_builder import _sanitize_map
+
+        cleaned = _sanitize_map(
+            {
+                "market": "실제 결제 의향을 먼저 확인해 보세요.",
+                "landscape": "Track B API 오류가 있었습니다.",
+                "programs": "모집 조건을 원문에서 확인하세요.",
+            },
+            ("market", "landscape", "risks", "programs"),
+            {},
+        )
+        self.assertIn("market", cleaned)
+        self.assertNotIn("landscape", cleaned)
+        self.assertIn("programs", cleaned)

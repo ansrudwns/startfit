@@ -1,4 +1,6 @@
 // The report interprets the saved evaluation. It never decides eligibility or assigns scores.
+import { BENCHMARK_STATS } from "./startupBenchmark.js";
+
 export function excerpt(value, size = 105) {
   const text = String(value ?? "")
     .replace(/\s+/g, " ")
@@ -10,13 +12,13 @@ export function programCopy(p) {
   const topics = p.matched_topics?.join(" · ");
   return {
     summary:
-      excerpt(p.support_summary, 100) || "지원 내용은 원문에서 확인하세요.",
+      excerpt(p.support_summary, 110) || "지원 내용은 원문에서 확인하세요.",
     reason:
       p.match_reason ||
       (topics
         ? "아이디어와 공고의 공통 주제는 " + topics + "입니다."
         : "추천 근거가 저장되지 않았습니다."),
-    target: excerpt(p.application_target, 72) || "원문 확인 필요",
+    target: excerpt(p.application_target, 90) || "원문 확인 필요",
   };
 }
 const actions = {
@@ -85,6 +87,270 @@ function koreanExcerpt(value) {
   );
   return selected.length === parts.length ? value : selected.join(" ");
 }
+
+function textFidelity(text, fullLen = 40, midLen = 15) {
+  const len = String(text || "").trim().length;
+  if (len >= fullLen) return 20;
+  if (len >= midLen) return 14;
+  if (len >= 5) return 8;
+  return 0;
+}
+
+export function buildFidelity(r, m) {
+  const saved = r.market_tech_analysis?.answer_fidelity;
+  if (saved && Array.isArray(saved.parts) && typeof saved.score === "number") {
+    return saved;
+  }
+  const idea = m.idea || {};
+  const pSolution = textFidelity(idea.solution_summary, 45, 20);
+  const pCustomer = Math.round(
+    (textFidelity(idea.target_customer, 18, 8) +
+      textFidelity(idea.problem_statement, 40, 15)) /
+      2,
+  );
+  const pTechBm = Math.round(
+    (textFidelity(idea.core_technology, 20, 8) +
+      textFidelity(idea.revenue_model, 10, 5)) /
+      2,
+  );
+  const funding = m.risks.find((x) => x.risk_type === "FUNDING_GAP");
+  const pExec =
+    (idea.has_mvp != null ? 8 : 0) +
+    (funding && funding.status !== "NEEDS_REVIEW" ? 12 : 4);
+  const market = m.risks.find((x) => x.risk_type === "MARKET_VALIDATION_GAP");
+  const tech = m.risks.find((x) => x.risk_type === "TECH_VALIDATION_GAP");
+  const pVal =
+    (market && market.status !== "NEEDS_REVIEW" ? 10 : 4) +
+    (tech && tech.status !== "NEEDS_REVIEW" ? 10 : 4);
+  const level = (s) => (s >= 16 ? "충실" : s >= 10 ? "보통" : "보완 필요");
+  const parts = [
+    { key: "solution", label: "아이디어·솔루션", score: pSolution, max: 20, level: level(pSolution) },
+    { key: "customer", label: "고객·문제", score: pCustomer, max: 20, level: level(pCustomer) },
+    { key: "tech_bm", label: "핵심 기술·수익", score: pTechBm, max: 20, level: level(pTechBm) },
+    { key: "execution", label: "자금·MVP 준비", score: pExec, max: 20, level: level(pExec) },
+    { key: "validation", label: "시장·기술 검증", score: pVal, max: 20, level: level(pVal) },
+  ];
+  const score = parts.reduce((sum, p) => sum + p.score, 0);
+  const threshold = 60;
+  return { score, threshold, low_confidence: score <= threshold, parts };
+}
+
+const ARCHETYPES = {
+  "high:high": ["사업화 도약형", "차별화 여지와 실행 준비도가 모두 평균 이상인 구간입니다."],
+  "low:high": ["경쟁 돌파형", "준비도는 높지만 유사 기업이 밀집한 영역이라 뾰족한 차별화가 핵심입니다."],
+  "high:low": ["블루오션 탐색형", "경쟁 밀집도는 낮지만 고객·기술·자금 검증을 채워 실행력을 높여야 합니다."],
+  "low:low": ["기초 다지기형", "유사 서비스와 핵심 검증을 먼저 다지며 작은 실험부터 시작하는 구간입니다."],
+};
+
+export function buildPositioning(r, m) {
+  const saved = r.market_tech_analysis?.positioning;
+  if (
+    saved &&
+    Number.isFinite(saved.x) &&
+    Number.isFinite(saved.y) &&
+    saved.archetype
+  ) {
+    return saved;
+  }
+  const meanX = BENCHMARK_STATS.meanX || 2.5;
+  const meanY = BENCHMARK_STATS.meanY || 2.5;
+  const clip = (v) => Math.round(Math.max(0.4, Math.min(4.7, v)) * 100) / 100;
+  const sims = (m.companies || [])
+    .map((c) => Number(c.similarity_score))
+    .filter((v) => Number.isFinite(v));
+  const x = sims.length ? clip(4.2 - Math.max(...sims) * 3.0) : 3.2;
+  const avgScore =
+    m.scores.reduce((sum, s) => sum + (s.value ?? 35), 0) / m.scores.length;
+  const specFields = [
+    m.idea.problem_statement,
+    m.idea.solution_summary,
+    m.idea.target_customer,
+    m.idea.core_technology,
+    m.idea.revenue_model,
+  ].filter((v) => String(v || "").trim().length >= 8).length;
+  const y = clip((avgScore / 100) * 3.9 + (specFields / 5) * 0.8);
+  const delta_x = Math.round((x - meanX) * 10) / 10;
+  const delta_y = Math.round((y - meanY) * 10) / 10;
+  const key = (x >= meanX ? "high" : "low") + ":" + (y >= meanY ? "high" : "low");
+  const [archetype, archetype_desc] = ARCHETYPES[key];
+  return {
+    x,
+    y,
+    mean_x: meanX,
+    mean_y: meanY,
+    delta_x,
+    delta_y,
+    sample_count: BENCHMARK_STATS.total,
+    archetype,
+    archetype_desc,
+    source: "fallback",
+  };
+}
+
+function buildBmMetrics(r, m, displayIdea) {
+  const saved = r.market_tech_analysis?.bm_metrics || {};
+  const sol = excerpt(displayIdea.solution_summary, 30);
+  const cus = excerpt(displayIdea.target_customer, 26);
+  const prob = excerpt(displayIdea.problem_statement, 30);
+  const rev = excerpt(displayIdea.revenue_model, 24);
+  return {
+    solution:
+      saved.solution ||
+      (sol
+        ? "'" + sol + "'의 핵심 기능을 실제 사용자가 번거로움 없이 반복해서 쓰는지 확인해 봐야 합니다."
+        : "핵심 기능을 실제 사용자가 번거로움 없이 반복해서 쓰는지 확인해 봐야 합니다."),
+    target_customer:
+      saved.target_customer ||
+      (cus
+        ? "'" + cus + "'에게 직접 제안했을 때 실제로 체험이나 문의를 신청하는지 살펴봐야 합니다."
+        : "첫 타깃 고객에게 직접 제안했을 때 실제로 체험이나 문의를 신청하는지 살펴봐야 합니다."),
+    problem:
+      saved.problem ||
+      (prob
+        ? "고객이 '" + prob + "' 문제를 실제로 자주 겪어 비용을 쓸 만큼 절박한지 알아봐야 합니다."
+        : "제시한 고객 문제가 일회성이 아니라 자주 반복되어 해결 의지가 있는지 알아봐야 합니다."),
+    revenue_model:
+      saved.revenue_model ||
+      (rev
+        ? "제안한 '" + rev + "' 조건을 요금 부담자에게 그대로 말했을 때 실제 결제로 이어지는지 검증해야 합니다."
+        : "수익모델의 요금 부담자가 실제 금액을 지불할 의사가 있는지 먼저 검증해야 합니다."),
+  };
+}
+
+function buildBmSummary(r, m, market, displayIdea) {
+  const saved = r.market_tech_analysis?.bm_summary;
+  if (saved) return saved;
+  const rev = excerpt(displayIdea.revenue_model, 28);
+  const cus = excerpt(displayIdea.target_customer, 28);
+  const parts = [];
+  if (cus && rev) {
+    parts.push(
+      cus + "을 대상으로 '" + rev + "' 구조는 명확하지만, 초기 고객이 실제로 지갑을 여는지가 핵심 검증 포인트입니다.",
+    );
+  }
+  parts.push(market);
+  return parts.join(" ");
+}
+
+function buildPageSummaries(r, m, market, conclusion, program) {
+  const saved = r.market_tech_analysis?.page_summaries || {};
+  const firstTask = m.coreTasks?.[0] || m.tasks[0];
+  return {
+    market:
+      saved.market ||
+      (m.scores[0]?.value == null
+        ? "시장성 검증을 마치기 전에는 규모를 키우기보다 첫 고객의 실제 결제 반응을 먼저 확인하는 편이 안전합니다."
+        : market),
+    landscape:
+      saved.landscape ||
+      (m.companies.length
+        ? "비교 기업 " +
+          m.companies.length +
+          "곳과 차별 포인트를 선명하게 긋고, 특허 후보의 중복 기능은 피해 설계해 보세요."
+        : "내부 DB에서 직접 비교 기업은 찾지 못했지만, 고객이 지금 쓰는 대안 서비스와의 차이를 꼭 점검해 보세요."),
+    risks:
+      saved.risks ||
+      (firstTask?.suggestion?.method
+        ? "지금 가장 먼저 해볼 일은 '" +
+          excerpt(firstTask.title, 24) +
+          "'입니다. " +
+          firstTask.suggestion.method
+        : "확인된 리스크부터 가장 적은 비용으로 작게 검증하고, 결과가 나오면 다음 버전으로 업데이트해 보세요."),
+    programs:
+      saved.programs ||
+      (m.programs.length
+        ? "현재 추천된 " +
+          m.programs.length +
+          "개 공고 중 내 지역·업력·사업 유형과 맞는 공고부터 골라 마감일 전에 공식 원문과 자격 요건을 확인해 보세요."
+        : program),
+  };
+}
+
+export function friendlyEvidence(scoreItem, r, m) {
+  const bm = scoreItem.key === "business_model";
+  const exec = scoreItem.key === "execution_readiness";
+  const diff = scoreItem.key === "differentiation";
+  const rawList = scoreItem.proof || [];
+  if (bm) {
+    const row = rawList.find((x) => "price_is_core" in x);
+    if (row) {
+      const rev = row.fact || m.idea.revenue_model || "수익모델";
+      if (row.price_is_core === true) {
+        return row.price_validated === true
+          ? "제시한 '" + rev + "' 구조와 핵심 가격 가정이 실제 검증을 통과했습니다."
+          : "수익모델('" + rev + "')은 분명하지만, 핵심 가정인 가격 수용도에 대한 실제 고객 검증이 남아 있습니다.";
+      }
+      if (row.price_is_core === false) {
+        return "수익모델('" + rev + "')이 명확하며 가격이 핵심 리스크 가정이 아니므로 사업모델 구체성 기준을 충족했습니다.";
+      }
+      return "수익모델('" + rev + "')은 입력됐지만 가격 검증 필요 여부는 아직 확인되지 않았습니다.";
+    }
+  }
+  if (exec) {
+    const funding = m.risks.find((x) => x.risk_type === "FUNDING_GAP");
+    const mvpRow = rawList.find((x) => "has_mvp" in x);
+    const pieces = [];
+    if (mvpRow) {
+      pieces.push(
+        mvpRow.has_mvp === true
+          ? "시제품(MVP)을 보유한 상태입니다."
+          : mvpRow.has_mvp === false
+            ? "아직 시제품(MVP) 제작 전 단계입니다."
+            : "시제품(MVP) 보유 여부가 아직 확인되지 않았습니다.",
+      );
+    }
+    if (funding) pieces.push(funding.display_fact || funding.evidence_fact);
+    if (pieces.length) return pieces.join(" ");
+  }
+  if (diff) {
+    const compText = m.companies.length
+      ? "비교 가능한 운영 기업 " + m.companies.length + "곳의 중복 수준을 반영했습니다."
+      : "내부 기업 DB에서 직접 겹치는 운영 기업은 확인되지 않았습니다.";
+    const rel = r.patent_review_summary?.related_unique_count;
+    const patText =
+      rel != null
+        ? "수집된 특허 초록 중 핵심 기능과 맞닿은 특허는 " + rel + "건입니다."
+        : "특허 검토 결과가 아직 확정되지 않았습니다.";
+    return compText + " " + patText;
+  }
+  const unique = [
+    ...new Set(
+      rawList
+        .map((x) => friendlyFact({ evidence_fact: x.fact || "" }))
+        .filter(Boolean),
+    ),
+  ];
+  return unique.join(" · ") || "저장된 판단 근거를 확인하지 못했습니다.";
+}
+
+export function pendingExplanation(r, m) {
+  if (r.overall_score != null) {
+    return "현재 점수는 분석 시점의 준비 수준을 나타냅니다. 가장 점수가 낮은 영역부터 작은 실험으로 보완하고, 새 버전에서 변화 폭을 비교해 보세요.";
+  }
+  const pending = m.scores.filter((s) => s.value === null);
+  const tips = [];
+  for (const s of pending) {
+    if (s.key === "market")
+      tips.push("시장성(누구를 먼저 만나 어떤 반응을 확인했는지)");
+    else if (s.key === "tech_readiness")
+      tips.push("기술 준비도(핵심 기능을 어떤 조건으로 시험했는지)");
+    else if (s.key === "differentiation")
+      tips.push("차별성(남은 특허 후보 검토 및 경쟁 대안 비교)");
+    else if (s.key === "business_model")
+      tips.push("사업모델(수익 방식과 가격 검증 여부)");
+    else if (s.key === "execution_readiness")
+      tips.push("실행 준비도(MVP 보유 여부와 같은 기간의 예상 비용·예산)");
+  }
+  if (!tips.length)
+    return "아직 평가에 필요한 일부 정보가 비어 있어 종합점수를 보류했습니다. 새 버전에서 빠진 항목을 보완한 뒤 다시 분석해 보세요.";
+  return (
+    "점수가 보류된 이유는 아직 확인되지 않은 핵심 영역이 있기 때문입니다. " +
+    "다음 버전에서 " +
+    tips.join(", ") +
+    " 내용을 채워 다시 분석하면 종합점수를 바로 받아볼 수 있습니다."
+  );
+}
+
 export function reading(r, m) {
   const displayIdea = { ...m.idea };
   const fields = ["solution_summary", "problem_statement", "core_technology"];
@@ -134,7 +400,9 @@ export function reading(r, m) {
       missing.filter((v) => !pending || !v.includes("특허 조회·전체 전달")),
     ),
   ];
-  const pendingLabels = m.scores.filter((x) => x.value === null).map((x) => x.label);
+  const pendingLabels = m.scores
+    .filter((x) => x.value === null)
+    .map((x) => x.label);
   const shortReason =
     r.overall_score == null
       ? pendingLabels.length
@@ -191,7 +459,9 @@ export function reading(r, m) {
   const firstRatio = m.series[0]?.ratio;
   const lastRatio = m.series.at(-1)?.ratio;
   const trendCue =
-    m.series.length >= 2 && Number.isFinite(firstRatio) && Number.isFinite(lastRatio)
+    m.series.length >= 2 &&
+    Number.isFinite(firstRatio) &&
+    Number.isFinite(lastRatio)
       ? lastRatio > firstRatio
         ? "최근 검색 관심도가 올라가는 흐름입니다."
         : lastRatio < firstRatio
@@ -201,7 +471,8 @@ export function reading(r, m) {
   const market =
     peak && peak.ratio > 0
       ? [
-          trendCue || "조회 기간 최고 검색 시점은 " + (peak.period || "기간 미상") + "입니다.",
+          trendCue ||
+            "조회 기간 최고 검색 시점은 " + (peak.period || "기간 미상") + "입니다.",
           "검색량은 참고 지표일 뿐이니, 실제 고객의 문의나 결제 의향으로 수요를 확인하세요.",
         ].join(" ")
       : peak
@@ -241,6 +512,16 @@ export function reading(r, m) {
             "건을 검토했으며 추천된 공고는 없습니다."
           : "추천 결과를 확인할 수 없습니다. 웹에서 요청 여부와 조회 상태를 확인하세요.";
   const focusTask = m.coreTasks?.[0] || m.tasks[0];
+  const fidelity = buildFidelity(r, m);
+  const positioning = buildPositioning(r, m);
+  const bmMetrics = buildBmMetrics(r, m, displayIdea);
+  const bmSummary = buildBmSummary(r, m, market, displayIdea);
+  const pageSummaries = buildPageSummaries(r, m, market, conclusion, program);
+  const pendingExplain = pendingExplanation(r, m);
+  const friendlyScores = m.scores.map((s) => ({
+    ...s,
+    friendlyProof: friendlyEvidence(s, r, m),
+  }));
   return {
     displayIdea,
     hasExtract,
@@ -252,6 +533,13 @@ export function reading(r, m) {
     conclusion,
     market,
     program,
+    fidelity,
+    positioning,
+    bmMetrics,
+    bmSummary,
+    pageSummaries,
+    pendingExplain,
+    friendlyScores,
     firstCriteria: m.tasks[0]?.completion_conditions?.join(" · "),
     focusTitle:
       focusTask?.title || (focus ? focus.name + " 점검" : "다음 단계"),

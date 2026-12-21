@@ -9,13 +9,19 @@ import ReportSource from "../components/ReportSource.vue";
 import ReportEvidence from "../components/ReportEvidence.vue";
 import ReportPrograms from "../components/ReportPrograms.vue";
 import { reportDate, reportState, riskNames } from "../data/report";
+import { useAuthStore } from "../stores/auth";
 import ReportBrief from "../report/ReportBrief.vue";
 import { reportModel, scoring, evidenceText } from "../report/model";
 const route = useRoute();
+const auth = useAuthStore();
 const { isPreview } = usePreview();
 const report = ref(null);
 const error = ref("");
-const model = computed(() => report.value && reportModel(report.value));
+const model = computed(
+  () =>
+    report.value &&
+    reportModel(report.value, auth.user?.nickname || auth.user?.username || ""),
+);
 const ready = computed(
   () =>
     report.value?.status === "COMPLETED" &&
@@ -27,6 +33,14 @@ const detailPath = computed(
     "/ideas/" + report.value.idea_id + "?version=" + report.value.version_no,
 );
 
+const statusIcon = (r) =>
+  r.status === "NO_GAP_FOUND"
+    ? { sym: "✓", cls: "ok" }
+    : r.status === "CONFIRMED_GAP" && r.severity === "HIGH"
+      ? { sym: "▲", cls: "high" }
+      : r.status === "CONFIRMED_GAP" && r.severity === "MEDIUM"
+        ? { sym: "■", cls: "med" }
+        : { sym: "●", cls: "review" };
 const interpretations = (code) =>
   (report.value.market_tech_analysis?.risk_interpretations || []).filter(
     (r) => r.risk_type === code,
@@ -91,7 +105,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
         <ReportBrief :key="report.id" :report="report" :model="model" />
         <ReportEvidence :report="report" :model="model" />
         <section id="risks" class="panel detail-panel">
-          <h2>리스크 진단</h2>
+          <h2>04 리스크 진단</h2>
           <p
             v-if="!report.result_available || !report.risk_assessments?.length"
           >
@@ -101,20 +115,28 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             <div v-for="r in model.risks" :key="r.risk_type">
               <dt>{{ r.name }}</dt>
               <dd>
-                <strong>{{
-                  r.status === "NO_GAP_FOUND"
-                    ? "확인된 공백 없음"
-                    : r.status === "CONFIRMED_GAP"
-                      ? "리스크 " + r.label
-                      : "판단 보류"
-                }}</strong>
+                <strong class="risk-status" :class="statusIcon(r).cls">
+                  <span class="ico">{{ statusIcon(r).sym }}</span>
+                  {{
+                    r.status === "NO_GAP_FOUND"
+                      ? "확인된 공백 없음"
+                      : r.status === "CONFIRMED_GAP"
+                        ? "리스크 " + r.label
+                        : "판단 보류"
+                  }}
+                </strong>
                 <p>{{ r.display_fact || r.evidence_fact }}</p>
-                <p v-if="r.action"><b>실행 팁　</b>{{ r.action }}</p>
                 <p
                   v-for="h in interpretations(r.risk_type).slice(0, 1)"
                   :key="h.hypothesis_detail"
+                  class="pill-row"
                 >
-                  <span class="tag">주의 포인트</span> {{ h.hypothesis_detail }}
+                  <span class="pill pill-warn">주의</span>
+                  <span>{{ h.hypothesis_detail }}</span>
+                </p>
+                <p v-if="r.action" class="pill-row">
+                  <span class="pill pill-tip">실행 팁</span>
+                  <span>{{ r.action }}</span>
                 </p>
                 <details v-if="r.questions?.length">
                   <summary>보완 질문</summary>
@@ -146,8 +168,14 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                 </p>
                 <p v-if="task.deadline_note">{{ task.deadline_note }}</p>
                 <template v-if="task.suggestion">
-                  <p><b>실행 팁 · </b>{{ task.suggestion.method }}</p>
-                  <p><b>확인 포인트 · </b>{{ task.suggestion.observe }}</p>
+                  <p class="pill-row">
+                    <span class="pill pill-tip">실행 팁</span>
+                    <span>{{ task.suggestion.method }}</span>
+                  </p>
+                  <p class="pill-row">
+                    <span class="pill pill-check">확인 포인트</span>
+                    <span>{{ task.suggestion.observe }}</span>
+                  </p>
                 </template>
               </dd>
             </div>
@@ -161,16 +189,14 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             :to="'/reports/' + report.id + '/actions'"
             >맞춤 추천 보기 →</RouterLink
           >
-          <aside v-if="model.coreTasks[0]?.suggestion" class="takeaway">
-            <b>먼저 해볼 일 · </b>{{ model.coreTasks[0].suggestion.method }}
-          </aside>
-          <aside v-else-if="model.firstCriteria" class="takeaway">
-            <b>첫 과제의 완료 기준 · </b>{{ model.firstCriteria }}
+          <aside class="page-summary">
+            <strong>리스크와 실행 계획 분석 요약</strong>
+            <p>{{ model.pageSummaries.risks }}</p>
           </aside>
         </section>
         <ReportPrograms
           id="programs"
-          :conclusion="model.program"
+          :conclusion="model.pageSummaries.programs"
           v-if="report.result_available"
           :key="report.id"
           :report="report"
@@ -231,11 +257,13 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
           <p>
             {{ report.analysis_limitations || "기록된 분석 한계가 없어요." }}
           </p>
-          <aside class="takeaway">
-            {{
-              model.reason ||
-              "분석 당시의 준비 수준입니다. 다음 실험 결과를 새 버전에 기록하고 달라진 점수를 비교하세요."
-            }}
+          <aside class="page-summary">
+            <strong>{{
+              report.overall_score == null
+                ? "종합점수가 보류된 이유와 다음 단계"
+                : model.total + " · 점수 활용 안내"
+            }}</strong>
+            <p>{{ model.pendingExplain }}</p>
           </aside>
         </section>
         <nav aria-label="보고서 관련 작업">
@@ -279,16 +307,74 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   background: #fff;
   color: #161616;
   color-scheme: light;
-  --muted: #595959;
-  --border: #ddd;
-  --lavender: #161616;
+  --muted: #526074;
+  --border: #cbd5e1;
+  --lavender: #2563eb;
   --surface: white;
-  --purple: #222;
-  --radius: 0px;
+  --purple: #2563eb;
+  --radius: 6px;
   padding: 18px max(5%, calc((100% - 1160px) / 2)) 68px;
   overflow-wrap: anywhere;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   font-size: 16px;
+}
+.results :deep(.page-summary) {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid #2563eb;
+  border-radius: 6px;
+  padding: 16px 20px;
+  margin-top: 22px;
+}
+.results :deep(.page-summary strong) {
+  color: #1e3a8a;
+  font-size: 15px;
+}
+.results :deep(.page-summary p) {
+  color: #0f172a;
+  margin: 6px 0 0;
+}
+.risk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.risk-status.high {
+  color: #dc2626;
+}
+.risk-status.med {
+  color: #d97706;
+}
+.risk-status.review {
+  color: #2563eb;
+}
+.risk-status.ok {
+  color: #15803d;
+}
+.pill-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #151515 !important;
+}
+.pill {
+  flex: none;
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1.5;
+}
+.pill-warn {
+  background: #f87171;
+}
+.pill-tip {
+  background: #2563eb;
+}
+.pill-check {
+  background: #0f766e;
 }
 .paper .back-link {
   display: inline-block;

@@ -93,6 +93,13 @@ class AnalysisReportSummarySerializer(serializers.ModelSerializer):
 class AnalysisReportDetailSerializer(serializers.ModelSerializer):
     idea_id = serializers.IntegerField(source="idea_version.idea_id", read_only=True)
     idea_title = serializers.SerializerMethodField()
+    author_nickname = serializers.SerializerMethodField()
+
+    def get_author_nickname(self, obj):
+        user = getattr(getattr(getattr(obj, "idea_version", None), "idea", None), "user", None)
+        if not user:
+            return ""
+        return getattr(user, "nickname", "") or getattr(user, "username", "") or ""
 
     def get_idea_title(self, obj):
         handoff = obj.track_a_handoff
@@ -109,6 +116,7 @@ class AnalysisReportDetailSerializer(serializers.ModelSerializer):
             "id",
             "idea_id",
             "idea_title",
+            "author_nickname",
             "version_no",
             "status",
             "track_b_status",

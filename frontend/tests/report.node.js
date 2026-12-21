@@ -177,7 +177,7 @@ const personalized = {
 };
 test("요약 출처와 과제별 제안을 분리하고 비교 자료의 한계를 알린다", () => {
   const m = reportModel(personalized);
-  assert.match(m.next, /권장 행동 · 마감/);
+  assert.equal(m.next, "권장 행동 · 마감 직전 남은 메뉴를 단골 고객에게 소개해 보세요.");
   assert.match(m.conclusion, /직접 비교할 기업이 없어/);
   assert.match(m.firstCriteria, /수령 내역/);
   assert.match(
@@ -198,7 +198,7 @@ test("요약 출처와 과제별 제안을 분리하고 비교 자료의 한계�
     const content = JSON.stringify(definition(r).content);
     assert.doesNotMatch(content, /AI (제안|분석)/i);
     assert.ok(content.includes(label));
-    assert.equal(content.includes("분석 요약"), status === "ok");
+    assert.equal(content.includes('"text":"분석 요약"'), status === "ok");
     assert.doesNotMatch(content, /수령하지 않은 이유/);
   }
   assert.match(
@@ -289,25 +289,29 @@ test("PDF 소제목과 짧은 출처명은 중간에서 나누지 않는다", ()
   assert.ok(names.every((part) => part.noWrap));
   assert.ok(names[1].text.endsWith("K-Startup"));
 });
-test("공통 6장 템플릿의 순서와 한글 PDF 생성, 긴 자료의 자동 분할", async () => {
+test("공통 표지+6장 템플릿의 순서와 한글 PDF 생성, 긴 자료의 자동 분할", async () => {
   const m = reportModel(fixture);
   assert.match(m.calculation, /82.5/);
   assert.equal(m.findings.length, 3);
   assert.match(m.findings[0].text, /12,000,000/);
+  assert.ok(m.positioning.archetype);
+  assert.equal(m.fidelity.parts.length, 5);
+  assert.doesNotMatch(m.friendlyScores[3].friendlyProof, /가격이 핵심 가정인가요/);
   const doc = definition(fixture);
-  assert.equal(doc.content.filter((x) => x.pageBreak === "before").length, 5);
+  assert.equal(doc.content.filter((x) => x.pageBreak === "before").length, 6);
   const serialized = JSON.stringify(doc.content);
   assert.equal(serialized, JSON.stringify(definition(fixture).content));
   assert.ok(serialized.includes("https://example.org/1"));
   assert.ok(!serialized.includes("javascript:"));
   let last = -1;
   for (const title of [
-    "사업화 가능성 진단 보고서",
+    "창업전략가이드",
+    "사용자 답변 성실도",
     "02   시장과 고객",
     "03   경쟁 환경과 선행 특허",
     "04   리스크와 실행 계획",
     "05   추천 지원사업",
-    "06   평가 방법과 자료 출처",
+    "평가 방법과 자료 출처",
   ]) {
     const i = serialized.indexOf(title);
     assert.ok(i > last, title);
@@ -329,16 +333,16 @@ test("공통 6장 템플릿의 순서와 한글 PDF 생성, 긴 자료의 자동
     assert.match(raw, /Nanum/);
     return raw.match(/\/Type\s*\/Page\b/g).length;
   }
-  assert.equal(await pages(fixture), 6);
-  assert.equal(await pages(personalized), 6);
-  assert.equal(await pages({}), 6);
+  assert.equal(await pages(fixture), 7);
+  assert.equal(await pages(personalized), 7);
+  assert.equal(await pages({}), 7);
   assert.ok(
     (await pages({
       ...fixture,
       track_a_handoff: {
         idea: { solution_summary: "한글 장문 입력 ".repeat(1050) },
       },
-    })) > 6,
+    })) > 7,
   );
 });
 

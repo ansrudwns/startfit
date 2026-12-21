@@ -13,6 +13,7 @@ from datasets.models import CompanySignal, PatentRecord, SupportProgram
 
 from .ai_client import REPORT_MODEL, chat_json
 from .evaluation import evaluate
+from .positioning import compute_answer_fidelity, compute_positioning
 from .report_language import clean_prose, fallback_summary, present_risk, report_guidance, summary_text
 from .patent_review import review_patents
 
@@ -48,8 +49,16 @@ responses는 사용자의 답변이며 검증된 실적이 아닙니다. 이미 
 - risk_interpretations는 해당 사업에서 실제로 터지기 쉬운 현실적 함정(예: 노쇼, 공급자 이탈, 도입 설득 지연)을 짧게 짚으세요. "검증이 필요하다"는 판정 반복은 금지합니다.
 - analytical_hypotheses는 검증해볼 가치가 큰 핵심 가정만 최대 2개, 숫자 없이 간결하게 쓰세요.
 
+[bm_summary · bm_metrics · page_summaries 작성 규칙]
+- bm_summary: 2문장(220자 이내). 사업모델 검증 항목(고객·문제·솔루션·수익모델)과 검색 추이를 종합해 사업화 가능성을 근거 있게 요약하세요.
+- bm_metrics: 4개 항목(solution, target_customer, problem, revenue_model)을 명사 나열 대신 친근한 구어체 1문장(110자 이내)으로 작성하세요. 사용자가 입력한 실제 기능·고객·문제·수익모델을 직접 언급하며 "~를 실제 사용자가 번거로움 없이 쓰는지 확인해 봐야 합니다."처럼 작성하세요.
+- page_summaries: market, landscape, risks, programs 각 페이지의 핵심 결론과 다음 행동을 1~2문장(180자 이내)으로 요약하세요.
+
 다음 형식의 한국어 JSON 객체만 반환하세요.
 {"executive_summary":"핵심 멘토 요약 3문장",
+"bm_summary":"사업모델·수요 진단 요약 2문장",
+"bm_metrics":{"solution":"구어체 확인 지표 1문장","target_customer":"구어체 확인 지표 1문장","problem":"구어체 확인 지표 1문장","revenue_model":"구어체 확인 지표 1문장"},
+"page_summaries":{"market":"시장·고객 페이지 요약","landscape":"경쟁·특허 페이지 요약","risks":"리스크·실행 페이지 요약","programs":"지원사업 페이지 요약"},
 "evaluation_rationale":[{"criterion":"입력 점수 키","source_ref":"company:1","impact":"긍정|중립|주의"}],
 "analytical_hypotheses":["검증할 핵심 가정"],
 "risk_interpretations":[{"risk_type":"입력의 확정 리스크 코드","hypothesis_detail":"현실적 함정과 보완 포인트"}],
@@ -129,6 +138,17 @@ def _risk_actions(risks, draft, idea):
     return actions
 
 
+def _sanitize_map(raw, allowed_keys, idea, limit=180):
+    if not isinstance(raw, dict):
+        return {}
+    cleaned = {}
+    for key in allowed_keys:
+        val = clean_prose(raw.get(key), idea)
+        if val and len(val) <= limit:
+            cleaned[key] = val
+    return cleaned
+
+
 def _roadmap(tasks, draft, idea):
     # Keep task identity, order and completion rules under server control.
     plans = {}
@@ -179,7 +199,7 @@ def build_fields(report):
         } for row in core_tasks],
     }
     draft = chat_json(SYSTEM, json.dumps(prompt, ensure_ascii=False), model=REPORT_MODEL,
-                      max_tokens=2600 + 200 * len(core_tasks), timeout=75)
+                      max_tokens=3000 + 200 * len(core_tasks), timeout=75)
     summary = summary_text(draft.get("executive_summary"), prompt["idea"]) if isinstance(draft, dict) else ""
     if not isinstance(draft, dict):
         draft = {}
@@ -187,6 +207,23 @@ def build_fields(report):
     market["related_examples"] = (report.market_tech_analysis or {}).get("related_examples", [])
     market["ai04_status"] = "ok" if summary else "fallback"
     market["risk_actions"] = _risk_actions(public_risks, draft, prompt["idea"])
+    bm_summary = clean_prose(draft.get("bm_summary"), prompt["idea"])
+    if bm_summary and len(bm_summary) <= 240:
+        market["bm_summary"] = bm_summary
+    bm_metrics = _sanitize_map(
+        draft.get("bm_metrics"), ("solution", "target_customer", "problem", "revenue_model"), prompt["idea"], limit=130
+    )
+    if bm_metrics:
+        market["bm_metrics"] = bm_metrics
+    page_summaries = _sanitize_map(
+        draft.get("page_summaries"), ("market", "landscape", "risks", "programs"), prompt["idea"], limit=220
+    )
+    if page_summaries:
+        market["page_summaries"] = page_summaries
+    market["positioning"] = compute_positioning(
+        getattr(report, "idea_version", None), scores, a.get("similar_companies")
+    )
+    market["answer_fidelity"] = compute_answer_fidelity(a.get("idea"), answers)
     used_summary = bool(summary)
     market["risk_interpretations"] = [
         {"risk_type": row["risk_type"], "hypothesis_detail": detail}

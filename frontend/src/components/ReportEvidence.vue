@@ -13,6 +13,13 @@ const companyFacts = computed(() =>
     (market.value.verified_facts || []).map((f) => [f.source_ref, f.text]),
   ),
 );
+const bmRows = computed(() => [
+  { key: "solution_summary", label: "아이디어", metric: props.model.bmMetrics.solution },
+  { key: "target_customer", label: "목표 고객", metric: props.model.bmMetrics.target_customer },
+  { key: "problem_statement", label: "고객 문제", metric: props.model.bmMetrics.problem },
+  { key: "revenue_model", label: "수익모델", metric: props.model.bmMetrics.revenue_model },
+]);
+const checks = computed(() => (market.value.analytical_hypotheses || []).slice(0, 3));
 const statusLabels = {
   ok: "조회 완료",
   cache_hit: "저장된 조회 결과",
@@ -25,23 +32,16 @@ const statusLabels = {
 </script>
 <template>
   <section id="market" class="panel detail-panel">
-    <h2>시장과 고객</h2>
-    <dl class="detail-list">
-      <div
-        v-for="(label, key) in {
-          solution_summary: '아이디어',
-          target_customer: '목표 고객',
-          problem_statement: '고객 문제',
-          revenue_model: '수익모델',
-        }"
-        :key="key"
-      >
-        <dt>{{ label }}</dt>
+    <h2>02 시장과 고객</h2>
+    <dl class="detail-list bm-list">
+      <div v-for="row in bmRows" :key="row.key">
+        <dt>{{ row.label }}</dt>
         <dd>
-          {{ model.displayIdea[key] || "미확인" }}
-          <details v-if="model.displayIdea[key] !== model.idea[key]">
+          <p class="bm-input">{{ model.displayIdea[row.key] || "미확인" }}</p>
+          <p class="bm-metric"><b>확인 포인트 · </b>{{ row.metric }}</p>
+          <details v-if="model.displayIdea[row.key] !== model.idea[row.key]">
             <summary>입력 원문 전체 보기</summary>
-            <p>{{ model.idea[key] }}</p>
+            <p>{{ model.idea[row.key] }}</p>
           </details>
         </dd>
       </div>
@@ -53,15 +53,15 @@ const statusLabels = {
       {{ statusLabels[report.external_api_status?.naver_news] || "미확인" }}
     </p>
     <div v-if="trend?.series?.length">
-      <span class="tag">사실</span> {{ trend.keywords?.join(" · ") }} 검색
-      관심도
+      <span class="tag">검색 지표</span> {{ trend.keywords?.join(" · ") }}
       <p>
         {{ trend.start_date }} ~ {{ trend.end_date }} · 처음
         {{ trend.series[0].ratio }} → 마지막 {{ trend.series.at(-1).ratio }}
       </p>
       <div class="series" aria-label="기간별 상대 검색 관심도">
         <div v-for="v in trend.series" :key="v.period">
-          <time>{{ v.period }}</time><span
+          <time>{{ v.period }}</time
+          ><span
             ><i
               v-if="Number.isFinite(v.ratio)"
               :style="{ height: Math.max(0, Math.min(100, v.ratio)) + '%' }"
@@ -70,20 +70,27 @@ const statusLabels = {
           <b>{{ v.ratio ?? "미확인" }}</b>
         </div>
       </div>
-      <p>조회 종료일이 속한 마지막 구간은 집계 기간이 짧을 수 있습니다.</p>
-      <small>{{ trend.note }}</small>
+      <p class="small muted">
+        검색 지수는 최고 시점=100 기준 상대값이며, 마지막 기간은 집계 일수가 짧을
+        수 있습니다.
+      </p>
       <ReportSource :source="sources[trend.source_ref]" />
     </div>
     <p v-else>검색 추이를 확인할 근거가 부족해요.</p>
+    <p class="bm-summary"><b>사업모델·수요 진단 · </b>{{ model.bmSummary }}</p>
     <details v-for="news in snapshot.market_news" :key="news.source_ref">
       <summary>{{ news.title }}</summary>
       <p>{{ news.summary }}</p>
       <ReportSource :source="sources[news.source_ref]" />
     </details>
-    <aside class="takeaway">{{ model.market }}</aside>
+    <aside class="page-summary">
+      <strong>시장과 고객 분석 요약</strong>
+      <p>{{ model.pageSummaries.market }}</p>
+    </aside>
   </section>
-  <section class="panel detail-panel">
-    <h2>경쟁 환경과 선행 특허</h2>
+
+  <section id="landscape" class="panel detail-panel">
+    <h2>03 경쟁 환경과 선행 특허</h2>
     <h3>유사 기업</h3>
     <p v-if="snapshot.company_search_summary?.scored_count">
       비교 대상
@@ -139,7 +146,8 @@ const statusLabels = {
         차이점 · {{ c.comparison_json.differences.join(" · ") }}
       </p>
       <p v-if="c.hypothesis_json?.reference_strategy">
-        <span class="tag">가설</span> {{ c.hypothesis_json.reference_strategy }}
+        <span class="tag">참고 전략</span>
+        {{ c.hypothesis_json.reference_strategy }}
       </p>
       <ReportSource :source="sources['company:' + c.company_id] || c" />
     </article>
@@ -183,19 +191,44 @@ const statusLabels = {
       <p>{{ p.abstract || "초록 미확인" }}</p>
       <ReportSource :source="sources[p.source_ref]" />
     </details>
-    <p v-for="(h, i) in market.analytical_hypotheses" :key="i">
-      <span class="tag">가설</span> {{ h }}
-    </p>
-    <aside class="takeaway">{{ model.conclusion }}</aside>
+    <div v-if="checks.length" class="check-box">
+      <strong>✓ 확인해보세요</strong>
+      <ul>
+        <li v-for="(h, i) in checks" :key="i">{{ h }}</li>
+      </ul>
+    </div>
+    <aside class="page-summary">
+      <strong>경쟁 환경과 선행 특허 분석 요약</strong>
+      <p>{{ model.pageSummaries.landscape }}</p>
+    </aside>
   </section>
 </template>
 
 <style scoped>
+.bm-input {
+  color: #0f172a;
+  font-weight: 500;
+}
+.bm-metric {
+  margin-top: 6px;
+  font-size: 14.5px;
+  color: #1e3a8a;
+  background: #eff6ff;
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.bm-summary {
+  background: #f8fafc;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  padding: 12px 16px;
+  color: #0f172a;
+}
 .series {
   display: flex;
   overflow-x: auto;
   gap: 16px;
-  margin: 24px 0;
+  margin: 20px 0 10px;
   max-width: 700px;
 }
 .series > div {
@@ -211,17 +244,36 @@ const statusLabels = {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  border-bottom: 1px solid #aaa;
-  background: repeating-linear-gradient(#eee 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid #93c5fd;
+  background: repeating-linear-gradient(#eff6ff 0 1px, transparent 1px 25%);
 }
 .series i {
   width: min(48%, 60px);
-  background: #151515;
+  background: #2563eb;
 }
 .series > div:nth-child(3n + 2) i {
-  background: #555;
+  background: #60a5fa;
 }
 .series > div:nth-child(3n) i {
-  background: #999;
+  background: #93c5fd;
+}
+.check-box {
+  margin-top: 20px;
+  background: #f8fafc;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+.check-box strong {
+  color: #1e3a8a;
+  font-size: 16px;
+}
+.check-box ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: #1f2937;
+}
+.check-box li {
+  margin: 6px 0;
 }
 </style>

@@ -75,7 +75,7 @@ async function select(id) {
 </script>
 <template>
   <section class="panel detail-panel">
-    <h2>지원사업</h2>
+    <h2>05 추천 지원사업</h2>
     <p class="small muted">
       분석 당시의 접수 상태예요. 신청 전 최신 공고에서 자격과 일정을 확인해
       주세요.
@@ -225,18 +225,23 @@ async function select(id) {
     </template>
     <aside
       v-if="conclusion && report.program_recommendations?.length"
-      class="takeaway"
+      class="page-summary"
     >
-      {{ conclusion }}
+      <strong>추천 지원사업 분석 요약</strong>
+      <p>{{ conclusion }}</p>
     </aside>
   </section>
 </template>
 <style scoped>
 article {
   scroll-margin-top: 100px;
-  padding: 14px 0;
-  border-top: 1px solid var(--border);
-  line-height: 1.7;
+  padding: 18px 20px;
+  margin: 14px 0;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #2563eb;
+  border-radius: 8px;
+  background: #ffffff;
+  line-height: 1.65;
 }
 button {
   margin-top: 8px;
