@@ -950,12 +950,19 @@ class TrackARecommendationTests(TestCase):
 
 
 class AIPrivacyTests(TestCase):
-    @patch.dict("os.environ", {"GMS_API_KEY": "test-only"})
+    @patch.dict("os.environ", {"GMS_API_KEY": "test-only", "AI_MODEL_BASIC": "", "AI_MODEL_ANALYSIS": "", "AI_MODEL_REPORT": ""})
     @patch("analyses.services.ai_client.OpenAI")
     def test_model_options_and_disabled_model(self, client):
-        from analyses.services.ai_client import DEFAULT_CHAT_MODEL, chat_json
+        import analyses.services.ai_client as ai_client
+        from analyses.services.ai_client import ANALYSIS_MODEL, DEFAULT_CHAT_MODEL, REPORT_MODEL, chat_json
         chat = client.return_value.chat.completions.create
         chat.return_value.choices[0].message.content = "{}"
+        self.assertEqual(ai_client._configured_model("AI_MODEL_BASIC", "gpt-6-luna"), "gpt-6-luna")
+        self.assertEqual(ai_client._configured_model("AI_MODEL_ANALYSIS", "gpt-4o"), "gpt-4o")
+        self.assertEqual(ai_client._configured_model("AI_MODEL_REPORT", "gpt-6.1-sol"), "gpt-6.1-sol")
+        self.assertEqual(DEFAULT_CHAT_MODEL, "gpt-6-luna")
+        self.assertEqual(ANALYSIS_MODEL, "gpt-4o")
+        self.assertEqual(REPORT_MODEL, "gpt-6.1-sol")
         chat_json("JSON", "input")
         self.assertEqual(chat.call_args.kwargs["model"], DEFAULT_CHAT_MODEL)
         for model, effort in [("gpt-6-luna", "none"), ("gpt-6.1-sol", "low")]:
@@ -965,6 +972,13 @@ class AIPrivacyTests(TestCase):
             self.assertGreaterEqual(params["max_completion_tokens"], 800)
             self.assertNotIn("max_tokens", params)
             self.assertNotIn("temperature", params)
+        self.assertEqual(chat_json("JSON", "input", model="gpt-4o", max_tokens=500, temperature=0.0), {})
+        params = chat.call_args.kwargs
+        self.assertEqual(params["model"], "gpt-4o")
+        self.assertEqual(params["max_tokens"], 500)
+        self.assertEqual(params["temperature"], 0.0)
+        self.assertNotIn("reasoning_effort", params)
+        self.assertNotIn("max_completion_tokens", params)
         chat.reset_mock()
         self.assertIsNone(chat_json("JSON", "input", model="gpt-6-astra"))
         chat.assert_not_called()

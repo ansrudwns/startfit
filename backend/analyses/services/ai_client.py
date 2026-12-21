@@ -22,7 +22,7 @@ def _configured_model(key, default):
 
 
 DEFAULT_CHAT_MODEL = _configured_model("AI_MODEL_BASIC", "gpt-6-luna")
-ANALYSIS_MODEL = _configured_model("AI_MODEL_ANALYSIS", "gpt-6.1-sol")
+ANALYSIS_MODEL = _configured_model("AI_MODEL_ANALYSIS", "gpt-4o")
 REPORT_MODEL = _configured_model("AI_MODEL_REPORT", "gpt-6.1-sol")
 
 

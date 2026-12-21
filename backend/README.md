@@ -9,10 +9,10 @@ Django 5.2, Django REST Framework, SQLite를 사용합니다. 기본 API 접근 
 | 환경변수 | 기본값 | 적용 범위 |
 | --- | --- | --- |
 | `AI_MODEL_BASIC` | `gpt-6-luna` | 아이디어 구조화, 보완 질문, 기업 데이터 보강 |
-| `AI_MODEL_ANALYSIS` | `gpt-6.1-sol` | 유사 기업 비교, 특허 초록 검토 |
+| `AI_MODEL_ANALYSIS` | `gpt-4o` | 유사 기업 비교, 특허 초록 검토 |
 | `AI_MODEL_REPORT` | `gpt-6.1-sol` | 최종 보고서 요약과 해석 |
 
-GPT-6 계열은 Chat Completions의 JSON 모드로 호출합니다. Luna는 추론을 끄고 Sol은 낮은 추론 강도를 사용합니다. Astra는 허용하지 않습니다. 임베딩은 기존 `text-embedding-3-small` 512차원을 유지합니다. 설정 변경으로 저장된 보고서나 특허 검토 결과가 자동 재생성되지는 않습니다.
+GPT-6 계열(`gpt-6-luna`, `gpt-6.1-sol`)은 `reasoning_effort`와 `max_completion_tokens`를 사용하며(Luna는 추론을 끄고 Sol은 낮은 추론 강도), `gpt-4o`는 `max_tokens`와 `temperature`를 사용합니다. 모두 Chat Completions의 JSON 모드로 호출합니다. Astra는 허용하지 않습니다. 임베딩은 기존 `text-embedding-3-small` 512차원을 유지합니다. 설정 변경으로 저장된 보고서나 특허 검토 결과가 자동 재생성되지는 않습니다.
 
 ## 로컬에서 시작하기
 

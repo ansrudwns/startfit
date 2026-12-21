@@ -126,7 +126,9 @@ async function download() {
           <b>{{ item.value ?? "보류" }}</b>
         </div>
         <h3>{{ model.total }}</h3>
-        <p v-if="model.reason">{{ model.reason }}</p>
+        <p v-if="model.shortReason || model.reason">
+          {{ model.shortReason || model.reason }}
+        </p>
       </div>
       <div>
         <h2>핵심 진단 의견</h2>
@@ -145,11 +147,11 @@ async function download() {
     </div>
     <aside class="caution">
       <strong
-        >우선 실행 과제<span v-if="model.priority"
-          >　/　{{ model.priority }}</span
+        >지금 바로 해볼 일<span v-if="model.focusTitle"
+          >　/　{{ model.focusTitle }}</span
         ></strong
       >
-      <p>{{ model.next }}</p>
+      <p>{{ model.focusNext }}</p>
     </aside>
     <details v-if="report.executive_summary">
       <summary>{{ model.summaryLabel }}</summary>

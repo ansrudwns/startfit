@@ -68,7 +68,34 @@ test("P07 기업 미발견 안내와 공고 순위를 보존하고 일정은 과
     m.tasks.map((t) => t.phase),
     ["일정 미정", "3개월"],
   );
+  assert.deepEqual(
+    m.coreTasks.map((t) => t.task_key),
+    ["x"],
+  );
+  assert.equal(m.programTaskCount, 1);
   assert.equal(reportModel({}).caveat, "");
+});
+
+test("기계적인 정책 문구를 창업자 친화 문구로 바꿔 표시한다", () => {
+  const m = reportModel({
+    result_available: true,
+    risk_assessments: [
+      {
+        risk_type: "TECH_VALIDATION_GAP",
+        status: "NEEDS_REVIEW",
+        evidence_fact: "시험 여부만으로 검증 완료나 심각도 완화를 판단하지 않아요.",
+      },
+      {
+        risk_type: "MARKET_VALIDATION_GAP",
+        status: "NEEDS_REVIEW",
+        evidence_fact: "반응이 좋았다는 설명만으로 충분한 고객 검증이라고 판단하지 않아요.",
+      },
+    ],
+  });
+  assert.doesNotMatch(m.risks[0].display_fact, /심각도 완화/);
+  assert.match(m.risks[0].display_fact, /실제 사용 환경/);
+  assert.doesNotMatch(m.risks[1].display_fact, /충분한 고객 검증이라고 판단하지/);
+  assert.match(m.risks[1].display_fact, /실제 결제/);
 });
 
 import { readFileSync } from "node:fs";
@@ -150,7 +177,7 @@ const personalized = {
 };
 test("요약 출처와 과제별 제안을 분리하고 비교 자료의 한계를 알린다", () => {
   const m = reportModel(personalized);
-  assert.match(m.next, /AI 제안 · 마감/);
+  assert.match(m.next, /권장 행동 · 마감/);
   assert.match(m.conclusion, /직접 비교할 기업이 없어/);
   assert.match(m.firstCriteria, /수령 내역/);
   assert.match(
@@ -158,7 +185,7 @@ test("요약 출처와 과제별 제안을 분리하고 비교 자료의 한계�
     /수령하지 않은 이유/,
   );
   for (const [status, label] of [
-    ["ok", "AI 분석 요약"],
+    ["ok", "분석 요약"],
     ["fallback", "기본 요약"],
     [undefined, "저장된 요약"],
   ]) {
@@ -169,8 +196,9 @@ test("요약 출처와 과제별 제안을 분리하고 비교 자료의 한계�
       roadmap_summary: [],
     };
     const content = JSON.stringify(definition(r).content);
+    assert.doesNotMatch(content, /AI (제안|분석)/i);
     assert.ok(content.includes(label));
-    assert.equal(content.includes("AI 분석 요약"), status === "ok");
+    assert.equal(content.includes("분석 요약"), status === "ok");
     assert.doesNotMatch(content, /수령하지 않은 이유/);
   }
   assert.match(
@@ -191,6 +219,17 @@ test("보류된 근거와 추천 이유는 저장된 결과에서만 읽는다",
   const m = reportModel(r);
   assert.match(m.reason, /차별성/);
   assert.match(m.reason, /1건/);
+  const multiMissing = reportModel({
+    ...r,
+    evaluation_rationale: [
+      {
+        criterion: "differentiation",
+        missing_evidence: ["고객 문제", "접근 경로", "고객 문제"],
+      },
+    ],
+  });
+  assert.match(multiMissing.reason, /추가 확인 · 고객 문제 · 접근 경로/);
+  assert.equal(multiMissing.reason.split("고객 문제").length - 1, 1);
   assert.equal(m.calculation, null);
   assert.match(programCopy(m.programs[0]).reason, /마감 할인/);
   assert.match(reportModel({}).program, /확인할 수 없/);

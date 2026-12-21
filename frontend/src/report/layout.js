@@ -8,7 +8,7 @@ const heading = (text) => ({
   noWrap: true,
   bold: true,
   fontSize: 14,
-  margin: [0, 17, 0, 8],
+  margin: [0, 11, 0, 6],
 });
 const line = (text) => ({
   text: String(text || ""),
@@ -31,6 +31,9 @@ function table(headers, widths, rows, compact = false) {
   return {
     table: {
       headerRows: 1,
+      // Keep ordinary rows intact but allow exceptionally long input to flow.
+      dontBreakRows: rows.every((row) => JSON.stringify(row).length < 540),
+      keepWithHeaderRows: 1,
       widths,
       body: [
         headers.map((text) => ({ text, bold: true, fillColor: "#eeeeee" })),
@@ -239,7 +242,7 @@ function overview(r, m) {
               rule(238, 0.45),
             ]),
             { text: m.total, bold: true, fontSize: 15, margin: [0, 6, 0, 0] },
-            ...(m.reason ? [note(m.reason)] : []),
+            ...(m.shortReason || m.reason ? [note(m.shortReason || m.reason)] : []),
           ],
         },
         {
@@ -274,10 +277,8 @@ function overview(r, m) {
         ]
       : []),
     callout(
-      m.priority
-        ? "우선 실행 과제   /   " + excerpt(m.priority, 63)
-        : "다음 단계",
-      m.next,
+      "지금 바로 해볼 일   /   " + excerpt(m.focusTitle, 56),
+      m.focusNext,
     ),
   ];
 }
@@ -366,9 +367,7 @@ function market(r, m) {
           stack: [
             { ...heading("수요를 판단할 때"), margin: [0, 4, 0, 5] },
             line(m.market),
-            note(
-              "가장 많이 검색된 시점을 100으로 표시합니다. 마지막 기간은 집계 일수가 짧을 수 있습니다. 구매 의향은 고객 행동으로 확인하세요.",
-            ),
+            note("검색 지수는 최고 시점=100 기준 상대값이며, 마지막 기간은 집계 일수가 짧을 수 있습니다."),
           ],
         },
       ],
@@ -384,15 +383,19 @@ function market(r, m) {
           m.displayIdea.solution_summary || "미확인",
           "핵심 기능 사용률",
         ],
-        ["목표 고객", m.displayIdea.target_customer || "미확인", "체험 신청률"],
+        [
+          "목표 고객",
+          excerpt(m.displayIdea.target_customer, 120) || "미확인",
+          "체험 신청률",
+        ],
         [
           "고객 문제",
-          m.displayIdea.problem_statement || "미확인",
+          excerpt(m.displayIdea.problem_statement, 200) || "미확인",
           "반복 발생 횟수",
         ],
         [
           "수익모델",
-          m.displayIdea.revenue_model || "미확인",
+          excerpt(m.displayIdea.revenue_model, 120) || "미확인",
           "제안 대비 결제율",
         ],
       ],
@@ -419,19 +422,25 @@ function market(r, m) {
   ];
 }
 function landscape(r, m) {
-  const items = m.patents.length
+  const rawItems = r.track_a_handoff?.patent_search?.items || [];
+  const reviewedDone =
+    r.patent_review_summary?.relevance_review_status === "COMPLETE";
+  const allItems = m.patents.length
     ? m.patents.map((p) => [
         p.application_no || "미확인",
         p.patent_snapshot?.title || "제목 미확인",
         p.match_reason || "판단 보류",
       ])
-    : (r.track_a_handoff?.patent_search?.items || []).map((p) => [
+    : rawItems.map((p) => [
         p.application_no || "미확인",
         p.title || "미확인",
-        "검색 후보",
+        reviewedDone ? "핵심 기능 비관련" : "검토 대기",
       ]);
+  const items = !m.patents.length ? allItems.slice(0, 5) : allItems;
+  const hiddenPatents = allItems.length - items.length;
   return [
     section("03", "경쟁 환경과 선행 특허"),
+    note("차별성 " + score(m.scores[1]) + " · " + m.conclusion),
     heading("유사 기업"),
     ...(m.companies.length
       ? [
@@ -467,60 +476,91 @@ function landscape(r, m) {
     line(m.patent),
     line(m.displayIdea.core_technology || "핵심 기술 미확인"),
     ...(items.length
-      ? [table(["출원번호", "발명의 명칭", "검토 근거"], [87, 160, "*"], items)]
+      ? [
+          table(
+            ["출원번호", "발명의 명칭", "검토 결과"],
+            [87, 160, "*"],
+            items,
+            "tight",
+          ),
+          ...(hiddenPatents > 0
+            ? [
+                note(
+                  "검토한 " +
+                    allItems.length +
+                    "건 중 대표 " +
+                    items.length +
+                    "건입니다. 전체 목록은 웹 보고서에서 확인할 수 있습니다.",
+                ),
+              ]
+            : []),
+        ]
       : [line("표시할 특허 후보가 없습니다.")]),
-    ...(r.market_tech_analysis?.analytical_hypotheses || []).map((h) =>
-      line("가설 · " + h),
-    ),
+    ...(r.market_tech_analysis?.analytical_hypotheses || [])
+      .slice(0, 2)
+      .map((h) => line("체크할 가정 · " + h)),
   ];
 }
 function actions(r, m) {
+  const planTasks = m.coreTasks || m.tasks;
   return [
     section("04", "리스크와 실행 계획"),
     ...(m.risks.length
       ? [
           table(
-            ["영역", "진단", "근거와 다음 행동"],
+            ["영역", "상태", "핵심 포인트와 실행 팁"],
             [92, 76, "*"],
-            m.risks.map((x) => [
-              x.name,
-              x.label,
-              [
-                x.evidence_fact,
-                ...(x.limitations || []),
-                ...(r.market_tech_analysis?.risk_interpretations || [])
-                  .filter((h) => h.risk_type === x.risk_type)
-                  .map((h) => "AI 가설 · " + h.hypothesis_detail),
-                x.action && "다음 행동 · " + x.action,
-              ]
-                .filter(Boolean)
-                .join("\n") || "미확인",
-            ]),
-            true,
+            m.risks.map((x) => {
+              const tip = (r.market_tech_analysis?.risk_interpretations || [])
+                .filter((h) => h.risk_type === x.risk_type)
+                .slice(0, 1)
+                .map((h) => "주의 · " + h.hypothesis_detail);
+              return [
+                x.name,
+                x.label,
+                [
+                  x.display_fact || x.evidence_fact,
+                  ...tip,
+                  x.action && "실행 팁 · " + x.action,
+                ]
+                  .filter(Boolean)
+                  .join("\n") || "미확인",
+              ];
+            }),
+            "tight",
           ),
         ]
       : [line("진단 결과 미확인")]),
     heading("실행 로드맵"),
-    ...(m.tasks.length
+    ...(planTasks.length
       ? [
           table(
-            ["순위", "일정", "권장 과제"],
+            ["순위", "일정", "핵심 과제"],
             [25, 52, "*"],
-            m.tasks.map((t) => [
-              String(t.priority_rank),
+            planTasks.map((t, i) => [
+              String(i + 1),
               t.phase,
               t.suggestion
                 ? {
                     stack: [
                       { text: t.title, bold: true },
-                      "AI 제안 · " + t.suggestion.method,
-                      "기록할 결과 · " + t.suggestion.observe,
+                      "실행 팁 · " + t.suggestion.method,
+                      "확인 포인트 · " + t.suggestion.observe,
                     ],
                   }
                 : t.title,
             ]),
-            true,
+            "tight",
           ),
+          ...(m.programTaskCount > 0
+            ? [
+                note(
+                  "지원사업 공고 검토 " +
+                    m.programTaskCount +
+                    "건은 다음 장 '05 추천 지원사업'에 따로 모았습니다.",
+                ),
+              ]
+            : []),
         ]
       : [
           line(
@@ -535,7 +575,7 @@ function resources(r, m) {
   return [
     section("05", "추천 지원사업"),
     note(
-      "분석일 기준 추천 순서입니다. 밑줄이 있는 공고명을 누르면 원문이 열립니다.",
+      "분석일 기준 추천 순서입니다. 공고명을 누르면 원문이 열리며, 신청 전 업종·지역·업력 조건을 확인하세요.",
     ),
     ...m.programs.map((p, i) => {
       const copy = programCopy(p);
@@ -566,13 +606,12 @@ function resources(r, m) {
               note("신청 대상   " + copy.target),
             ],
             margin: [28, 1, 0, 0],
-            fontSize: 9.5,
-            lineHeight: 1.17,
+            fontSize: 9,
+            lineHeight: 1.08,
           },
         ],
       };
     }),
-    callout("신청 전 확인", m.program),
   ];
 }
 function method(r, m) {
@@ -594,8 +633,8 @@ function method(r, m) {
       true,
     ),
     heading("점수 산출 기준"),
-    ...scoring.map(note),
-    ...(m.calculation ? [line(values + " = " + m.calculation)] : []),
+    ...scoring.map((text) => ({ ...note(text), fontSize: 8.5, lineHeight: 1.2, margin: [0, 2, 0, 2] })),
+    ...(m.calculation ? [{ ...line(values + " = " + m.calculation), fontSize: 8.5 }] : []),
     heading("자료 출처와 조사 범위"),
     {
       ...line(""),
@@ -603,13 +642,22 @@ function method(r, m) {
         text: (i ? "  ·  " : "") + name,
         noWrap: name.length <= 40,
       })),
-      fontSize: 9.5,
+      fontSize: 8.5,
     },
-    note(r.analysis_limitations || "기록된 분석 한계가 없습니다."),
+    {
+      ...note(
+        "검색량·특허 초록 비교·공고 추천은 사업화 준비를 돕는 참고 자료이며, 법적 판단이나 신청 자격 확정이 아닙니다. " +
+          (r.analysis_limitations
+            ? excerpt(r.analysis_limitations, 260)
+            : ""),
+      ),
+      fontSize: 8.5,
+      lineHeight: 1.2,
+    },
     callout(
       m.total,
       m.reason ||
-        "이 점수는 분석 당시의 준비 수준을 나타냅니다. 가장 낮은 영역부터 실행 과제를 정하고, 검증 자료가 생기면 새 버전에서 비교하세요.",
+        "이 점수는 분석 당시의 준비 수준입니다. 가장 낮은 영역부터 실행 과제를 정하고, 검증 자료가 생기면 새 버전에서 비교하세요.",
     ),
   ];
 }
@@ -671,13 +719,12 @@ export function reportDefinition(r, m, logo) {
       ...overview(r, m),
       ...market(r, m),
       ...landscape(r, m),
-      callout("차별성 " + score(m.scores[1]), m.conclusion),
       ...actions(r, m),
-      ...(m.firstCriteria
-        ? [callout("첫 과제의 완료 기준", m.firstCriteria)]
-        : m.tasks[0]?.suggestion
-          ? []
-          : [callout("먼저 할 일", m.next)]),
+      ...(m.coreTasks?.[0]?.suggestion
+        ? []
+        : m.firstCriteria
+          ? [callout("첫 과제의 완료 기준", m.firstCriteria)]
+          : []),
       ...resources(r, m),
       ...method(r, m),
     ],

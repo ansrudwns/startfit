@@ -21,18 +21,50 @@ export function programCopy(p) {
 }
 const actions = {
   FUNDING_GAP:
-    "필수 비용과 미룰 수 있는 지출을 나눠 보세요. 확보한 금액으로 시작할 항목부터 정하세요.",
+    "앱·설비 전체를 만들기 전에 오픈채팅·폼 등 수동 운영으로 비용을 아끼고 핵심 지출부터 우선 집행해 보세요.",
   MARKET_VALIDATION_GAP:
-    "첫 고객에게 짧은 설문을 보내세요. 최근 겪은 문제와 현재 쓰는 대안, 체험 신청 여부를 기록하세요.",
+    "설문 대신 실제 결제나 예약 제안을 첫 고객 몇 곳에게 먼저 건네 반응과 거절 이유를 들어보세요.",
   TECH_VALIDATION_GAP:
-    "아직 시험하지 않은 사용 조건을 정하고, 실패 사례와 통과 기준을 함께 기록하세요.",
+    "전체를 다 만들기 전에 가장 실패하기 쉬운 사용 조건만 작게 시범 테스트해 보세요.",
   COMPETITION_OVERLAP:
-    "고객이 쓰고 있는 대안과 이번 제품을 같은 작업으로 비교하세요. 비용과 시간을 각각 재보세요.",
+    "고객이 지금 쓰는 대안보다 시간·비용·편의 중 한 가지가 확실히 나은지 직접 비교해 보세요.",
   TECH_DIFF_REVIEW:
-    "관련 특허의 초록과 핵심 기능을 대조해 같은 처리 단계와 다른 단계를 표시하세요.",
+    "겹치는 특허 단계는 피하고 고객이 체감하는 서비스 흐름에서 차별 포인트를 만들어 보세요.",
 };
-export function riskAction(row) {
+export function friendlyFact(row) {
+  if (
+    row.risk_type === "FUNDING_GAP" &&
+    row.status === "CONFIRMED_GAP" &&
+    row.metrics?.shortfall_krw > 0
+  )
+    return (
+      "계획한 기간에 필요한 비용이 가용 예산보다 " +
+      row.metrics.shortfall_krw.toLocaleString("ko-KR") +
+      "원 많습니다."
+    );
+  const raw = String(row.evidence_fact || "").trim();
+  const map = {
+    "시험 여부만으로 검증 완료나 심각도 완화를 판단하지 않아요.":
+      "기본 동작은 확인했지만, 실제 사용 환경과 예외 상황 검증이 더 필요합니다.",
+    "반응이 좋았다는 설명만으로 충분한 고객 검증이라고 판단하지 않아요.":
+      "인터뷰 반응은 확인했지만, 실제 결제나 반복 이용 여부는 아직 검증 전입니다.",
+    "고객 반응을 확인하지 않았다는 응답은 있지만 첫 고객군·문제·접근 경로가 더 필요해요.":
+      "아직 실제 고객 반응을 확인하기 전입니다. 첫 타깃 고객과 만날 경로를 먼저 좁혀 보세요.",
+    "현재 단계에 필요한 핵심 기능의 범위를 확인해야 해요.":
+      "실제 환경 시험 전 단계입니다. 꼭 필요한 최소 기능부터 좁혀 보세요.",
+    "조사 범위에서 유사도가 높은 운영 기업은 확인되지 않았습니다. 다른 경쟁사가 있을 수 있습니다.":
+      "현재 기업 DB에서 핵심 기능이 크게 겹치는 운영 기업은 찾지 못했습니다. 실제 시장의 대안 서비스와 직접 비교해 보세요.",
+  };
+  if (map[raw]) return map[raw];
+  return raw
+    .replace(/\s*기능 차별화 검토이며 법적 침해 여부의 판단이 아니에요\.?/g, "")
+    .trim();
+}
+export function riskAction(row, suggestions) {
   if (row.status === "NO_GAP_FOUND") return "";
+  const advice = suggestions?.[row.risk_type];
+  if (advice?.method && advice.observe)
+    return advice.method + " " + advice.observe;
   if (row.status !== "CONFIRMED_GAP")
     return row.risk_type === "TECH_DIFF_REVIEW"
       ? "검토가 끝나지 않은 특허 후보와 조회 범위를 먼저 확인하세요."
@@ -97,6 +129,18 @@ export function reading(r, m) {
   const missing = m.scores
     .filter((s) => s.value == null)
     .flatMap((s) => s.proof.flatMap((p) => p.missing_evidence || []));
+  const missingItems = [
+    ...new Set(
+      missing.filter((v) => !pending || !v.includes("특허 조회·전체 전달")),
+    ),
+  ];
+  const pendingLabels = m.scores.filter((x) => x.value === null).map((x) => x.label);
+  const shortReason =
+    r.overall_score == null
+      ? pendingLabels.length
+        ? pendingLabels.join(" · ") + " 검증 후 종합점수가 산출됩니다."
+        : "핵심 검증 자료가 채워지면 종합점수가 산출됩니다."
+      : "";
   const reason =
     r.overall_score == null
       ? [
@@ -108,11 +152,7 @@ export function reading(r, m) {
               pending +
               "건의 검토가 남았습니다."
             : "",
-          ...new Set(
-            missing.filter(
-              (v) => !pending || !v.includes("특허 조회·전체 전달"),
-            ),
-          ),
+          missingItems.length ? "추가 확인 · " + missingItems.join(" · ") : "",
         ]
           .filter(Boolean)
           .join(" ")
@@ -148,16 +188,25 @@ export function reading(r, m) {
     (a, b) => (!a || b.ratio > a.ratio ? b : a),
     null,
   );
+  const firstRatio = m.series[0]?.ratio;
+  const lastRatio = m.series.at(-1)?.ratio;
+  const trendCue =
+    m.series.length >= 2 && Number.isFinite(firstRatio) && Number.isFinite(lastRatio)
+      ? lastRatio > firstRatio
+        ? "최근 검색 관심도가 올라가는 흐름입니다."
+        : lastRatio < firstRatio
+          ? "최근 검색 관심도가 다소 내려가는 흐름입니다."
+          : "조회 기간 검색 관심도가 비슷하게 유지되고 있습니다."
+      : "";
   const market =
     peak && peak.ratio > 0
-      ? "조회 기간의 최고 검색 지수는 " +
-        (peak.period || "기간 미상") +
-        "의 " +
-        peak.ratio +
-        "입니다. 검색 지수는 상대적인 관심도입니다. 같은 기간 실제 문의와 구매가 늘었는지 확인하세요."
+      ? [
+          trendCue || "조회 기간 최고 검색 시점은 " + (peak.period || "기간 미상") + "입니다.",
+          "검색량은 참고 지표일 뿐이니, 실제 고객의 문의나 결제 의향으로 수요를 확인하세요.",
+        ].join(" ")
       : peak
-        ? "조회 기간의 검색 지수가 모두 0입니다. 이 자료만으로 수요가 없다고 판단할 수 없습니다."
-        : "검색 추이를 확인하지 못했습니다. 고객 인터뷰와 체험 신청 기록으로 수요를 확인하세요.";
+        ? "조회 기간의 검색 지수가 모두 0입니다. 검색어만으로 수요가 없다고 단정할 수는 없으니 고객에게 직접 물어보세요."
+        : "검색 추이를 확인하지 못했습니다. 첫 고객 인터뷰와 체험 신청으로 수요를 가늠해 보세요.";
   const focus =
     ["HIGH", "MEDIUM", "LOW"]
       .map((level) =>
@@ -191,19 +240,29 @@ export function reading(r, m) {
             r.program_discovery_summary.checked_count +
             "건을 검토했으며 추천된 공고는 없습니다."
           : "추천 결과를 확인할 수 없습니다. 웹에서 요청 여부와 조회 상태를 확인하세요.";
+  const focusTask = m.coreTasks?.[0] || m.tasks[0];
   return {
     displayIdea,
     hasExtract,
     lead: excerpt(displayIdea.solution_summary?.split(/(?<=[.!?])\s/)[0], 135),
     reason,
+    shortReason,
     findings,
     patent,
     conclusion,
     market,
     program,
     firstCriteria: m.tasks[0]?.completion_conditions?.join(" · "),
+    focusTitle:
+      focusTask?.title || (focus ? focus.name + " 점검" : "다음 단계"),
+    focusNext: focusTask?.suggestion
+      ? focusTask.suggestion.method
+      : focus?.action ||
+        focusTask?.description ||
+        m.priority ||
+        "이번 주에 검증할 목표 한 가지를 정해 작게 실행해 보세요.",
     next: m.tasks[0]?.suggestion
-      ? "AI 제안 · " + m.tasks[0].suggestion.method
+      ? "권장 행동 · " + m.tasks[0].suggestion.method
       : m.tasks[0]?.description ||
         focus?.action ||
         m.priority ||

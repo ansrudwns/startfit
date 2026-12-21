@@ -1,4 +1,4 @@
-import { reading, riskAction } from "./reading.js";
+import { friendlyFact, reading, riskAction } from "./reading.js";
 import { riskNames, reportDate } from "../data/report.js";
 import { reportCompanies } from "../data/companies.js";
 
@@ -129,12 +129,17 @@ export function reportModel(r) {
         };
       })
     : [];
+  const coreTasks = tasks.filter((t) => !t.support_program_id);
+  const effectiveCoreTasks = coreTasks.length ? coreTasks : tasks;
+  const programTaskCount = coreTasks.length
+    ? tasks.length - coreTasks.length
+    : 0;
   const model = {
     summaryLabel:
       summaryStatus === "ok"
-        ? "AI 분석 요약"
+        ? "분석 요약"
         : summaryStatus === "fallback"
-          ? "기본 요약 · AI 요약을 사용할 수 없어 진단 결과로 작성했습니다."
+          ? "기본 요약 · 맞춤 요약을 생성하지 못해 진단 결과로 작성했습니다."
           : "저장된 요약",
     idea,
     flags,
@@ -149,6 +154,8 @@ export function reportModel(r) {
     total,
     reason,
     tasks,
+    coreTasks: effectiveCoreTasks,
+    programTaskCount,
     priority: tasks[0]?.support_program_id
       ? "추천 공고를 검토하기 전에 서비스 업종과 신청 자격이 맞는지 확인하세요."
       : tasks[0]?.title,
@@ -157,7 +164,8 @@ export function reportModel(r) {
     profile: profile(risks),
     risks: risks.map((x) => ({
       ...x,
-      action: riskAction(x),
+      action: riskAction(x, r.market_tech_analysis?.risk_actions),
+      display_fact: friendlyFact(x),
       evidence_fact:
         x.risk_type === "FUNDING_GAP" &&
         x.status === "CONFIRMED_GAP" &&

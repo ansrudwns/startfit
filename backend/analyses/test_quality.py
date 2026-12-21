@@ -28,6 +28,33 @@ class RoadmapTests(SimpleTestCase):
             draft["roadmap_summary"][-1]["method"] = invalid
             self.assertNotIn("ai_suggestion", _roadmap(tasks, draft, {})[0])
 
+    def test_mentor_tips_and_program_task_skip_suggestion(self):
+        from .services.report_builder import _roadmap
+        tasks = [
+            {"task_key": "core", "title": "고객 검증"},
+            {"task_key": "prog", "title": "지원사업 살펴보기", "support_program_id": 7},
+        ]
+        tip = {
+            "method": "앱 개발 전에 근처 카페 5곳과 오픈채팅으로 2주간 마감 할인 주문을 받아보세요.",
+            "observe": "수수료 조건에도 사장님이 매일 재고를 올리는지 확인합니다.",
+        }
+        audit = {
+            "method": "모집 공고를 읽어보세요.",
+            "observe": "신청 관심 여부를 기록하세요.",
+        }
+        draft = {
+            "roadmap_summary": [
+                {"task_key": "core", "phase": "1~2주", **tip},
+                {"task_key": "prog", "phase": "1개월", **tip},
+            ]
+        }
+        rows = _roadmap(tasks, draft, {})
+        self.assertEqual(rows[0]["ai_suggestion"], tip)
+        self.assertEqual(rows[1]["phase"], "1개월")
+        self.assertNotIn("ai_suggestion", rows[1])
+        draft["roadmap_summary"][0] = {"task_key": "core", **audit}
+        self.assertNotIn("ai_suggestion", _roadmap(tasks, draft, {})[0])
+
 
 class MarketTests(SimpleTestCase):
     def test_specific_queries_are_stable(self):

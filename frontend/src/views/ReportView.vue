@@ -108,23 +108,13 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                       ? "리스크 " + r.label
                       : "판단 보류"
                 }}</strong>
-                <p>{{ r.evidence_fact }}</p>
-                <p v-if="r.action"><b>다음 행동　</b>{{ r.action }}</p>
+                <p>{{ r.display_fact || r.evidence_fact }}</p>
+                <p v-if="r.action"><b>실행 팁　</b>{{ r.action }}</p>
                 <p
-                  v-for="note in r.limitations"
-                  :key="note"
-                  class="small muted"
-                >
-                  {{ note }}
-                </p>
-                <p
-                  v-for="h in interpretations(r.risk_type)"
+                  v-for="h in interpretations(r.risk_type).slice(0, 1)"
                   :key="h.hypothesis_detail"
                 >
-                  <span class="tag">AI 가설</span> {{ h.hypothesis_detail }}
-                </p>
-                <p v-if="r.missing_evidence?.length">
-                  추가 확인 · {{ r.missing_evidence.join(" · ") }}
+                  <span class="tag">주의 포인트</span> {{ h.hypothesis_detail }}
                 </p>
                 <details v-if="r.questions?.length">
                   <summary>보완 질문</summary>
@@ -143,9 +133,9 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             추천된 실행 과제가 없어요.
           </p>
           <dl v-else class="detail-list">
-            <div v-for="task in model.tasks" :key="task.task_key">
+            <div v-for="(task, idx) in model.coreTasks" :key="task.task_key">
               <dt>
-                우선순위 {{ task.priority_rank }} ·
+                우선순위 {{ idx + 1 }} ·
                 {{ task.phase }}
               </dt>
               <dd>
@@ -156,22 +146,26 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                 </p>
                 <p v-if="task.deadline_note">{{ task.deadline_note }}</p>
                 <template v-if="task.suggestion">
-                  <p><b>AI 제안 · </b>{{ task.suggestion.method }}</p>
-                  <p><b>기록할 결과 · </b>{{ task.suggestion.observe }}</p>
+                  <p><b>실행 팁 · </b>{{ task.suggestion.method }}</p>
+                  <p><b>확인 포인트 · </b>{{ task.suggestion.observe }}</p>
                 </template>
               </dd>
             </div>
           </dl>
+          <p v-if="model.programTaskCount > 0" class="small muted">
+            지원사업 공고 검토 {{ model.programTaskCount }}건은 아래
+            <a href="#programs">지원사업</a> 섹션에 정리했습니다.
+          </p>
           <RouterLink
             v-if="report.result_available"
             :to="'/reports/' + report.id + '/actions'"
             >맞춤 추천 보기 →</RouterLink
           >
-          <aside v-if="model.firstCriteria" class="takeaway">
-            <b>첫 과제의 완료 기준 · </b>{{ model.firstCriteria }}
+          <aside v-if="model.coreTasks[0]?.suggestion" class="takeaway">
+            <b>먼저 해볼 일 · </b>{{ model.coreTasks[0].suggestion.method }}
           </aside>
-          <aside v-else-if="!model.tasks[0]?.suggestion" class="takeaway">
-            {{ model.next }}
+          <aside v-else-if="model.firstCriteria" class="takeaway">
+            <b>첫 과제의 완료 기준 · </b>{{ model.firstCriteria }}
           </aside>
         </section>
         <ReportPrograms
