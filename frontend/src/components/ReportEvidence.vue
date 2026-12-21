@@ -2,7 +2,15 @@
 import { computed } from "vue";
 import ReportSource from "./ReportSource.vue";
 import { reportCompanies, similarity } from "../data/companies";
+import { highlightParts } from "../report/highlight.js";
 const props = defineProps({ report: Object, model: Object });
+const bmSummaryHl = computed(() => highlightParts(props.model.bmSummary));
+const marketSumHl = computed(() =>
+  highlightParts(props.model.pageSummaries.market),
+);
+const landscapeSumHl = computed(() =>
+  highlightParts(props.model.pageSummaries.landscape),
+);
 const companies = computed(() => reportCompanies(props.report));
 const snapshot = computed(() => props.report.track_a_handoff || {});
 const sources = computed(() => snapshot.value.sources || {});
@@ -52,7 +60,7 @@ const statusLabels = {
       관련 뉴스 ·
       {{ statusLabels[report.external_api_status?.naver_news] || "미확인" }}
     </p>
-    <div v-if="trend?.series?.length">
+    <div v-if="trend?.series?.length" class="trend-card">
       <span class="tag">검색 지표</span> {{ trend.keywords?.join(" · ") }}
       <p>
         {{ trend.start_date }} ~ {{ trend.end_date }} · 처음
@@ -77,15 +85,27 @@ const statusLabels = {
       <ReportSource :source="sources[trend.source_ref]" />
     </div>
     <p v-else>검색 추이를 확인할 근거가 부족해요.</p>
-    <p class="bm-summary"><b>사업모델·수요 진단 · </b>{{ model.bmSummary }}</p>
+    <p class="bm-summary">
+      <b>사업모델·수요 진단 · </b>{{ bmSummaryHl.before
+      }}<mark v-if="bmSummaryHl.match" class="hl-blue">{{
+        bmSummaryHl.match
+      }}</mark
+      >{{ bmSummaryHl.after }}
+    </p>
     <details v-for="news in snapshot.market_news" :key="news.source_ref">
       <summary>{{ news.title }}</summary>
       <p>{{ news.summary }}</p>
       <ReportSource :source="sources[news.source_ref]" />
     </details>
-    <aside class="page-summary">
+    <aside class="page-summary summary-green">
       <strong>시장과 고객 분석 요약</strong>
-      <p>{{ model.pageSummaries.market }}</p>
+      <p>
+        {{ marketSumHl.before
+        }}<mark v-if="marketSumHl.match" class="hl-green">{{
+          marketSumHl.match
+        }}</mark
+        >{{ marketSumHl.after }}
+      </p>
     </aside>
   </section>
 
@@ -197,32 +217,48 @@ const statusLabels = {
         <li v-for="(h, i) in checks" :key="i">{{ h }}</li>
       </ul>
     </div>
-    <aside class="page-summary">
+    <aside class="page-summary summary-blue">
       <strong>경쟁 환경과 선행 특허 분석 요약</strong>
-      <p>{{ model.pageSummaries.landscape }}</p>
+      <p>
+        {{ landscapeSumHl.before
+        }}<mark v-if="landscapeSumHl.match" class="hl-blue">{{
+          landscapeSumHl.match
+        }}</mark
+        >{{ landscapeSumHl.after }}
+      </p>
     </aside>
   </section>
 </template>
 
 <style scoped>
 .bm-input {
-  color: #0f172a;
+  color: #22252a;
   font-weight: 500;
 }
 .bm-metric {
   margin-top: 6px;
   font-size: 14.5px;
-  color: #1e3a8a;
-  background: #eff6ff;
-  border-radius: 6px;
-  padding: 8px 12px;
+  color: #22252a;
+  background: #ebf1fc;
+  border-radius: 10px;
+  padding: 9px 14px;
+}
+.bm-metric b {
+  color: #3d6cb9;
 }
 .bm-summary {
-  background: #f8fafc;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  padding: 12px 16px;
-  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
+  padding: 16px 20px;
+  color: #22252a;
+}
+.trend-card {
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  padding: 20px 24px;
+  margin: 14px 0;
 }
 .series {
   display: flex;
@@ -244,34 +280,32 @@ const statusLabels = {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  border-bottom: 1px solid #93c5fd;
-  background: repeating-linear-gradient(#eff6ff 0 1px, transparent 1px 25%);
+  border-bottom: 1.5px solid #22252a;
+  background: repeating-linear-gradient(#e6ecf5 0 1px, transparent 1px 25%);
 }
 .series i {
-  width: min(48%, 60px);
-  background: #2563eb;
+  width: min(48%, 54px);
+  background: #bcd3f7;
+  border-radius: 6px 6px 0 0;
 }
-.series > div:nth-child(3n + 2) i {
-  background: #60a5fa;
-}
-.series > div:nth-child(3n) i {
-  background: #93c5fd;
+.series > div:last-child i {
+  background: #2c3037;
 }
 .check-box {
   margin-top: 20px;
-  background: #f8fafc;
-  border: 1px solid #bfdbfe;
-  border-radius: 8px;
-  padding: 16px 20px;
+  background: #ebf1fc;
+  border: 1px solid #d8e5f8;
+  border-radius: 16px;
+  padding: 18px 22px;
 }
 .check-box strong {
-  color: #1e3a8a;
+  color: #22252a;
   font-size: 16px;
 }
 .check-box ul {
   margin: 10px 0 0;
   padding-left: 18px;
-  color: #1f2937;
+  color: #22252a;
 }
 .check-box li {
   margin: 6px 0;

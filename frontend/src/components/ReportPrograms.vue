@@ -1,9 +1,10 @@
 <script setup>
-import { ref, onMounted, nextTick } from "vue";
+import { ref, computed, onMounted, nextTick } from "vue";
 import { api, apiError } from "../api/client";
 import ReportSource from "./ReportSource.vue";
 import IdeaSkeleton from "./IdeaSkeleton.vue";
 import { programCopy } from "../report/reading.js";
+import { highlightParts } from "../report/highlight.js";
 import { riskNames } from "../data/report";
 
 const props = defineProps({
@@ -12,6 +13,7 @@ const props = defineProps({
   busy: Boolean,
   initialProgram: String,
 });
+const conclusionHl = computed(() => highlightParts(props.conclusion));
 const periods = {
   OPEN: "접수 중",
   SCHEDULED: "접수 예정",
@@ -225,10 +227,16 @@ async function select(id) {
     </template>
     <aside
       v-if="conclusion && report.program_recommendations?.length"
-      class="page-summary"
+      class="page-summary summary-green"
     >
       <strong>추천 지원사업 분석 요약</strong>
-      <p>{{ conclusion }}</p>
+      <p>
+        {{ conclusionHl.before
+        }}<mark v-if="conclusionHl.match" class="hl-green">{{
+          conclusionHl.match
+        }}</mark
+        >{{ conclusionHl.after }}
+      </p>
     </aside>
   </section>
 </template>
@@ -237,11 +245,17 @@ article {
   scroll-margin-top: 100px;
   padding: 18px 20px;
   margin: 14px 0;
-  border: 1px solid #cbd5e1;
-  border-left: 4px solid #2563eb;
-  border-radius: 8px;
+  border: 1px solid #e4e9f2;
+  border-left: 5px solid #bcd3f7;
+  border-radius: 14px;
   background: #ffffff;
   line-height: 1.65;
+}
+article:nth-of-type(3n + 2) {
+  border-left-color: #c8f6b8;
+}
+article:nth-of-type(3n) {
+  border-left-color: #ff9270;
 }
 button {
   margin-top: 8px;

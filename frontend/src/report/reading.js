@@ -274,7 +274,14 @@ export function friendlyEvidence(scoreItem, r, m) {
   if (bm) {
     const row = rawList.find((x) => "price_is_core" in x);
     if (row) {
-      const rev = row.fact || m.idea.revenue_model || "수익모델";
+      const rawRev = String(row.fact || m.idea.revenue_model || "").trim();
+      const hasRev = rawRev && rawRev !== "수익모델" && rawRev !== "수익모델 미확인";
+      if (!hasRev) {
+        return row.price_is_core === true && row.price_validated === true
+          ? "핵심 가격 가정 검증은 확인됐지만 수익모델 설명이 아직 입력되지 않았습니다."
+          : "수익모델이 아직 입력되지 않았고, 가격 검증 필요 여부도 확인되지 않았습니다.";
+      }
+      const rev = rawRev;
       if (row.price_is_core === true) {
         return row.price_validated === true
           ? "제시한 '" + rev + "' 구조와 핵심 가격 가정이 실제 검증을 통과했습니다."

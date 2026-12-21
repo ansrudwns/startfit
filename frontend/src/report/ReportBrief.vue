@@ -2,6 +2,8 @@
 import { ref, computed, onBeforeUnmount } from "vue";
 import logo from "./f3.svg";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
+import { highlightParts } from "./highlight.js";
+import { scoreHeadline, radarGeometry } from "./scoreVisual.js";
 const props = defineProps({ report: Object, model: Object });
 const busy = ref(false),
   failed = ref(false);
@@ -16,7 +18,8 @@ const ringStyle = computed(() => {
   const c = 2 * Math.PI * r;
   return {
     strokeDasharray: `${((score / 100) * c).toFixed(2)} ${c.toFixed(2)}`,
-    stroke: fid.value.low_confidence ? "#F87171" : "#2563EB",
+    stroke: fid.value.low_confidence ? "#FF9270" : "#C8F6B8",
+    strokeLinecap: "round",
   };
 });
 
@@ -48,6 +51,36 @@ const starPoints = computed(() => {
 const isFallbackSummary = computed(
   () => props.report.market_tech_analysis?.ai04_status === "fallback",
 );
+const execHl = computed(() => highlightParts(props.report.executive_summary));
+const hasOverall = computed(() => Number.isFinite(props.report.overall_score));
+const ovInfo = computed(() => scoreHeadline(props.report, props.model));
+const ovRingStyle = computed(() => {
+  const score = hasOverall.value
+    ? Math.max(0, Math.min(100, props.report.overall_score))
+    : 0;
+  const c = 2 * Math.PI * 34;
+  return {
+    strokeDasharray: `${((score / 100) * c).toFixed(2)} ${c.toFixed(2)}`,
+    stroke: !hasOverall.value
+      ? "#9CA3AF"
+      : score >= 80
+        ? "#C8F6B8"
+        : score >= 60
+          ? "#BCD3F7"
+          : "#FF9270",
+    strokeLinecap: "round",
+  };
+});
+const radar = computed(() => radarGeometry(props.model.scores, 112, 92, 52));
+const shortLabel = (label) => label.replace(" 구체성", "").replace(" 준비도", "");
+const barColor = (v) =>
+  !Number.isFinite(v)
+    ? "#E2E8F0"
+    : v >= 90
+      ? "#2C3037"
+      : v >= 70
+        ? "#3D6CB9"
+        : "#FF9270";
 
 function jump(event) {
   const target = document.getElementById(event.currentTarget.hash.slice(1));
@@ -117,7 +150,8 @@ async function download() {
         <h1>{{ model.title }}</h1>
         <p>{{ model.lead }}</p>
         <small
-          >{{ model.authorNickname }} · {{ model.date }}　 /　 평가 보고서 · v{{
+          ><span class="hl-green">{{ model.authorNickname }}</span
+          >님 · {{ model.date }}　 /　 평가 보고서 · v{{
             report.version_no
           }}</small
         >
@@ -126,49 +160,211 @@ async function download() {
           <strong>{{ pos.archetype }}</strong>
         </div>
       </div>
-      <div class="fidelity-card">
-        <div class="rule">
-          <b>사용자 답변 성실도</b>
-        </div>
-        <div class="plot">
-          <div class="ring" aria-hidden="true">
-            <svg viewBox="0 0 150 150">
-              <circle
-                cx="75"
-                cy="75"
-                r="60"
-                fill="none"
-                stroke="#E2E8F0"
-                stroke-width="18"
-              />
-              <circle
-                cx="75"
-                cy="75"
-                r="60"
-                fill="none"
-                stroke-width="18"
-                :style="ringStyle"
-                transform="rotate(-90 75 75)"
-              />
-            </svg>
-            <span
-              ><strong>{{ fid.score }}</strong
-              ><small>/ 100점</small></span
-            >
+
+      <div class="hero-split">
+        <div class="score-hero-card">
+          <div class="score-banner">
+            <div class="ov-ring" aria-hidden="true">
+              <svg viewBox="0 0 84 84">
+                <circle
+                  cx="42"
+                  cy="42"
+                  r="34"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.16)"
+                  stroke-width="8"
+                />
+                <circle
+                  v-if="hasOverall"
+                  cx="42"
+                  cy="42"
+                  r="34"
+                  fill="none"
+                  stroke-width="8"
+                  :style="ovRingStyle"
+                  transform="rotate(-90 42 42)"
+                />
+                <circle
+                  v-else
+                  cx="42"
+                  cy="42"
+                  r="34"
+                  fill="none"
+                  stroke="#9CA3AF"
+                  stroke-width="6"
+                  stroke-dasharray="6 5"
+                />
+              </svg>
+              <span>
+                <strong :class="{ pending: !hasOverall }">{{
+                  hasOverall ? report.overall_score : "보류"
+                }}</strong>
+                <small v-if="hasOverall">/ 100</small>
+              </span>
+            </div>
+            <div class="ov-label">
+              <small>가중 합계</small>
+              <strong>종합점수</strong>
+              <p>성공 확률과는 다른 지표입니다.</p>
+            </div>
+            <div class="ov-insight">
+              <strong :class="{ warn: !hasOverall }">{{ ovInfo.title }}</strong>
+              <p>{{ ovInfo.detail }}</p>
+            </div>
           </div>
-          <div class="legend">
-            <div v-for="p in fid.parts" :key="p.key">
-              <span>{{ p.label }}</span>
-              <b :class="{ good: p.score >= 16, low: p.score < 10 }"
-                >{{ p.score }}/{{ p.max }}</b
+
+          <div class="radar-body">
+            <div class="radar-head">
+              <strong>01 영역별 준비 수준</strong>
+              <span>단위 점 / 100</span>
+            </div>
+            <div class="radar-grid">
+              <svg
+                viewBox="0 0 224 176"
+                class="radar-svg"
+                aria-label="5개 영역 준비 수준 레이더 차트"
               >
+                <polygon
+                  v-for="(pts, i) in radar.rings"
+                  :key="'r' + i"
+                  :points="pts"
+                  :fill="i === 3 ? '#F8FAFC' : 'none'"
+                  stroke="#DCE3EE"
+                  stroke-width="1"
+                />
+                <line
+                  v-for="(l, i) in radar.spokes"
+                  :key="'s' + i"
+                  :x1="l.x1"
+                  :y1="l.y1"
+                  :x2="l.x2"
+                  :y2="l.y2"
+                  stroke="#DCE3EE"
+                  stroke-width="1"
+                />
+                <template v-if="radar.hasAny">
+                  <polygon
+                    :points="radar.polygon"
+                    fill="#BCD3F7"
+                    fill-opacity="0.5"
+                    stroke="#3D6CB9"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                  />
+                  <circle
+                    v-for="(p, i) in radar.dataPts.filter((d) => d.scored)"
+                    :key="'d' + i"
+                    :cx="p.x"
+                    :cy="p.y"
+                    r="3.5"
+                    fill="#2C3037"
+                    stroke="#FFFFFF"
+                    stroke-width="1.2"
+                  />
+                </template>
+                <template v-else>
+                  <rect
+                    x="60"
+                    y="80"
+                    width="104"
+                    height="24"
+                    rx="12"
+                    fill="#FFFFFF"
+                    stroke="#DCE3EE"
+                  />
+                  <text
+                    x="112"
+                    y="96"
+                    text-anchor="middle"
+                    font-size="10"
+                    font-weight="700"
+                    fill="#6E7582"
+                  >
+                    근거 보완 후 표시
+                  </text>
+                </template>
+                <text
+                  v-for="(lb, i) in radar.labels"
+                  :key="'l' + i"
+                  :x="lb.x"
+                  :y="lb.y"
+                  :text-anchor="lb.anchor"
+                  font-size="11"
+                  font-weight="700"
+                  fill="#22252A"
+                >
+                  {{ lb.text }}
+                </text>
+              </svg>
+
+              <div class="bar-list">
+                <div class="bar-row" v-for="item in model.scores" :key="item.key">
+                  <span>{{ shortLabel(item.label) }}</span>
+                  <div class="bar-track">
+                    <i
+                      :style="{
+                        width: (item.value ?? 0) + '%',
+                        background: barColor(item.value),
+                      }"
+                    ></i>
+                  </div>
+                  <b
+                    :class="{
+                      pending: item.value == null,
+                      low: item.value != null && item.value < 70,
+                    }"
+                    >{{ item.value == null ? "보류" : item.value }}</b
+                  >
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <p class="fid-note" :class="{ warn: fid.low_confidence }">
-          • 기준 점수({{ fid.threshold }}점) 이하이면 분석이 정확하지 않을 수도
-          있습니다.
-        </p>
+
+        <div class="fidelity-card">
+          <div class="rule">
+            <b>사용자 답변 성실도</b>
+          </div>
+          <div class="plot-compact">
+            <div class="ring-compact" aria-hidden="true">
+              <svg viewBox="0 0 150 150">
+                <circle
+                  cx="75"
+                  cy="75"
+                  r="60"
+                  fill="none"
+                  stroke="#EBF1FC"
+                  stroke-width="18"
+                />
+                <circle
+                  cx="75"
+                  cy="75"
+                  r="60"
+                  fill="none"
+                  stroke-width="18"
+                  :style="ringStyle"
+                  transform="rotate(-90 75 75)"
+                />
+              </svg>
+              <span
+                ><strong>{{ fid.score }}</strong
+                ><small>/ 100점</small></span
+              >
+            </div>
+            <div class="legend">
+              <div v-for="p in fid.parts" :key="p.key">
+                <span>{{ p.label }}</span>
+                <b :class="{ good: p.score >= 16, low: p.score < 10 }"
+                  >{{ p.score }}/{{ p.max }}</b
+                >
+              </div>
+            </div>
+          </div>
+          <p class="fid-note" :class="{ warn: fid.low_confidence }">
+            • 기준 점수({{ fid.threshold }}점) 이하이면 분석 정확도가 낮아질 수
+            있어요.
+          </p>
+        </div>
       </div>
     </div>
 
@@ -181,158 +377,152 @@ async function download() {
         >
       </h2>
       <div class="pos-grid">
-        <div class="scatter-wrap">
-          <svg
-            :viewBox="`0 0 ${SW} ${SH}`"
-            class="scatter"
-            aria-label="스타트업 임베딩 4사분면 포지셔닝 차트"
-          >
-            <rect
-              :x="PAD_L"
-              :y="PAD_T"
-              :width="PW"
-              :height="PH"
-              fill="#F8FAFC"
-              stroke="#CBD5E1"
-            />
-            <g v-for="t in [1, 2, 3, 4]" :key="t">
+        <div class="pos-body">
+          <div class="scatter-wrap">
+            <svg
+              :viewBox="`0 0 ${SW} ${SH}`"
+              class="scatter"
+              aria-label="스타트업 임베딩 4사분면 포지셔닝 차트"
+            >
+              <rect
+                :x="PAD_L"
+                :y="PAD_T"
+                :width="PW"
+                :height="PH"
+                rx="8"
+                fill="#FCFDFC"
+                stroke="#E4E9F2"
+              />
+              <g v-for="t in [1, 2, 3, 4]" :key="t">
+                <line
+                  :x1="sx(t)"
+                  :y1="PAD_T"
+                  :x2="sx(t)"
+                  :y2="PAD_T + PH"
+                  stroke="#E6ECF5"
+                  stroke-dasharray="2 3"
+                />
+                <line
+                  :x1="PAD_L"
+                  :y1="sy(t)"
+                  :x2="PAD_L + PW"
+                  :y2="sy(t)"
+                  stroke="#E6ECF5"
+                  stroke-dasharray="2 3"
+                />
+              </g>
+              <circle
+                v-for="(pt, i) in BENCHMARK_POINTS"
+                :key="i"
+                :cx="sx(pt[0])"
+                :cy="sy(pt[1])"
+                r="2.5"
+                fill="#BCD3F7"
+                fill-opacity="0.78"
+              />
               <line
-                :x1="sx(t)"
+                :x1="sx(pos.mean_x)"
                 :y1="PAD_T"
-                :x2="sx(t)"
+                :x2="sx(pos.mean_x)"
                 :y2="PAD_T + PH"
-                stroke="#E2E8F0"
+                stroke="#2C3037"
+                stroke-opacity="0.45"
+                stroke-width="1.2"
+                stroke-dasharray="3 3"
               />
               <line
                 :x1="PAD_L"
-                :y1="sy(t)"
+                :y1="sy(pos.mean_y)"
                 :x2="PAD_L + PW"
-                :y2="sy(t)"
-                stroke="#E2E8F0"
+                :y2="sy(pos.mean_y)"
+                stroke="#2C3037"
+                stroke-opacity="0.45"
+                stroke-width="1.2"
+                stroke-dasharray="3 3"
               />
-            </g>
-            <circle
-              v-for="(pt, i) in BENCHMARK_POINTS"
-              :key="i"
-              :cx="sx(pt[0])"
-              :cy="sy(pt[1])"
-              r="2.2"
-              fill="#60A5FA"
-              fill-opacity="0.38"
-            />
-            <line
-              :x1="sx(pos.mean_x)"
-              :y1="PAD_T"
-              :x2="sx(pos.mean_x)"
-              :y2="PAD_T + PH"
-              stroke="#2563EB"
-              stroke-opacity="0.6"
-              stroke-width="1.3"
-            />
-            <line
-              :x1="PAD_L"
-              :y1="sy(pos.mean_y)"
-              :x2="PAD_L + PW"
-              :y2="sy(pos.mean_y)"
-              stroke="#2563EB"
-              stroke-opacity="0.6"
-              stroke-width="1.3"
-            />
-            <circle
-              :cx="sx(pos.x)"
-              :cy="sy(pos.y)"
-              r="14"
-              fill="#2563EB"
-              fill-opacity="0.16"
-            />
-            <polygon
-              :points="starPoints"
-              fill="#2563EB"
-              stroke="#FFFFFF"
-              stroke-width="1.6"
-            />
-          </svg>
-          <div class="axis-x">
-            <span>← 경쟁 밀집 (레드오션)</span>
-            <span class="blue">차별화 여지 (블루오션) →</span>
-          </div>
-          <p class="pos-caption">
-            ★ 나의 위치 ({{ pos.x.toFixed(1) }}, {{ pos.y.toFixed(1) }}) · Y축:
-            사업화 준비도
-          </p>
-        </div>
-
-        <div class="delta-col">
-          <div class="delta-card">
-            <span class="d-title">시장 차별화 지수</span>
-            <div class="d-val" :class="pos.delta_x >= 0 ? 'up' : 'down'">
-              {{ pos.delta_x >= 0 ? "▲" : "▼" }}
-              {{ Math.abs(pos.delta_x).toFixed(1) }}
-              <small>스타트업 평균 대비</small>
+              <circle
+                :cx="sx(pos.x)"
+                :cy="sy(pos.y)"
+                r="14"
+                fill="#FF9270"
+                fill-opacity="0.26"
+              />
+              <polygon
+                :points="starPoints"
+                fill="#FF9270"
+                stroke="#FFFFFF"
+                stroke-width="1.6"
+              />
+            </svg>
+            <div class="axis-x">
+              <span>← 경쟁 밀집 (레드오션)</span>
+              <span class="blue">차별화 여지 (블루오션) →</span>
             </div>
-            <p>
-              {{
-                pos.delta_x >= 0
-                  ? "유사 기업 밀집도가 평균보다 낮아 차별화 여지가 있습니다."
-                  : "유사 기업이 많은 편이라 뾰족한 차별화가 핵심입니다."
-              }}
+            <p class="pos-caption">
+              ★ 나의 위치 ({{ pos.x.toFixed(1) }}, {{ pos.y.toFixed(1) }}) · Y축:
+              사업화 준비도
             </p>
           </div>
-          <div class="delta-card">
-            <span class="d-title">사업화 준비도</span>
-            <div class="d-val" :class="pos.delta_y >= 0 ? 'up' : 'down'">
-              {{ pos.delta_y >= 0 ? "▲" : "▼" }}
-              {{ Math.abs(pos.delta_y).toFixed(1) }}
-              <small>스타트업 평균 대비</small>
-            </div>
-            <p>
-              {{
-                pos.delta_y >= 0
-                  ? "평가 점수와 입력 구체성이 평균보다 높은 편입니다."
-                  : "고객·기술·자금 검증을 채워 준비도를 끌어올려 보세요."
-              }}
-            </p>
-          </div>
-        </div>
 
-        <div class="mini-scores">
-          <h3>5개 영역 점수</h3>
-          <div class="score" v-for="item in model.scores" :key="item.key">
-            <span>{{ item.label }}</span>
-            <b :class="{ pending: item.value == null }">{{
-              item.value == null ? "보류" : item.value + "점"
-            }}</b>
-          </div>
-          <div class="total-line">
-            <strong>{{ model.total }}</strong>
-            <p v-if="model.shortReason || model.reason">
-              {{ model.shortReason || model.reason }}
-            </p>
+          <div class="delta-col">
+            <div class="delta-card">
+              <span class="d-title">시장 차별화 지수</span>
+              <div class="d-val" :class="pos.delta_x >= 0 ? 'up-blue' : 'down'">
+                {{ pos.delta_x >= 0 ? "▲" : "▼" }}
+                {{ Math.abs(pos.delta_x).toFixed(1) }}
+                <small>스타트업 평균 대비</small>
+              </div>
+              <p>
+                {{
+                  pos.delta_x >= 0
+                    ? "유사 기업 밀집도가 평균보다 낮아 차별화 여지가 있습니다."
+                    : "유사 기업이 많은 편이라 뾰족한 차별화가 핵심입니다."
+                }}
+              </p>
+            </div>
+            <div class="delta-card">
+              <span class="d-title">사업화 준비도</span>
+              <div class="d-val" :class="pos.delta_y >= 0 ? 'up-green' : 'down'">
+                {{ pos.delta_y >= 0 ? "▲" : "▼" }}
+                {{ Math.abs(pos.delta_y).toFixed(1) }}
+                <small>스타트업 평균 대비</small>
+              </div>
+              <p>
+                {{
+                  pos.delta_y >= 0
+                    ? "평가 점수와 입력 구체성이 평균보다 높은 편입니다."
+                    : "고객·기술·자금 검증을 채워 준비도를 끌어올려 보세요."
+                }}
+              </p>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
-    <details
-      v-if="report.executive_summary && isFallbackSummary"
-      class="summary-hero fallback"
-    >
-      <summary>{{ model.summaryLabel }}</summary>
-      <p>{{ report.executive_summary }}</p>
-    </details>
-    <section v-else-if="report.executive_summary" class="summary-hero">
-      <h3>{{ model.summaryLabel }}</h3>
-      <p>{{ report.executive_summary }}</p>
-    </section>
-
-    <aside class="caution">
-      <strong
-        >지금 바로 해볼 일<span v-if="model.focusTitle">
-          / {{ model.focusTitle }}</span
-        ></strong
+    <div class="summary-pair">
+      <details
+        v-if="report.executive_summary && isFallbackSummary"
+        class="summary-hero fallback"
       >
-      <p>{{ model.focusNext }}</p>
-    </aside>
+        <summary>{{ model.summaryLabel }}</summary>
+        <p>{{ report.executive_summary }}</p>
+      </details>
+      <section v-else-if="report.executive_summary" class="summary-hero">
+        <h3>{{ model.summaryLabel }}</h3>
+        <p>
+          {{ execHl.before
+          }}<mark v-if="execHl.match" class="hl-blue">{{ execHl.match }}</mark
+          >{{ execHl.after }}
+        </p>
+      </section>
+
+      <aside class="caution">
+        <span class="caution-label">지금 바로 해볼 일</span>
+        <strong v-if="model.focusTitle">{{ model.focusTitle }}</strong>
+        <p>{{ model.focusNext }}</p>
+      </aside>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -348,52 +538,60 @@ async function download() {
   gap: 10px;
 }
 .toolbar {
-  border-bottom: 1px solid #bfdbfe;
+  border-bottom: 1px solid #e4e9f2;
   padding: 16px 0;
 }
 .jump {
   display: flex;
   gap: 24px;
   font-size: 15px;
-  color: #1e3a8a;
+  color: #3a3f47;
+  font-weight: 500;
 }
 .jump a:hover {
+  color: #3d6cb9;
   text-decoration: underline;
+  text-underline-offset: 4px;
 }
 button {
-  background: #2563eb;
+  background: #2c3037;
   color: white;
-  border-radius: 8px;
+  border-radius: 999px;
   font-weight: 600;
-  padding: 11px 18px;
+  padding: 10px 20px;
   font-size: 14px;
 }
 .report-intro {
   display: grid;
-  align-items: center;
-  grid-template-columns: 1.35fr 1fr;
-  gap: 5%;
-  padding: 36px 0 32px;
-  border-bottom: 2px solid #2563eb;
+  grid-template-columns: 1fr;
+  gap: 20px;
+  padding: 28px 0 24px;
+  border-bottom: 1px solid #d8e5f8;
 }
 .report-intro > *,
 .pos-grid > * {
   min-width: 0;
 }
 .eyebrow {
-  color: #2563eb;
+  color: #3d6cb9;
   font-size: 13px;
 }
+.hl-green {
+  background: linear-gradient(transparent 38%, #c8f6b8 38%, #c8f6b8 94%, transparent 94%);
+  padding: 0 3px;
+  color: #22252a;
+  font-weight: 700;
+}
 h1 {
-  font-size: clamp(30px, 3.5vw, 48px);
-  letter-spacing: -0.045em;
+  font-size: clamp(30px, 3.5vw, 46px);
+  letter-spacing: -0.04em;
   font-weight: 800;
   line-height: 1.22;
   margin: 12px 0;
-  color: #0f172a;
+  color: #22252a;
 }
 p {
-  color: #334155;
+  color: #3a3f47;
   margin-top: 8px;
 }
 .report-intro p {
@@ -406,111 +604,296 @@ small {
 .report-intro p + small {
   display: block;
   margin-top: 12px;
-  color: #64748b;
+  color: #6e7582;
 }
 .archetype-banner {
   margin-top: 18px;
   padding: 14px 20px;
-  background: #2563eb;
-  color: #ffffff;
-  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-left: 5px solid #bcd3f7;
+  color: #22252a;
+  border-radius: 14px;
 }
 .archetype-banner span {
   font-size: 13px;
-  font-weight: 600;
-  opacity: 0.9;
+  font-weight: 700;
+  color: #3d6cb9;
 }
 .archetype-banner strong {
   font-size: 20px;
   font-weight: 800;
+  color: #22252a;
 }
-.fidelity-card {
-  background: #f8fafc;
-  border: 1px solid #bfdbfe;
-  border-radius: 10px;
-  padding: 18px 20px;
+.hero-split {
+  display: grid;
+  grid-template-columns: 7fr 3fr;
+  gap: 18px;
+  align-items: stretch;
 }
-.rule {
-  border-bottom: 1px solid #bfdbfe;
-  padding-bottom: 8px;
-  color: #1e3a8a;
+.score-hero-card {
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
-.plot {
-  margin-top: 14px;
-  gap: 14px;
+.score-banner {
+  background: #2c3037;
+  color: #ffffff;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
 }
-.ring {
+.ov-ring {
   position: relative;
-  width: 42%;
-  max-width: 140px;
-  line-height: 1.1;
+  width: 96px;
+  height: 96px;
+  flex: none;
 }
-.ring svg {
+.ov-ring svg {
   width: 100%;
   display: block;
 }
-.ring span {
+.ov-ring span {
   position: absolute;
   inset: 0;
   display: grid;
   place-content: center;
   text-align: center;
 }
-.ring strong {
-  font-size: 32px;
-  color: #0f172a;
+.ov-ring strong {
+  font-size: 30px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1;
 }
-.ring small {
+.ov-ring strong.pending {
+  font-size: 18px;
+}
+.ov-ring small {
   font-size: 11px;
-  color: #64748b;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+.ov-label {
+  flex: none;
+}
+.ov-label small {
+  display: block;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.ov-label strong {
+  display: block;
+  font-size: 20px;
+  color: #ffffff;
+  margin: 2px 0;
+}
+.ov-label p {
+  font-size: 12px;
+  color: #9ca3af;
+  margin: 4px 0 0;
+}
+.ov-insight {
+  flex: 1;
+  min-width: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  padding-left: 20px;
+}
+.ov-insight strong {
+  font-size: 16px;
+  color: #c8f6b8;
+}
+.ov-insight strong.warn {
+  color: #ff9270;
+}
+.ov-insight p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e5e7eb;
+  margin: 6px 0 0;
+}
+.radar-body {
+  padding: 18px 22px 20px;
+  flex: 1;
+}
+.radar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: #6e7582;
+  margin-bottom: 10px;
+}
+.radar-head strong {
+  color: #22252a;
+  font-size: 14px;
+}
+.radar-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: center;
+}
+.radar-svg {
+  width: 100%;
+  max-width: 260px;
+  margin: 0 auto;
+  display: block;
+}
+.bar-list {
+  display: grid;
+  gap: 14px;
+}
+.bar-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 36px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #3a3f47;
+}
+.bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #ebf1fc;
+  overflow: hidden;
+}
+.bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.bar-row b {
+  text-align: right;
+  color: #22252a;
+}
+.bar-row b.low {
+  color: #c94d2c;
+}
+.bar-row b.pending {
+  color: #6e7582;
+  font-size: 12px;
+}
+.fidelity-card {
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.rule {
+  border-bottom: 1px solid #e4e9f2;
+  padding-bottom: 8px;
+  color: #2f7d3e;
+  justify-content: center;
+}
+.plot-compact {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.ring-compact {
+  position: relative;
+  width: 104px;
+  line-height: 1.1;
+}
+.ring-compact svg {
+  width: 100%;
+  display: block;
+}
+.ring-compact span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.ring-compact strong {
+  font-size: 28px;
+  font-weight: 700;
+  color: #22252a;
+}
+.ring-compact small {
+  font-size: 10.5px;
+  color: #6e7582;
 }
 .legend {
-  flex: 1;
-  font-size: 13px;
+  width: 100%;
+  font-size: 12.5px;
 }
 .legend > div {
   padding: 5px 0;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid #f1f4f9;
 }
 .legend b {
-  color: #475569;
+  color: #3d6cb9;
   white-space: nowrap;
 }
 .legend b.good {
-  color: #2563eb;
+  color: #2f7d3e;
 }
 .legend b.low {
-  color: #dc2626;
+  color: #c94d2c;
 }
 .fid-note {
   margin-top: 10px;
   font-size: 12px;
-  color: #64748b;
+  color: #6e7582;
 }
 .fid-note.warn {
-  color: #dc2626;
+  color: #c94d2c;
   font-weight: 600;
 }
 .pos-section {
-  padding: 30px 0 18px;
+  padding: 28px 0 18px;
 }
 h2 {
   font-size: 24px;
   font-weight: 750;
-  color: #0f172a;
+  color: #22252a;
   margin-bottom: 16px;
 }
 .sub-head {
   font-size: 14px;
   font-weight: 500;
-  color: #64748b;
+  color: #6e7582;
   margin-left: 10px;
 }
 .pos-grid {
   display: grid;
-  grid-template-columns: 1.25fr 0.95fr 0.72fr;
+  grid-template-columns: 1fr;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
+  padding: 24px;
+}
+.pos-body {
+  display: grid;
+  grid-template-columns: 7fr 3fr;
+  gap: 16px;
+  align-items: stretch;
+  background: #ebf1fc;
+  border-radius: 14px;
+  padding: 16px;
+}
+.scatter-wrap {
+  background: #ffffff;
+  border: 1px solid #d8e5f8;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 .scatter {
   width: 100%;
@@ -518,138 +901,185 @@ h2 {
 }
 .axis-x {
   font-size: 12px;
-  color: #64748b;
-  padding: 0 10px;
+  color: #6e7582;
+  padding: 6px 8px 0;
 }
 .axis-x .blue {
-  color: #2563eb;
+  color: #3d6cb9;
   font-weight: 600;
 }
 .pos-caption {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  color: #1e3a8a;
-  margin-top: 4px;
-  padding-left: 10px;
+  color: #22252a;
+  margin-top: 6px;
+  text-align: center;
 }
 .delta-col {
   display: grid;
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 .delta-card {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: 8px;
-  padding: 16px 18px;
+  background: #ffffff;
+  border: 1px solid #d8e5f8;
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .d-title {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: #1e3a8a;
+  color: #22252a;
 }
 .d-val {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
   margin: 6px 0 4px;
 }
-.d-val.up {
-  color: #2563eb;
+.d-val.up-blue {
+  color: #3d6cb9;
+}
+.d-val.up-green {
+  color: #2f7d3e;
 }
 .d-val.down {
-  color: #dc2626;
+  color: #c94d2c;
 }
 .d-val small {
   font-size: 12.5px;
   font-weight: 500;
-  color: #475569;
+  color: #6e7582;
   margin-left: 4px;
 }
 .delta-card p {
-  font-size: 13px;
-  line-height: 1.45;
-  color: #1f2937;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #3a3f47;
   margin: 0;
 }
 .mini-scores {
-  border-left: 1px solid #cbd5e1;
-  padding-left: 18px;
+  border-top: 1px solid #e4e9f2;
+  padding-top: 18px;
 }
 .mini-scores h3 {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  color: #1e3a8a;
-  margin-bottom: 10px;
+  color: #22252a;
+  margin-bottom: 12px;
 }
 .score {
   display: flex;
   justify-content: space-between;
-  padding: 8px 0;
-  border-bottom: 1px solid #e2e8f0;
-  font-size: 14px;
+  padding: 10px 4px;
+  border-bottom: 1px solid #f1f4f9;
+  font-size: 15px;
 }
 .score b {
-  color: #2563eb;
+  color: #3d6cb9;
+}
+.score b.high {
+  color: #2f7d3e;
+}
+.score b.low {
+  color: #c94d2c;
 }
 .score b.pending {
-  color: #64748b;
+  color: #6e7582;
 }
 .total-line {
   margin-top: 12px;
 }
-.total-line strong {
-  font-size: 18px;
-  color: #0f172a;
+.total-badge {
+  display: inline-block;
+  font-size: 16px;
+  color: #ffffff;
+  background: #2c3037;
+  padding: 5px 14px;
+  border-radius: 999px;
 }
 .total-line p {
   font-size: 12.5px;
-  color: #64748b;
-  margin-top: 4px;
+  color: #6e7582;
+  margin-top: 6px;
+}
+.summary-pair {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin-top: 18px;
 }
 .summary-hero {
-  margin-top: 22px;
-  padding: 22px 26px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-left: 5px solid #2563eb;
-  border-radius: 6px;
+  padding: 22px 24px;
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
 }
 .summary-hero h3,
 .summary-hero summary {
-  font-size: 16px;
-  font-weight: 800;
-  color: #1e3a8a;
+  display: inline-block;
+  font-size: 15.5px;
+  font-weight: 700;
+  padding: 5px 16px;
+  border: 1.8px solid #bcd3f7;
+  border-radius: 999px;
+  color: #2f5ea8;
+  background: #ffffff;
   cursor: pointer;
 }
 .summary-hero p {
-  font-size: 17px;
-  line-height: 1.7;
-  color: #0f172a;
-  margin-top: 10px;
+  font-size: 16.5px;
+  line-height: 1.72;
+  color: #22252a;
+  margin-top: 12px;
+}
+.summary-hero mark {
+  font-weight: 700;
 }
 .caution {
-  margin-top: 16px;
-  padding: 16px 20px;
-  border-left: 4px solid #1e3a8a;
-  background: #f3f4f6;
-  border-radius: 4px;
+  padding: 22px 24px;
+  background: #3e4249;
+  color: #ffffff;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.caution-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ff9270;
 }
 .caution strong {
-  color: #1e3a8a;
+  color: #ffffff;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.caution p {
+  color: #e5e7eb;
+  font-size: 14.5px;
+  line-height: 1.6;
+  margin-top: 2px;
 }
 @media (max-width: 960px) {
   .jump {
     display: none;
   }
-  .report-intro,
-  .pos-grid {
+  .hero-split,
+  .radar-grid,
+  .pos-body {
     grid-template-columns: 1fr;
-    gap: 20px;
   }
-  .mini-scores {
+  .score-banner {
+    flex-wrap: wrap;
+  }
+  .ov-insight {
     border-left: none;
-    border-top: 1px solid #cbd5e1;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
     padding-left: 0;
-    padding-top: 14px;
+    padding-top: 12px;
   }
   .sub-head {
     display: block;

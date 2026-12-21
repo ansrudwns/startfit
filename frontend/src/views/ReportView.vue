@@ -12,6 +12,7 @@ import { reportDate, reportState, riskNames } from "../data/report";
 import { useAuthStore } from "../stores/auth";
 import ReportBrief from "../report/ReportBrief.vue";
 import { reportModel, scoring, evidenceText } from "../report/model";
+import { highlightParts } from "../report/highlight.js";
 const route = useRoute();
 const auth = useAuthStore();
 const { isPreview } = usePreview();
@@ -22,6 +23,10 @@ const model = computed(
     report.value &&
     reportModel(report.value, auth.user?.nickname || auth.user?.username || ""),
 );
+const risksSumHl = computed(() =>
+  highlightParts(model.value?.pageSummaries?.risks),
+);
+const pendingHl = computed(() => highlightParts(model.value?.pendingExplain));
 const ready = computed(
   () =>
     report.value?.status === "COMPLETED" &&
@@ -189,9 +194,15 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
             :to="'/reports/' + report.id + '/actions'"
             >맞춤 추천 보기 →</RouterLink
           >
-          <aside class="page-summary">
+          <aside class="page-summary summary-coral">
             <strong>리스크와 실행 계획 분석 요약</strong>
-            <p>{{ model.pageSummaries.risks }}</p>
+            <p>
+              {{ risksSumHl.before
+              }}<mark v-if="risksSumHl.match" class="hl-coral">{{
+                risksSumHl.match
+              }}</mark
+              >{{ risksSumHl.after }}
+            </p>
           </aside>
         </section>
         <ReportPrograms
@@ -257,13 +268,19 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
           <p>
             {{ report.analysis_limitations || "기록된 분석 한계가 없어요." }}
           </p>
-          <aside class="page-summary">
+          <aside class="page-summary summary-blue">
             <strong>{{
               report.overall_score == null
                 ? "종합점수가 보류된 이유와 다음 단계"
                 : model.total + " · 점수 활용 안내"
             }}</strong>
-            <p>{{ model.pendingExplain }}</p>
+            <p>
+              {{ pendingHl.before
+              }}<mark v-if="pendingHl.match" class="hl-blue">{{
+                pendingHl.match
+              }}</mark
+              >{{ pendingHl.after }}
+            </p>
           </aside>
         </section>
         <nav aria-label="보고서 관련 작업">
@@ -304,87 +321,160 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   margin: 0 0.45em;
 }
 .paper {
-  background: #fff;
-  color: #161616;
+  background-color: #fcfdfc;
+  background-image: linear-gradient(
+    to bottom,
+    #ebf1fc 0%,
+    #ebf1fc 380px,
+    #fcfdfc 380px,
+    #fcfdfc 100%
+  );
+  color: #22252a;
   color-scheme: light;
-  --muted: #526074;
-  --border: #cbd5e1;
-  --lavender: #2563eb;
-  --surface: white;
-  --purple: #2563eb;
-  --radius: 6px;
+  --muted: #6e7582;
+  --border: #e4e9f2;
+  --lavender: #3d6cb9;
+  --surface: #ffffff;
+  --purple: #3d6cb9;
+  --radius: 14px;
   padding: 18px max(5%, calc((100% - 1160px) / 2)) 68px;
   overflow-wrap: anywhere;
   letter-spacing: -0.02em;
   font-size: 16px;
 }
 .results :deep(.page-summary) {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-left: 4px solid #2563eb;
-  border-radius: 6px;
-  padding: 16px 20px;
-  margin-top: 22px;
+  position: relative;
+  background: transparent;
+  border: none;
+  border-top: 1.5px solid #dce4f0;
+  border-radius: 0;
+  padding: 20px 2px 4px;
+  margin-top: 28px;
+}
+.results :deep(.page-summary::before) {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 56px;
+  height: 3px;
+  border-radius: 999px;
+  background: #5e92e0;
+}
+.results :deep(.page-summary.summary-green::before) {
+  background: #62c370;
+}
+.results :deep(.page-summary.summary-green strong) {
+  color: #2f7d3e;
+}
+.results :deep(.page-summary.summary-coral::before) {
+  background: #ff9270;
+}
+.results :deep(.page-summary.summary-coral strong) {
+  color: #c94d2c;
+}
+.results :deep(.page-summary.summary-blue::before) {
+  background: #5e92e0;
 }
 .results :deep(.page-summary strong) {
-  color: #1e3a8a;
-  font-size: 15px;
+  color: #3d6cb9;
+  font-size: 20px;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 8px;
 }
 .results :deep(.page-summary p) {
-  color: #0f172a;
-  margin: 6px 0 0;
+  color: #22252a;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.68;
+  margin: 0;
+}
+.results :deep(.page-summary mark) {
+  font-weight: 700;
+}
+.results :deep(.hl-blue),
+.results :deep(.hl-green),
+.results :deep(.hl-coral) {
+  color: #22252a;
+  padding: 0 2px;
+}
+.results :deep(.hl-blue) {
+  background: linear-gradient(transparent 38%, #bcd3f7 38%, #bcd3f7 94%, transparent 94%);
+}
+.results :deep(.hl-green) {
+  background: linear-gradient(transparent 36%, #c8f6b8 36%, #c8f6b8 94%, transparent 94%);
+}
+.results :deep(.hl-coral) {
+  background: linear-gradient(
+    transparent 40%,
+    rgba(255, 146, 112, 0.42) 40%,
+    rgba(255, 146, 112, 0.42) 94%,
+    transparent 94%
+  );
 }
 .risk-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
 }
 .risk-status.high {
-  color: #dc2626;
+  background: #ff9270;
+  color: #22252a;
 }
 .risk-status.med {
-  color: #d97706;
+  background: #ffe6dd;
+  color: #a83a1c;
 }
 .risk-status.review {
-  color: #2563eb;
+  background: #bcd3f7;
+  color: #1f3a66;
 }
 .risk-status.ok {
-  color: #15803d;
+  background: #c8f6b8;
+  color: #1e5429;
 }
 .pill-row {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  color: #151515 !important;
+  color: #22252a !important;
 }
 .pill {
   flex: none;
   display: inline-block;
-  padding: 2px 9px;
+  padding: 2px 10px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  color: #fff;
-  line-height: 1.5;
+  background: #ffffff;
+  line-height: 1.45;
 }
 .pill-warn {
-  background: #f87171;
+  border: 1.5px solid #ff9270;
+  color: #c94d2c;
 }
 .pill-tip {
-  background: #2563eb;
+  border: 1.5px solid #bcd3f7;
+  color: #2f5ea8;
 }
 .pill-check {
-  background: #0f766e;
+  border: 1.5px solid #8ad974;
+  color: #286b35;
 }
 .paper .back-link {
   display: inline-block;
   margin: 0;
   font-size: 14px;
-  color: #555;
+  color: #6e7582;
 }
 .results :deep(.takeaway) {
-  border-left: 3px solid #111;
-  background: #f4f4f4;
+  border-left: 4px solid #bcd3f7;
+  background: #f4f7fc;
+  border-radius: 12px;
   padding: 18px 22px;
   margin-top: 24px;
   font-size: 16px;
@@ -393,23 +483,29 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   line-height: 1.7;
 }
 .results :deep(.detail-panel) {
-  background: white;
-  border: none;
+  background: linear-gradient(
+    to bottom,
+    #ebf1fc 0%,
+    #ebf1fc 30%,
+    #fcfdfc 30%,
+    #fcfdfc 100%
+  );
+  border: 1px solid #e4e9f2;
   box-shadow: none;
-  border-radius: 0;
-  border-bottom: 1px solid #aaa;
-  padding: 36px 0;
-  margin: 0;
+  border-radius: 20px;
+  padding: 32px 34px;
+  margin: 26px 0;
 }
 .results :deep(.detail-panel h2) {
-  font-size: 25px;
-  margin-bottom: 20px;
-  font-weight: 700;
+  font-size: 24px;
+  margin-bottom: 18px;
+  font-weight: 750;
+  color: #22252a;
 }
 .results :deep(.detail-panel p) {
   margin: 10px 0;
-  color: #444;
-  line-height: 1.75;
+  color: #3a3f47;
+  line-height: 1.72;
 }
 .results :deep(.detail-panel a),
 .results :deep(summary) {
@@ -417,25 +513,35 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.results :deep(details),
-.results :deep(article) {
+.results :deep(details) {
+  margin: 12px 0;
+}
+.results :deep(.detail-panel article) {
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
+  padding: 18px 22px;
   margin: 12px 0;
 }
 .results :deep(.detail-panel h3) {
-  margin: 24px 0 10px;
-  font-size: 19px;
+  margin: 22px 0 10px;
+  font-size: 18px;
+  color: #22252a;
 }
 .results :deep(.detail-list > div) {
   display: grid;
-  grid-template-columns: minmax(140px, 23%) minmax(0, 1fr);
-  padding: 18px 0;
-  border-top: 1px solid #ddd;
-  gap: 16px;
+  grid-template-columns: 1fr;
+  padding: 18px 22px;
+  margin: 12px 0;
+  background: #ffffff;
+  border: 1px solid #e4e9f2;
+  border-radius: 16px;
+  gap: 8px;
 }
 .results :deep(dt) {
   font-size: 15px;
-  font-weight: 650;
-  color: #222;
+  font-weight: 700;
+  color: #22252a;
 }
 .results :deep(dd) {
   font-size: 15px;
@@ -445,21 +551,23 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   text-align: left;
 }
 .results :deep(.tag) {
-  background: #eee;
-  color: #222;
+  background: #ebf1fc;
+  color: #1f3a66;
   border: 0;
-  padding: 3px 8px;
+  border-radius: 999px;
+  padding: 3px 9px;
 }
 .results :deep(.quiet-button),
 nav .button {
-  color: #111;
-  border: 1px solid #aaa;
-  background: #fff;
-  border-radius: 5px;
+  color: #22252a;
+  border: 1px solid #d5ddea;
+  background: #ffffff;
+  border-radius: 999px;
 }
 nav .button-primary {
-  background: #111;
-  color: white;
+  background: #2c3037;
+  border-color: #2c3037;
+  color: #ffffff;
 }
 nav {
   margin-top: 32px;
