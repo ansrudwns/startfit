@@ -40,7 +40,9 @@ test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복�
   );
   await page.goto("/");
   await expect(page.getByLabel("평가할 아이디어")).toHaveCount(0);
-  await page.getByRole("link", { name: "시작하기" }).click();
+  await page
+    .getByRole("link", { name: "내 아이디어 분석하기", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/login/);
   await page.getByLabel("아이디", { exact: true }).fill("tester");
   await page.getByLabel("비밀번호", { exact: true }).fill("test-password");
@@ -48,7 +50,9 @@ test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복�
   await expect(page).toHaveURL(/\/ideas\/new/);
   await expect(page.getByLabel("평가할 아이디어")).toBeVisible();
   await page.getByRole("link", { name: "StartFit 홈" }).click();
-  await page.getByRole("link", { name: "시작하기" }).click();
+  await page
+    .getByRole("link", { name: "내 아이디어 분석하기", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/ideas\/new/);
   await page.route("**/api/v1/ideas/draft-questions/", (route) =>
     route.fulfill({
@@ -59,7 +63,9 @@ test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복�
   );
   await page.getByLabel("평가할 아이디어").fill("문의 분류 서비스");
   await page.getByRole("button", { name: "아이디어 보내기" }).click();
-  await expect(page.getByText("문의 분류 서비스", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("문의 분류 서비스", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByText("아이디어에 맞는 질문을 준비하고 있어요…"),
   ).toHaveCount(0);
@@ -92,7 +98,9 @@ test.describe("개발 전용 화면 검수", () => {
     }
     test.beforeEach(async ({ page }) => {
       await page.goto("/?preview=1");
-      await page.getByRole("link", { name: "시작하기" }).click();
+      await page
+        .getByRole("link", { name: "내 아이디어 분석하기", exact: true })
+        .click();
       await send(page, "평가할 아이디어", "판매자 문의 분류 서비스");
       await send(page, "아이디어 이름", "분류 도우미");
       await send(page, "목표 고객", "판매자");
@@ -212,7 +220,7 @@ test.describe("개발 전용 화면 검수", () => {
   });
   test.skip(production, "검수 모드는 개발 서버 전용");
 
-  test("보고서 파스텔 배경과 데스크톱 여백, 상단 내비게이션을 적용한다", async ({
+  test("랜딩 본문 팔레트와 공통 헤더·데스크톱 여백을 유지한다", async ({
     page,
   }) => {
     await page.goto("/?preview=1");
@@ -223,11 +231,18 @@ test.describe("개발 전용 화면 검수", () => {
     await expect(
       page.getByRole("navigation", { name: "주 메뉴" }),
     ).toBeVisible();
-    const bounds = await page.locator(".home-page").boundingBox();
+    await expect(page.locator(".landing-page")).toHaveCSS(
+      "background-color",
+      "rgb(252, 253, 252)",
+    );
+    const bounds = await page
+      .locator(".landing-container")
+      .first()
+      .boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(100);
     await expect(page.locator("aside")).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "내 아이디어, 사업으로 가능할까요?" }),
+      page.getByRole("heading", { name: "내 아이디어, 사업이 될 수 있을까?" }),
     ).toBeVisible();
   });
 
@@ -240,7 +255,9 @@ test.describe("개발 전용 화면 검수", () => {
         requests.push(request.url());
     });
     await page.goto("/?preview=1");
-    await page.getByRole("link", { name: "시작하기" }).click();
+    await page
+      .getByRole("link", { name: "내 아이디어 분석하기", exact: true })
+      .click();
     await expect(page.locator(".home-services")).toHaveCount(0);
     for (const [name, text] of [
       ["평가할 아이디어", "판매자 반복 문의를 분류해주는 서비스"],

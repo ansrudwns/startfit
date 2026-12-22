@@ -1,7 +1,7 @@
 # StartFit 프론트엔드
 
 Vue 3 · Vite · Vue Router · Pinia · Axios로 만든 UI 기반입니다.
-검정(#000000)·보라 색상, 상단 캡슐형 메뉴, 넉넉한 좌우 여백을 적용했습니다. 로고와 로고 폰트는 임시입니다.
+공통 화면은 기존 검정·보라 테마와 상단 메뉴를 유지합니다. P01 본문과 P07 보고서는 별도 사용자 요청의 파스텔 팔레트를 사용합니다. 로고·헤더·푸터는 이번 랜딩 변경 범위에서 제외했습니다.
 
 ## 실행
 
@@ -102,3 +102,37 @@ Vite 빌드 통과, 개발 Chrome 10건·배포 빌드 Chrome 4건 통과. 환�
 
 
 2026-12-22 입력 경계 보완: 모델 전달 맥락은 확정 정보·최근 대화를 우선해 76,000자 이내로 구성하고 원문은 비공개 초안에 보존한다. 입력 글자 수·허용 길이와 초과 붙여넣기 안내를 표시한다. 후속 질문의 단순 동의를 고객으로 확정하지 않고, 명시적인 비용 미산정은 기존 선택 상태로 받는다. 지수·분수 금액은 일부만 계산하지 않고 재확인한다. 관련 회귀는 tests/inputBoundaries.spec.js와 실제 Django 통합 검사에 포함한다.
+
+
+### P01 스크롤 랜딩
+
+HomeView 본문은 파스텔 히어로와 네 기능 소개, 세 장의 보고서·데이터 활용 흐름·커뮤니티·버전 변화·최종 CTA로 구성합니다. 공통 헤더·푸터·권한·API와 다른 화면은 유지합니다.
+
+- src/landing/content.js: 핵심 소개 문구와 기존 목적지. 이전 가상 UI 데이터는 제거했습니다.
+- useLandingMotion.js: 직선 왕복·도착 280~480px 전 콘텐츠 표시·모션 감소·키보드 포커스 접근.
+- mascotScene.js: 기존 Fitto의 얼굴을 보존하고 팔을 내린 채 다리를 골반 아래로 모아 작은 보폭으로 걷습니다. 방향은 화면 아래쪽이며 멈추면 카메라를 봅니다. WebGL 실패 시 같은 모델 PNG로 대체합니다.
+- 네 기능의 번호별 캡처 5장과 종합 요약, 커뮤니티 목록은 원본 비율로 표시한다. 준비도와 리스크는 두 장을 펼친다. 캐릭터는 정지 시 차렷 자세를 유지하고 걸을 때 팔과 입체 새싹이 흔들린다. 클릭·터치·키보드로 인사할 수 있다.
+- UiScreenshot.vue + uiScreens.js: 확정 UI 원본의 픽셀을 보존하며 CSS로 핵심 영역을 잘라 보여줍니다. 모바일 자르기 좌표도 원본 기준입니다.
+- ReportPreviewGallery.vue: 종합 요약·시장과 고객·기업/특허의 세 장만 펼치고 데스크톱 오른쪽·모바일 아래에 목차 설명을 둡니다. 랜딩의 8장 탐색과 확대 도구는 제거했습니다.
+- LandingOutcomes.vue: 실제 출처 사용 범위와 전달된 68→84점 버전 비교 UI. 모바일에서는 비교 UI를 좌우로 넘겨 크게 볼 수 있습니다.
+- LandingCommunity.vue: 네 대화 주제와 예시 게시글 목록 UI, 기존 /community 진입.
+- LandingFinalCta.vue: 좌측 검증 문구/버튼과 우측 실제 아이디어·보고서 화면, 비공개 안내. 버튼은 /ideas/new로 연결합니다.
+- 본문의 작은 문구는 최소 14px, 주요 설명은 16~18px를 기준으로 맞추며 모바일에서도 축소하지 않습니다.
+- Three.js 0.188.0을 lockfile로 고정하고 소개 구간 근처에서 지연 로딩합니다. 새 의존성 추가는 없습니다.
+
+확정 UI 원본은 public/landing/ui에 있습니다. 사용자 제공 pages 폴더에서 conversation=image (3), summary=image (1), positioning=image (5), programs=image (9), community=image (2), version=image (7), idea=image, market=image (10), risks=image (6)을 그대로 복사했습니다. 개인정보가 표시된 프로필 이미지는 랜딩에 넣지 않습니다. 원본 픽셀을 다시 그리거나 생성형 이미지로 변환하지 않았습니다. 이전 보고서 원본 8장은 public/landing/reports/page-1~8.png에 보존하며, 현재 기업/특허 미리보기에 page-4.png를 사용합니다. 실제 보고서·PDF 로직과 채점 정책은 유지합니다.
+
+공개 랜딩에서 분석·계정 API를 호출하지 않습니다. 본인 보고서 관련 CTA는 /ideas를 통해 기존 인증·선택 흐름으로 연결합니다. OpenDART는 저장된 공시 근거가 있는 경우로 한정하며 실시간 전수 조회를 뜻하지 않습니다.
+
+landing.spec.js와 landingOutcomes.spec.js에서 직선 왕복·이른 등장·3D/카메라 시선·모션 감소·WebGL 실패·5개 화면 너비·보고서 세 장·원본 이미지 로드·최종 CTA와 인증 복귀·공개 API 미호출을 확인합니다.
+
+로고는 데이터 출처 식별용으로 원래 비율을 보존합니다. public/landing/logos에 저장하며 외부 로고 요청을 만들지 않습니다. 원본 확인 위치는 다음과 같습니다.
+
+| 파일 | 공식 원본 |
+| --- | --- |
+| yc.svg | https://bookface-static.ycombinator.com/vite/assets/yc-logo-vector-CecLwoGq.js 의 원본 SVG 데이터 |
+| kdb.png | https://nextround.kr/landing/assets/images/common/logo.png |
+| kipris.svg | https://www.kipris.or.kr/khome/images/common/logo.svg |
+| opendart.png | https://opendart.fss.or.kr/images/logo.png |
+| naver.svg | https://www.navercorp.com/img/common/logo.svg |
+| kstartup.png | https://www.k-startup.go.kr/cubersc/templete/common/img/landing/logo_kstartup.png |
