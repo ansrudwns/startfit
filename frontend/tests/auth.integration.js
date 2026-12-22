@@ -605,16 +605,12 @@ test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 
   );
   await expect(page).toHaveURL("/community");
   await page.locator(".job-notices a").click();
-  await expect(page.locator("main h1")).toContainText("문의 도우미");
-  await expect(page.getByText("종합점수 보류", { exact: true })).toBeVisible();
+  await expect(page.locator(".report-intro > div > small")).toContainText(
+    "문의 도우미",
+  );
+  await expect(page.locator(".ov-ring strong.pending")).toHaveText("보류");
   await expect(page.locator("#scores dl dt")).toHaveCount(5);
-  await expect(
-    page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "리스크 진단" }) })
-      .last()
-      .locator("dt"),
-  ).toHaveCount(5);
+  await expect(page.locator("#risks dt")).toHaveCount(5);
   await page.getByText("실행 준비도 평가 근거").click();
   await expect(page.getByText(/MVP 보유 · 미확인/)).toBeVisible();
   await expect(
@@ -638,9 +634,7 @@ test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 
     .click();
   await page.getByRole("link", { name: /종합점수 보류 · 보고서 보기/ }).click();
   await expect(page).toHaveURL(reportUrl);
-  await expect(
-    page.getByRole("heading", { name: "출처 및 분석 한계" }),
-  ).toBeVisible();
+  await expect(page.locator("#scores")).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

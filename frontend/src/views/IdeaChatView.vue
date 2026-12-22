@@ -1486,11 +1486,11 @@ async function save() {
         <div class="composer-bottom">
           <span
             >{{ initial ? "한 문장으로 시작해도 괜찮아요" : current.label
-            }}<span class="keyboard-hint">
+            }}<span class="input-count">
               · {{ input.length.toLocaleString("ko-KR") }}/{{
                 inputLimit.toLocaleString("ko-KR")
-              }}자 · Shift + Enter 줄바꿈</span
-            ></span
+              }}자</span
+            ><span class="keyboard-hint"> · Shift + Enter 줄바꿈</span></span
           >
           <button
             v-if="!current.optional && !current.choices && !guide"

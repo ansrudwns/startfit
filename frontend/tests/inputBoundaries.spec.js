@@ -280,9 +280,11 @@ for (const raw of ["1e6원", "1/2만원"])
 test("긴 붙여넣기는 기존 내용을 유지하고 허용 길이를 안내한다", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
   const state = await setup(page);
   const box = page.getByLabel("평가할 아이디어", { exact: true });
   await box.fill("기존 아이디어");
+  await expect(page.locator(".input-count")).toBeVisible();
   const blocked = await box.evaluate((element) => {
     const clipboard = new DataTransfer();
     clipboard.setData("text/plain", "새로운 설명 ".repeat(20000));
