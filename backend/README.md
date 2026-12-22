@@ -128,6 +128,28 @@ DB 적재 단계에서는 기존 SupportProgram 필드와 staging의 추가 정�
 
 <a id="support-program-embeddings"></a>
 
+## 공고·기존 임베딩 공유 번들 · SCRUM-26
+
+새 PC나 팀원 환경에서는 저장소의 data/processed/support_programs/programs.json을 먼저 적재할 수 있습니다. SQLite나 .runtime을 Git에 포함할 필요가 없습니다.
+
+프로젝트 최상위에서 가상환경을 준비한 뒤 실행합니다. 아래 경로는 Windows PowerShell과 Git Bash 모두 사용할 수 있습니다.
+
+~~~shell
+./.venv/Scripts/python.exe backend/manage.py migrate
+./.venv/Scripts/python.exe backend/manage.py import_startups
+./.venv/Scripts/python.exe backend/manage.py import_support_program_bundle --dry-run
+./.venv/Scripts/python.exe backend/manage.py import_support_program_bundle
+./.venv/Scripts/python.exe backend/manage.py embed_support_programs --dry-run --limit 1000
+~~~
+
+- 번들은 사용자가 보관한 공고 DB에서 공개 공고 필드·정제 정보·공식 신청조건 출처·기존 벡터만 추출한 자료입니다. K-Startup 134건이며 수집 당시 모집 표시 Y 114건과 마감 표본 N 20건을 포함합니다. 수집 시각은 2026-12-18 13:50:27 및 14:43:33(KST)입니다. 현재 모집 상태는 실행 날짜와 공고 기간으로 다시 계산합니다.
+- 벡터는 text-embedding-3-small, 512차원, program-v1-1800입니다. 원문 해시·전송문 해시·생성 시각을 보존하며 적재 전에 유한·비영 벡터와 현재 원문 대응을 검증합니다. 134건을 빈 DB에 적재한 뒤 위 임베딩 미리 확인은 기존 유효 134건·재생성 계획 0건이어야 합니다.
+- 이 적재 과정은 원천 API·GMS를 호출하지 않습니다. 임베딩을 재생성하지 않고 재사용합니다. 새 공고 수집이나 본문 변경 후에는 기존 수집·임베딩 명령의 갱신 규칙을 따릅니다.
+- source_name/external_id로 합치며 기존 계정·아이디어·보고서·다른 공고를 삭제하지 않습니다. 더 최신인 기존 공고의 내용을 보존하고, 현재 원문에 유효한 벡터는 교체하지 않습니다. 원문이 같은데 벡터만 없으면 번들의 기존 벡터를 복원할 수 있습니다. 같은 수집 시각에 공개 내용이 다르면 전체 적재를 취소하므로 차이를 먼저 확인해야 합니다.
+- .runtime의 백업 DB·검수 HTML/이미지/PDF·중간 검수 파일은 포함하지 않습니다. 기업 1,091건의 사용 중인 NPZ는 이미 data/processed/startups/company_embeddings.npz에 같은 파일이 있으므로 중복 추가하지 않습니다. DB에서 참조하지 않는 별도 NPZ로 기존 기업 번들을 임의 교체하지 않습니다.
+
+--dry-run은 파일 검증과 변경 건수만 확인하며 DB에 쓰지 않습니다. 다시 실행하면 이미 같은 항목은 동일 건수로 표시합니다. 임베딩이 없거나 해시/차원이 맞지 않는 파일은 부분 적재하지 않고 거절합니다.
+
 ## 지원사업 임베딩 · SCRUM-26
 
 공용 GMS 클라이언트의 text-embedding-3-small/512차원을 재사용합니다. 기존 SupportProgram.embedding_vector와 source_payload.normalization.embedding에 저장하므로 추가 패키지·벡터 DB·테이블은 없습니다. 서버 GMS_API_KEY가 필요합니다.
@@ -475,8 +497,8 @@ GET /api/v1/reports/{report_id}/programs/{program_id}/
 받는 환경의 적용 순서:
 
 1. SCRUM-51이 포함된 develop과 Python 의존성을 준비하고 backend/manage.py migrate를 실행합니다. datasets/0003 다음 analyses/0003이며 analyses/0002도 선행합니다.
-2. 로컬 공고 DB·원천/벡터/검수 HTML은 Git 제외입니다. 새 환경은 collect_support_programs → 출력 JSON을 import_support_programs 순으로 실행해야 합니다.
-3. 공식 원문이 필요하면 enrich_support_program_sources --limit 200 --apply를 수동 실행합니다. 임베딩은 embed_support_programs --dry-run으로 범위를 확인하고 필요할 때 생성합니다. 임베딩 미준비 시 로컬 TF-IDF로 추천합니다.
+2. 로컬 DB·.runtime 검수 파일은 Git 제외입니다. 새 환경은 위 공유 번들의 import_support_program_bundle로 공고와 기존 벡터를 먼저 복원할 수 있습니다. 새 원천 데이터가 필요할 때 collect_support_programs → 출력 JSON을 import_support_programs 순으로 갱신합니다.
+3. 공유 번들의 공식 원문 출처와 유효 벡터는 그대로 사용합니다. 추가 원문이 필요하면 enrich_support_program_sources --limit 200 --apply를 수동 실행합니다. 임베딩은 embed_support_programs --dry-run으로 범위를 확인하고 새로 생겼거나 변경된 항목만 필요할 때 생성합니다. 임베딩 미준비 시 로컬 TF-IDF로 추천합니다.
 4. 경준의 종합 실행에서 Track A 1.1 완료 후 store_saved_report를 호출합니다. Track B 완료 후 최종 평가·보고서 완료는 기존 통합 담당 흐름으로 연결합니다.
 5. P07/P10에서 추천 목록·선택 상세·기존 versions 응답 저장/재분석·완료 체크 API를 연결합니다.
 
