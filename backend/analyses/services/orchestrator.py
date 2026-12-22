@@ -6,7 +6,7 @@ from analyses.models import AnalysisReport, SimilarCompanyMatch
 from analyses.track_b.storage import TrackBConflict, result_current
 
 from .ai_client import (
-    DEFAULT_CHAT_MODEL,
+    ANALYSIS_MODEL,
     DEFAULT_EMBEDDING_MODEL,
     get_text_embedding,
     is_valid_embedding,
@@ -150,7 +150,7 @@ def run_idea_analysis(
     is_fallback = recommendation_result.scoring_mode != "hybrid"
     if recommendation_result.scoring_mode == "hybrid":
         model_used = (
-            f"{DEFAULT_EMBEDDING_MODEL}+{DEFAULT_CHAT_MODEL}"
+            f"{DEFAULT_EMBEDDING_MODEL}+{ANALYSIS_MODEL}"
             if comparison_status == "ok"
             else DEFAULT_EMBEDDING_MODEL
         )
@@ -184,7 +184,8 @@ def run_idea_analysis(
             overall_score=None,
             score_breakdown={},
             executive_summary=executive_summary,
-            market_tech_analysis=handoff["market_tech_analysis"],
+            market_tech_analysis={**handoff["market_tech_analysis"],
+                                  "related_examples": recommendation_result.references},
             evaluation_rationale=[],
             trend_snapshot=handoff["trend_snapshot"],
             external_api_status=ext_status,

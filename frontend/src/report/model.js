@@ -1,5 +1,7 @@
+import { friendlyFact, reading, riskAction } from "./reading.js";
 import { riskNames, reportDate } from "../data/report.js";
 import { reportCompanies } from "../data/companies.js";
+import { normalizeVersionReview } from "./versionReview.js";
 
 export const criteria = [
   ["market", "시장성", 25],
@@ -70,7 +72,7 @@ function profile(risks) {
   }
   return { arcs, legend };
 }
-export function reportModel(r) {
+export function reportModel(r, authorNickname = "") {
   const a = r.track_a_handoff || {},
     idea = a.idea || {};
   const risks = r.result_available ? r.risk_assessments || [] : [];
@@ -92,10 +94,20 @@ export function reportModel(r) {
   if (r.is_fallback)
     flags.push("일부 항목은 대체 자료나 정해진 기준으로 평가했습니다.");
   const coverage = a.company_search_summary;
+  const examples =
+    !companies.length && coverage?.eligible_count === 0
+      ? r.market_tech_analysis?.related_examples || []
+      : [];
+  const sampleNote =
+    companies.length > 0 && companies.length <= 2
+      ? "비교 기업이 " +
+        companies.length +
+        "곳뿐이므로 시장 전체의 경쟁 상황으로 확대해 해석하기 어렵습니다."
+      : "";
   const caveat =
     coverage?.scored_count > 0 && coverage.eligible_count === 0
       ? coverage.scored_count.toLocaleString("ko-KR") +
-        "곳 중 유사도 기준을 충족한 기업이 없습니다. 차별성 점수만으로 경쟁 우위를 판단하기 어렵습니다."
+        "곳을 조사했지만 직접 비교할 기업을 찾지 못했습니다. 고객이 현재 쓰는 대안부터 비교하세요."
       : "";
   const pending = scores.filter((x) => x.value === null).map((x) => x.label);
   const total =
@@ -106,34 +118,65 @@ export function reportModel(r) {
     r.overall_score == null && pending.length
       ? pending.join(" · ") + " 평가에 필요한 근거를 추가로 확인하세요."
       : "";
+  const summaryStatus = r.market_tech_analysis?.ai04_status;
   const tasks = r.result_available
-    ? (r.recommendations || []).map((t) => ({
-        ...t,
-        phase:
-          r.roadmap_summary?.find((s) => s.task_key === t.task_key)?.phase ||
-          "일정 미정",
-      }))
+    ? (r.recommendations || []).map((t) => {
+        const plan = r.roadmap_summary?.find((s) => s.task_key === t.task_key);
+        const advice = plan?.ai_suggestion;
+        return {
+          ...t,
+          phase: plan?.phase || "일정 미정",
+          suggestion: advice?.method && advice.observe ? advice : null,
+        };
+      })
     : [];
-  return {
+  const coreTasks = tasks.filter((t) => !t.support_program_id);
+  const effectiveCoreTasks = coreTasks.length ? coreTasks : tasks;
+  const programTaskCount = coreTasks.length
+    ? tasks.length - coreTasks.length
+    : 0;
+  const model = {
+    versionReview: normalizeVersionReview(r),
+    summaryLabel:
+      summaryStatus === "ok"
+        ? "분석 요약"
+        : summaryStatus === "fallback"
+          ? "기본 요약 · 맞춤 요약을 생성하지 못해 진단 결과로 작성했습니다."
+          : "저장된 요약",
     idea,
     flags,
     series,
     trend,
     companies,
+    examples,
+    sampleNote,
     coverage,
     caveat,
     scores,
     total,
     reason,
     tasks,
+    coreTasks: effectiveCoreTasks,
+    programTaskCount,
     priority: tasks[0]?.support_program_id
       ? "추천 공고를 검토하기 전에 서비스 업종과 신청 자격이 맞는지 확인하세요."
       : tasks[0]?.title,
     title: r.idea_title || idea.title || "사업화 가능성 진단 보고서",
+    authorNickname: r.author_nickname || authorNickname || "예비창업자",
     date: reportDate(r.created_at),
     profile: profile(risks),
     risks: risks.map((x) => ({
       ...x,
+      action: riskAction(x, r.market_tech_analysis?.risk_actions),
+      display_fact: friendlyFact(x),
+      evidence_fact:
+        x.risk_type === "FUNDING_GAP" &&
+        x.status === "CONFIRMED_GAP" &&
+        x.metrics?.shortfall_krw > 0
+          ? "계획한 기간에 필요한 비용이 가용 예산보다 " +
+            x.metrics.shortfall_krw.toLocaleString("ko-KR") +
+            "원 많습니다."
+          : x.evidence_fact,
       name: riskNames[x.risk_type] || "기타",
       label: scale.find((s) => s[0] === bucket(x))[1],
     })),
@@ -150,4 +193,12 @@ export function reportModel(r) {
         )
         .join(" · ") || "출처 미확인",
   };
+  const raw = scores.every((s) => Number.isFinite(s.value))
+    ? scores.reduce((sum, s) => sum + s.value * s.weight, 0) / 100
+    : null;
+  model.calculation =
+    raw !== null && Math.round(raw) === r.overall_score
+      ? Number(raw.toFixed(4)) + "점 (소수 첫째 자리에서 반올림)"
+      : null;
+  return { ...model, ...reading(r, model) };
 }

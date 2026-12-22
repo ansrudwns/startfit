@@ -185,6 +185,24 @@ class TrackARecommendationTests(TestCase):
         legacy = json.loads(SCHEMA_PATH.with_name("track-a-handoff.example.json").read_text(encoding="utf8"))
         self.validator.validate(legacy)
 
+    def test_reference_examples_never_enter_competition_inputs(self):
+        from analyses.services.report_builder import finalize_report
+        from analyses.services.recommender import recommend_similar_companies as rank
+        def strict_search(*args, **kwargs):
+            return rank(*args, candidate_threshold=1.0, **kwargs)
+        with patch("analyses.services.orchestrator.recommend_similar_companies", side_effect=strict_search):
+            report, _ = run_idea_analysis(self.version, use_live_embedding=False,
+                                          use_external_apis=False, use_ai_comparison=False)
+        examples = report.market_tech_analysis["related_examples"]
+        self.assertTrue(examples)
+        self.assertLessEqual(len(examples), 3)
+        self.assertNotIn("메디케어바이오", [item["name"] for item in examples])
+        self.assertEqual(report.track_a_handoff["similar_companies"], [])
+        self.assertEqual(report.track_a_handoff["company_search_summary"]["eligible_count"], 0)
+        self.assertFalse(report.similar_companies.exists())
+        final = finalize_report(report, requester_id=self.owner.pk)
+        self.assertEqual(final.market_tech_analysis["related_examples"], examples)
+
     def test_hybrid_scoring_balanced_top5_and_schema_validation(self):
         result = recommend_similar_companies(
             self.version,
@@ -473,9 +491,11 @@ class TrackARecommendationTests(TestCase):
 
         with patch("analyses.services.orchestrator.get_text_embedding", return_value=self.idea_vec), patch(
             "analyses.services.orchestrator.fetch_external_evidence", return_value=ext_ok
-        ), patch("analyses.services.comparator.chat_json", return_value=ai03_payload):
+        ), patch("analyses.services.comparator.chat_json", return_value=ai03_payload) as comparison:
             report, cached = run_idea_analysis(self.version, force_refresh=True)
 
+        from analyses.services.ai_client import ANALYSIS_MODEL
+        self.assertEqual(comparison.call_args.kwargs["model"], ANALYSIS_MODEL)
         self.assertFalse(cached)
         handoff = report.track_a_handoff
         errors = sorted(self.validator.iter_errors(handoff), key=lambda e: list(e.path))
@@ -848,6 +868,7 @@ class TrackARecommendationTests(TestCase):
         self.assertEqual(final.pk, original.pk)
 
     def test_ai04_uses_only_server_sources_and_task_titles(self):
+        from analyses.services.ai_client import REPORT_MODEL
         from analyses.services.report_builder import finalize_report
         original = self._offline_report()
 
@@ -855,7 +876,7 @@ class TrackARecommendationTests(TestCase):
             payload = json.loads(raw)
             self.assertNotIn("applicant_context", raw)
             self.assertNotIn("idea_embedding", raw)
-            self.assertEqual(kwargs["model"], "gpt-4o")
+            self.assertEqual(kwargs["model"], REPORT_MODEL)
             ref = next(iter(payload["VERIFIED_FACT"]))
             return {"executive_summary": "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.", "overall_score": 100,
                     "score_breakdown": {"market": 100},
@@ -868,6 +889,7 @@ class TrackARecommendationTests(TestCase):
 
         with patch("analyses.services.report_builder.chat_json", side_effect=draft):
             final = finalize_report(original, requester_id=self.owner.pk)
+        self.assertEqual(final.ai_model_used.split("+").count(REPORT_MODEL), 1)
         self.assertEqual(final.executive_summary, "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.")
         self.assertIsNone(final.overall_score)
         self.assertNotIn("허위", str([final.evaluation_rationale, final.market_tech_analysis, final.roadmap_summary]))
@@ -928,6 +950,39 @@ class TrackARecommendationTests(TestCase):
 
 
 class AIPrivacyTests(TestCase):
+    @patch.dict("os.environ", {"GMS_API_KEY": "test-only", "AI_MODEL_BASIC": "", "AI_MODEL_ANALYSIS": "", "AI_MODEL_REPORT": ""})
+    @patch("analyses.services.ai_client.OpenAI")
+    def test_model_options_and_disabled_model(self, client):
+        import analyses.services.ai_client as ai_client
+        from analyses.services.ai_client import ANALYSIS_MODEL, DEFAULT_CHAT_MODEL, REPORT_MODEL, chat_json
+        chat = client.return_value.chat.completions.create
+        chat.return_value.choices[0].message.content = "{}"
+        self.assertEqual(ai_client._configured_model("AI_MODEL_BASIC", "gpt-6-luna"), "gpt-6-luna")
+        self.assertEqual(ai_client._configured_model("AI_MODEL_ANALYSIS", "gpt-4o"), "gpt-4o")
+        self.assertEqual(ai_client._configured_model("AI_MODEL_REPORT", "gpt-6.1-sol"), "gpt-6.1-sol")
+        self.assertEqual(DEFAULT_CHAT_MODEL, "gpt-6-luna")
+        self.assertEqual(ANALYSIS_MODEL, "gpt-4o")
+        self.assertEqual(REPORT_MODEL, "gpt-6.1-sol")
+        chat_json("JSON", "input")
+        self.assertEqual(chat.call_args.kwargs["model"], DEFAULT_CHAT_MODEL)
+        for model, effort in [("gpt-6-luna", "none"), ("gpt-6.1-sol", "low")]:
+            self.assertEqual(chat_json("JSON", "input", model=model), {})
+            params = chat.call_args.kwargs
+            self.assertEqual(params["reasoning_effort"], effort)
+            self.assertGreaterEqual(params["max_completion_tokens"], 800)
+            self.assertNotIn("max_tokens", params)
+            self.assertNotIn("temperature", params)
+        self.assertEqual(chat_json("JSON", "input", model="gpt-4o", max_tokens=500, temperature=0.0), {})
+        params = chat.call_args.kwargs
+        self.assertEqual(params["model"], "gpt-4o")
+        self.assertEqual(params["max_tokens"], 500)
+        self.assertEqual(params["temperature"], 0.0)
+        self.assertNotIn("reasoning_effort", params)
+        self.assertNotIn("max_completion_tokens", params)
+        chat.reset_mock()
+        self.assertIsNone(chat_json("JSON", "input", model="gpt-6-astra"))
+        chat.assert_not_called()
+
     @patch.dict("os.environ", {"GMS_API_KEY": "test-only"})
     @patch("analyses.services.ai_client.OpenAI")
     def test_chat_and_embedding_mask_sensitive_text_without_breaking_json(self, client):

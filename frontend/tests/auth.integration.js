@@ -592,7 +592,7 @@ test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 
   await page.locator(".job-notices a").click();
   await expect(page.locator("main h1")).toContainText("문의 도우미");
   await expect(page.getByText("종합점수 보류", { exact: true })).toBeVisible();
-  await expect(page.locator("main dl").first().locator("dt")).toHaveCount(5);
+  await expect(page.locator("#scores dl dt")).toHaveCount(5);
   await expect(
     page
       .locator("section")

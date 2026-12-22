@@ -7,7 +7,7 @@ from collections import Counter
 from analyses.track_b.contracts import validate_handoff
 from analyses.track_b.patents import bind_reviews_to_patents, patent_records
 from ideas.privacy import mask_contacts
-from .ai_client import chat_json
+from .ai_client import ANALYSIS_MODEL, chat_json
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +99,7 @@ def review_patents(handoff):
                        for i, p in candidates.items() if excerpts[i]],
     }
     try:
-        reply = chat_json(SYSTEM, json.dumps(payload, ensure_ascii=False), temperature=0,
+        reply = chat_json(SYSTEM, json.dumps(payload, ensure_ascii=False), model=ANALYSIS_MODEL, temperature=0,
                           max_tokens=300 + 240 * len(candidates), timeout=45)
     except Exception as exc:
         logger.warning("Patent comparison unavailable (%s)", type(exc).__name__)
