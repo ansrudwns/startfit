@@ -24,6 +24,7 @@ from analyses.services.report_builder import finalize_report
 from analyses.track_b.api import result_payload
 from analyses.services.report_language import present_risk
 from analyses.services.structurer import structure_idea_version
+from analyses.services.version_review import resolve_version_review
 from ideas.models import IdeaVersion, StartupIdea
 from ideas.validators import validate_stored_choices
 from startfit.permissions import IsIdeaOwner
@@ -164,6 +165,7 @@ class AnalysisReportDetailView(RetrieveAPIView):
             data[key] = result[key]
         if data["risk_assessments"]:
             data["risk_assessments"] = [present_risk(row) for row in data["risk_assessments"]]
+        data["version_review"] = resolve_version_review(report)
         return Response(data)
 
 

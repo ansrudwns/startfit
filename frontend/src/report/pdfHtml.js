@@ -5,6 +5,19 @@ import { excerpt, programCopy } from "./reading.js";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
 import { renderHighlightedHtml } from "./highlight.js";
 import { scoreHeadline, radarGeometry } from "./scoreVisual.js";
+import { buildCoverLeafArtSvg } from "./coverArt.js";
+import {
+  buildDumbbellSvg,
+  formatContributionMeta,
+  formatSigned,
+  formatSignedInt,
+  isFiniteNum,
+  omittedLabel,
+  overallHeadlineValue,
+  splitHeadlineTwoLines,
+  versionChainText,
+  versionLegendItems,
+} from "./versionReview.js";
 
 const esc = (v) =>
   String(v ?? "")
@@ -14,6 +27,13 @@ const esc = (v) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+// Two-tier truncation policy:
+// - Never truncate (render in full): score diagnosis, focus task title, patent match reason,
+//   risk caution (`주의`), risk action tip (`실행 팁`), roadmap task titles & tips (`실행 팁`/`확인 포인트`),
+//   program recommendation reason (`추천 이유`).
+// - Allowed to excerpt: cover/overview preview title & lead, `core_technology` tag, raw user inputs
+//   in chapter 02 (full text on web), external news titles, external company comparison notes,
+//   external patent titles, and external K-Startup notice title/raw summary/target (linked to source).
 export const PDF_W = 794;
 export const PDF_H = 1123;
 
@@ -28,6 +48,8 @@ export const PDF_STYLES = `
     background-image: linear-gradient(to bottom, #EBF1FC 0%, #EBF1FC 30%, #FCFDFC 30%, #FCFDFC 100%);
     color: #22252A;
     font-family: "NanumPdf", "NanumGothic", "Malgun Gothic", sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -65,7 +87,7 @@ export const PDF_STYLES = `
   }
   .ch-bar.coral { color: #C94D2C; }
   .ch-bar.green { color: #2F7D3E; }
-  .ch-meta { color: #6E7582; font-size: 11.5px; }
+  .ch-meta { color: #6E7582; font-size: 11.5px; position: relative; top: 10px; }
   .ch-title {
     font-size: 28px;
     font-weight: 700;
@@ -317,7 +339,6 @@ export const PDF_STYLES = `
     gap: 20px;
   }
   .cover-author { font-size: 30px; font-weight: 700; color: #22252A; line-height: 1.15; }
-  .cover-org { font-size: 11.5px; color: #6E7582; margin-top: 8px; }
   .cover-idea { font-size: 16px; font-weight: 700; color: #22252A; text-align: right; }
   .cover-meta { font-size: 11.5px; color: #6E7582; margin-top: 5px; text-align: right; }
 `;
@@ -345,13 +366,17 @@ function linkHtml(label, url, extraClass = "") {
   return `<a class="link-text ${extraClass}" href="${esc(safe)}">${esc(label)}</a>`;
 }
 
-function footerHtml(pageNo) {
+function footerHtml(pageNo, totalPages = 6) {
   return `
     <div class="wm-footer">
-      <span>${String(pageNo).padStart(2, "0")} / 06</span>
+      <span>${String(pageNo).padStart(2, "0")} / ${String(totalPages).padStart(2, "0")}</span>
       <strong>STARTFIT</strong>
     </div>
   `;
+}
+
+function titleLinesHtml(text) {
+  return splitHeadlineTwoLines(text).map(esc).join("<br/>");
 }
 
 function scatterWideSvg(pos) {
@@ -414,20 +439,10 @@ function buildCover(r, m, logoSvg) {
         <div class="cover-report">REPORT</div>
       </div>
     </div>
-    <svg class="cover-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 794 500">
-      <circle cx="386" cy="116" r="88" fill="#C8F6B8" fill-opacity="0.9"/>
-      <circle cx="470" cy="34" r="11" fill="#C8F6B8" fill-opacity="0.6"/>
-      <circle cx="248" cy="264" r="142" fill="none" stroke="#BCD3F7" stroke-width="10"/>
-      <circle cx="256" cy="400" r="76" fill="#EBF1FC"/>
-      <circle cx="256" cy="400" r="62" fill="none" stroke="#BCD3F7" stroke-width="9"/>
-      <circle cx="512" cy="306" r="238" fill="none" stroke="#9AA2AE" stroke-width="1.6"/>
-      <circle cx="585" cy="540" r="210" fill="none" stroke="#D8DDE5" stroke-width="4"/>
-      <circle cx="598" cy="102" r="29" fill="#FF9270"/>
-    </svg>
+    ${buildCoverLeafArtSvg(794, 500, "cover-art")}
     <div class="cover-bottom">
       <div>
         <div class="cover-author"><span class="hl-green">${esc(m.authorNickname || "예비창업자")}</span>님</div>
-        <div class="cover-org">Samsung SW·AI Academy for Youth</div>
       </div>
       <div>
         <div class="cover-idea">${esc(excerpt(m.title, 34))}</div>
@@ -474,7 +489,7 @@ function radarSvgHtml(scores) {
   </svg>`;
 }
 
-function buildOverview(r, m) {
+function buildOverview(r, m, totalPages = 6) {
   const pos = m.positioning;
   const fid = m.fidelity;
   const fidScore = Math.max(0, Math.min(100, fid.score || 0));
@@ -539,16 +554,14 @@ function buildOverview(r, m) {
 
   return `
   <section class="a4-sheet">
-    <div class="sheet-body tight">
+    <div class="sheet-body tight" style="gap:9px;">
       <div>
         <div class="ch-bar">
-          <span><strong>chapter 01</strong> &nbsp;|&nbsp; 종합 요약</span>
+          <span><strong>01</strong> &nbsp;/&nbsp; 종합 요약</span>
           <span class="ch-meta">${esc(m.date)} &#183; 평가 보고서 v${esc(r.version_no)}</span>
         </div>
-        <div class="ch-title" style="font-size:23px;">
-          <span class="hl-green">${esc(m.authorNickname || "예비창업자")}</span>님의 &lsquo;${esc(excerpt(m.title, 26))}&rsquo; 진단 결과
-        </div>
-        <div class="ch-sub" style="margin-top:2px;font-size:12px;">${esc(excerpt(m.lead, 108))}</div>
+        <div class="ch-title" style="font-size:22px;line-height:1.26;margin-top:4px;">${titleLinesHtml(m.pageHeadlines.overview)}</div>
+        <div class="ch-sub" style="margin-top:3px;font-size:11.6px;"><span class="hl-green">${esc(m.authorNickname || "예비창업자")}</span>님의 &lsquo;${esc(excerpt(m.title, 28))}&rsquo; &#183; ${esc(excerpt(m.lead, 74))}</div>
       </div>
 
       <!-- Top Row 7:3 — Left: Overall Score Banner + Pentagon Radar & Bars | Right: Compact Answer Fidelity -->
@@ -575,7 +588,7 @@ function buildOverview(r, m) {
             </div>
             <div style="flex:1;min-width:0;border-left:1px solid rgba(255,255,255,0.16);padding-left:14px;">
               <div style="font-size:12.5px;font-weight:700;color:${hasOverall ? "#C8F6B8" : "#FF9270"};line-height:1.3;">${esc(ovInfo.title)}</div>
-              <div style="font-size:10.3px;color:#E5E7EB;line-height:1.45;margin-top:4px;">${esc(excerpt(ovInfo.detail, 86))}</div>
+              <div style="font-size:10.3px;color:#E5E7EB;line-height:1.45;margin-top:4px;">${esc(ovInfo.detail)}</div>
             </div>
           </div>
 
@@ -626,7 +639,7 @@ function buildOverview(r, m) {
               <span style="font-size:11px;color:#6E7582;">${esc(pos.archetype_desc)}</span>
             </div>
           </div>
-          <span class="chip chip-blue" style="background:#EBF1FC;color:#3D6CB9;">${BENCHMARK_STATS.total.toLocaleString("ko-KR")}곳 임베딩</span>
+          <span class="chip chip-blue" style="background:#EBF1FC;color:#3D6CB9;">${BENCHMARK_STATS.total.toLocaleString("ko-KR")} 기업</span>
         </div>
         <div style="background:#EBF1FC;padding:11px 16px 12px;display:grid;grid-template-columns:7fr 3fr;gap:12px;align-items:stretch;">
           <div style="background:#FFFFFF;border:1px solid #D8E5F8;border-radius:12px;padding:7px 10px 6px;display:flex;flex-direction:column;justify-content:space-between;">
@@ -658,15 +671,15 @@ function buildOverview(r, m) {
       <!-- Dark Charcoal Action Card -->
       <div class="wm-card-dark" style="padding:16px 22px;margin-top:auto;">
         <div style="font-size:11.5px;font-weight:700;color:#FF9270;margin-bottom:4px;">지금 바로 해볼 일</div>
-        <div style="font-size:16px;font-weight:700;color:#FFFFFF;line-height:1.35;">${esc(excerpt(m.focusTitle, 48))}</div>
+        <div style="font-size:16px;font-weight:700;color:#FFFFFF;line-height:1.35;">${esc(m.focusTitle)}</div>
         <div style="font-size:12.4px;color:#E5E7EB;line-height:1.55;margin-top:4px;">${esc(m.focusNext)}</div>
       </div>
     </div>
-    ${footerHtml(1)}
+    ${footerHtml(1, totalPages)}
   </section>`;
 }
 
-function buildMarket(r, m) {
+function buildMarket(r, m, totalPages = 6) {
   const a = r.track_a_handoff || {};
   const series = (m.series || []).slice(0, 6);
   const maxVal = Math.max(...series.map((v) => v.ratio || 0), 1);
@@ -746,13 +759,13 @@ function buildMarket(r, m) {
 
   return `
   <section class="a4-sheet">
-    <div class="sheet-body tight">
+    <div class="sheet-body tight" style="gap:10px;">
       <div>
         <div class="ch-bar">
-          <span><strong>chapter 02</strong> &nbsp;|&nbsp; 시장과 고객</span>
+          <span><strong>02</strong> &nbsp;/&nbsp; 시장과 고객</span>
           <span class="ch-meta">수요 추이 &#38; 사업모델 검증</span>
         </div>
-        <div class="ch-title" style="font-size:25px;">시장과 고객</div>
+        <div class="ch-title" style="font-size:23px;line-height:1.26;margin-top:4px;">${titleLinesHtml(m.pageHeadlines.market)}</div>
       </div>
 
       <!-- Stacked Card 1: Search Trend + Demand Diagnosis -->
@@ -783,11 +796,11 @@ function buildMarket(r, m) {
         <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.market, "green", esc)}</div>
       </div>
     </div>
-    ${footerHtml(2)}
+    ${footerHtml(2, totalPages)}
   </section>`;
 }
 
-function buildLandscape(r, m) {
+function buildLandscape(r, m, totalPages = 6) {
   const rawItems = r.track_a_handoff?.patent_search?.items || [];
   const reviewedDone = r.patent_review_summary?.relevance_review_status === "COMPLETE";
   const allItems = m.patents.length
@@ -858,7 +871,7 @@ function buildLandscape(r, m) {
                     ? `<span class="chip chip-green">${esc(result)}</span>`
                     : result === "검토 대기"
                       ? `<span class="chip chip-blue">${esc(result)}</span>`
-                      : `<span style="font-size:11px;color:#3A3F47;line-height:1.45;">${esc(excerpt(result, 115))}</span>`;
+                      : `<span style="font-size:11px;color:#3A3F47;line-height:1.45;">${esc(result)}</span>`;
                 return `<tr>
                   <td class="mono">${esc(appNo)}</td>
                   <td style="color:#22252A;font-weight:700;">${esc(excerpt(title, 56))}</td>
@@ -894,13 +907,13 @@ function buildLandscape(r, m) {
       <circle cx="712" cy="76" r="102" fill="none" stroke="#BCD3F7" stroke-width="1.2"/>
       <circle cx="712" cy="76" r="60" fill="#BCD3F7" fill-opacity="0.35"/>
     </svg>
-    <div class="sheet-body">
+    <div class="sheet-body" style="gap:12px;">
       <div>
         <div class="ch-bar">
-          <span><strong>chapter 03</strong> &nbsp;|&nbsp; 경쟁 환경과 선행 특허</span>
+          <span><strong>03</strong> &nbsp;/&nbsp; 경쟁 환경과 선행 특허</span>
           <span class="ch-meta">유사 기업 &#183; 참고 사례 &#183; 특허 초록</span>
         </div>
-        <div class="ch-title">경쟁 환경과 선행 특허</div>
+        <div class="ch-title" style="font-size:24px;line-height:1.26;margin-top:4px;">${titleLinesHtml(m.pageHeadlines.landscape)}</div>
       </div>
 
       <!-- Stacked Card 1: Opaque Similar Companies -->
@@ -932,12 +945,13 @@ function buildLandscape(r, m) {
         <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.landscape, "blue", esc)}</div>
       </div>
     </div>
-    ${footerHtml(3)}
+    ${footerHtml(3, totalPages)}
   </section>`;
 }
 
-function buildActions(r, m) {
+function buildActions(r, m, totalPages = 6) {
   const planTasks = m.coreTasks || m.tasks;
+  const compact = planTasks.length >= 4 || m.risks.length >= 5;
   const dense = planTasks.length >= 6;
   const veryDense = planTasks.length >= 8;
 
@@ -947,24 +961,25 @@ function buildActions(r, m) {
           const tips = (r.market_tech_analysis?.risk_interpretations || [])
             .filter((h) => h.risk_type === x.risk_type)
             .slice(0, 1);
-          return `<div style="padding:${veryDense ? "7px 0" : "9px 0"};${idx > 0 ? "border-top:1px solid #EEF2F7;" : ""}">
+          const rowPad = veryDense ? "5px 0" : compact ? "6px 0" : "9px 0";
+          return `<div style="padding:${rowPad};${idx > 0 ? "border-top:1px solid #EEF2F7;" : ""}">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <strong style="font-size:12.4px;color:#22252A;">${esc(x.name)}</strong>
+              <strong style="font-size:${compact ? "12px" : "12.4px"};color:#22252A;">${esc(x.name)}</strong>
               ${statusBadgeHtml(x)}
             </div>
-            <div style="font-size:11.3px;color:#3A3F47;line-height:1.45;margin-top:4px;">${esc(x.display_fact || x.evidence_fact)}</div>
+            <div style="font-size:${compact ? "10.9px" : "11.3px"};color:#3A3F47;line-height:${compact ? "1.38" : "1.45"};margin-top:3px;">${esc(x.display_fact || x.evidence_fact)}</div>
             ${tips
               .map(
-                (h) => `<div class="pill-row">
+                (h) => `<div class="pill-row" style="margin-top:4px;font-size:${compact ? "10.6px" : "11px"};line-height:1.38;">
                   <span class="pill-outline pill-coral">주의</span>
-                  <span>${esc(excerpt(h.hypothesis_detail, 110))}</span>
+                  <span>${esc(h.hypothesis_detail)}</span>
                 </div>`,
               )
               .join("")}
             ${x.action
-              ? `<div class="pill-row">
+              ? `<div class="pill-row" style="margin-top:4px;font-size:${compact ? "10.6px" : "11px"};line-height:1.38;">
                   <span class="pill-outline pill-blue">실행 팁</span>
-                  <span>${esc(excerpt(x.action, 110))}</span>
+                  <span>${esc(x.action)}</span>
                 </div>`
               : ""}
           </div>`;
@@ -983,30 +998,31 @@ function buildActions(r, m) {
                 ? "chip-blue"
                 : "chip-soft";
           if (!t.suggestion && dense) {
-            return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#F4F7FC;border:1px solid #E4E9F2;border-radius:10px;padding:${veryDense ? "6px 12px" : "8px 12px"};">
+            return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#F4F7FC;border:1px solid #E4E9F2;border-radius:10px;padding:${veryDense ? "5px 11px" : "7px 11px"};">
               <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">
                 <span class="chip chip-dark" style="font-size:9.8px;padding:2px 7px;flex:none;">${String(i + 1).padStart(2, "0")}</span>
-                <span style="font-size:11.2px;font-weight:700;color:#22252A;line-height:1.3;">${esc(excerpt(t.title, 78))}</span>
+                <span style="font-size:11px;font-weight:700;color:#22252A;line-height:1.3;">${esc(t.title)}</span>
               </div>
               <span class="chip ${phaseCls}" style="font-size:9.8px;padding:2px 8px;flex:none;">${esc(t.phase)}</span>
             </div>`;
           }
-          return `<div class="wm-card-soft" style="padding:${dense ? "8px 12px" : "11px 14px"};border-radius:12px;">
+          const cardPad = dense ? "7px 11px" : compact ? "8px 12px" : "11px 14px";
+          return `<div class="wm-card-soft" style="padding:${cardPad};border-radius:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">
                 <span class="chip chip-dark" style="font-size:10px;padding:2px 8px;flex:none;">${String(i + 1).padStart(2, "0")}</span>
-                <strong style="font-size:11.8px;color:#22252A;">${esc(excerpt(t.title, 72))}</strong>
+                <strong style="font-size:${compact ? "11.3px" : "11.8px"};color:#22252A;">${esc(t.title)}</strong>
               </div>
               <span class="chip ${phaseCls}" style="font-size:10px;padding:2px 9px;flex:none;">${esc(t.phase)}</span>
             </div>
             ${t.suggestion
-              ? `<div class="pill-row" style="margin-top:5px;">
+              ? `<div class="pill-row" style="margin-top:4px;font-size:${compact ? "10.6px" : "11px"};line-height:1.38;">
                   <span class="pill-outline pill-blue">실행 팁</span>
-                  <span>${esc(excerpt(t.suggestion.method, 95))}</span>
+                  <span>${esc(t.suggestion.method)}</span>
                 </div>
-                <div class="pill-row" style="margin-top:3px;">
+                <div class="pill-row" style="margin-top:3px;font-size:${compact ? "10.6px" : "11px"};line-height:1.38;">
                   <span class="pill-outline pill-green">확인 포인트</span>
-                  <span>${esc(excerpt(t.suggestion.observe, 95))}</span>
+                  <span>${esc(t.suggestion.observe)}</span>
                 </div>`
               : ""}
           </div>`;
@@ -1016,61 +1032,69 @@ function buildActions(r, m) {
 
   return `
   <section class="a4-sheet">
-    <div class="sheet-body tight">
+    <div class="sheet-body tight" style="gap:${compact ? "8px" : "9px"};">
       <div>
         <div class="ch-bar coral">
-          <span><strong>chapter 04</strong> &nbsp;|&nbsp; 리스크와 실행 계획</span>
+          <span><strong>04</strong> &nbsp;/&nbsp; 리스크와 실행 계획</span>
           <span class="ch-meta">진단 현황 &#38; 핵심 실행 과제</span>
         </div>
-        <div class="ch-title" style="font-size:25px;">리스크와 실행 계획</div>
+        <div class="ch-title" style="font-size:22px;line-height:1.25;margin-top:3px;">${titleLinesHtml(m.pageHeadlines.risks)}</div>
       </div>
 
       <!-- Stacked Card 1: Opaque Risk Diagnosis -->
-      <div class="wm-card compact">
-        <div class="sec-head" style="margin-bottom:4px;"><span>리스크 진단</span></div>
+      <div class="wm-card compact" style="padding:${compact ? "11px 16px" : "14px 18px"};">
+        <div class="sec-head" style="margin-bottom:${compact ? "2px" : "4px"};"><span>리스크 진단</span></div>
         ${riskRows}
       </div>
 
       <!-- Stacked Card 2: Opaque Roadmap Cards -->
-      <div class="wm-card compact">
-        <div class="sec-head" style="margin-bottom:8px;">
+      <div class="wm-card compact" style="padding:${compact ? "11px 16px" : "14px 18px"};">
+        <div class="sec-head" style="margin-bottom:${compact ? "6px" : "8px"};">
           <span>실행 로드맵</span>
           ${m.programTaskCount > 0 ? `<span class="sec-note">지원사업 공고 검토 ${m.programTaskCount}건은 05장에 분리했습니다.</span>` : ""}
         </div>
-        <div style="display:flex;flex-direction:column;gap:${veryDense ? "5px" : "7px"};">
+        <div style="display:flex;flex-direction:column;gap:${veryDense || compact ? "5px" : "7px"};">
           ${taskCards}
         </div>
       </div>
 
-      <div class="wm-summary coral">
+      <div class="wm-summary coral" style="margin-bottom:${compact ? "10px" : "14px"};padding-top:${compact ? "11px" : "15px"};">
         <div class="wm-summary-title">리스크와 실행 계획 분석 요약</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.risks, "coral", esc)}</div>
+        <div class="wm-summary-text" style="font-size:${compact ? "12.8px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.risks, "coral", esc)}</div>
       </div>
     </div>
-    ${footerHtml(4)}
+    ${footerHtml(4, totalPages)}
   </section>`;
 }
 
-function buildResources(r, m) {
+function buildResources(r, m, totalPages = 6) {
   const stripes = ["#BCD3F7", "#C8F6B8", "#FF9270"];
   const badges = ["chip-blue", "chip-green", "chip-coral-soft"];
+  const fiveCards = m.programs.length >= 5;
   const cards = m.programs.length
     ? m.programs
         .slice(0, 5)
         .map((p, i) => {
           const copy = programCopy(p);
-          return `<div class="wm-card" style="padding:15px 18px;border-left:6px solid ${stripes[i % 3]};border-radius:16px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
+          const pad = fiveCards ? "11px 16px" : "15px 18px";
+          const headMb = fiveCards ? "5px" : "8px";
+          const gridGap = fiveCards ? "3px 10px" : "4px 10px";
+          const fontSize = fiveCards ? "11px" : "11.5px";
+          const lineH = fiveCards ? "1.38" : "1.48";
+          const sumLen = fiveCards ? 96 : 118;
+          const tgtLen = fiveCards ? 78 : 96;
+          return `<div class="wm-card" style="padding:${pad};border-left:6px solid ${stripes[i % 3]};border-radius:16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:${headMb};">
               <div style="display:flex;align-items:center;gap:9px;min-width:0;flex:1;">
                 <span class="chip ${badges[i % 3]}" style="flex:none;">${String(i + 1).padStart(2, "0")}</span>
-                <strong style="font-size:13.2px;color:#22252A;line-height:1.3;">${linkHtml(excerpt(p.title || "제목 미확인", 68), p.source_url)}</strong>
+                <strong style="font-size:${fiveCards ? "12.5px" : "13.2px"};color:#22252A;line-height:1.28;">${linkHtml(excerpt(p.title || "제목 미확인", 60), p.source_url)}</strong>
               </div>
-              <span class="chip chip-dark" style="font-size:10.5px;flex:none;">마감 ${esc(p.deadline || "미확인")}</span>
+              <span class="chip chip-dark" style="font-size:10.2px;flex:none;">마감 ${esc(p.deadline || "미확인")}</span>
             </div>
-            <div style="display:grid;grid-template-columns:68px 1fr;gap:4px 10px;font-size:11.5px;line-height:1.48;">
-              <strong style="color:#3D6CB9;">지원 내용</strong><span style="color:#3A3F47;">${esc(excerpt(copy.summary, 118))}</span>
-              <strong style="color:#2F7D3E;">추천 이유</strong><span style="color:#22252A;font-weight:700;">${esc(excerpt(copy.reason, 110))}</span>
-              <span style="color:#6E7582;">신청 대상</span><span style="color:#6E7582;">${esc(excerpt(copy.target, 96))}</span>
+            <div style="display:grid;grid-template-columns:68px 1fr;gap:${gridGap};font-size:${fontSize};line-height:${lineH};">
+              <strong style="color:#3D6CB9;">지원 내용</strong><span style="color:#3A3F47;">${esc(excerpt(copy.summary, sumLen))}</span>
+              <strong style="color:#2F7D3E;">추천 이유</strong><span style="color:#22252A;font-weight:700;">${esc(copy.reason)}</span>
+              <span style="color:#6E7582;">신청 대상</span><span style="color:#6E7582;">${esc(excerpt(copy.target, tgtLen))}</span>
             </div>
           </div>`;
         })
@@ -1079,30 +1103,217 @@ function buildResources(r, m) {
 
   return `
   <section class="a4-sheet">
-    <div class="sheet-body">
+    <div class="sheet-body" style="gap:${fiveCards ? "10px" : "12px"};padding-top:${fiveCards ? "28px" : "34px"};">
       <div>
         <div class="ch-bar green">
-          <span><strong>chapter 05</strong> &nbsp;|&nbsp; 추천 지원사업</span>
+          <span><strong>05</strong> &nbsp;/&nbsp; 추천 지원사업</span>
           <span class="ch-meta">분석일 기준 추천 순서</span>
         </div>
-        <div class="ch-title">추천 지원사업</div>
-        <div class="ch-sub" style="margin-top:3px;">공고명을 누르면 원문이 열리며, 신청 전 업종·지역·업력 자격 요건을 공식 공고문에서 확인하세요.</div>
+        <div class="ch-title" style="font-size:${fiveCards ? "22.5px" : "24px"};line-height:1.26;margin-top:4px;">${titleLinesHtml(m.pageHeadlines.programs)}</div>
+        <div class="ch-sub" style="margin-top:3px;font-size:${fiveCards ? "11.6px" : "12.5px"};">공고명을 누르면 원문이 열리며, 신청 전 업종·지역·업력 자격 요건을 공식 공고문에서 확인하세요.</div>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:12px;">
+      <div style="display:flex;flex-direction:column;gap:${fiveCards ? "8px" : "12px"};">
         ${cards}
       </div>
 
-      <div class="wm-summary green">
+      <div class="wm-summary green" style="margin-bottom:${fiveCards ? "12px" : "22px"};padding-top:${fiveCards ? "12px" : "15px"};">
         <div class="wm-summary-title">추천 지원사업 분석 요약</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.programs, "green", esc)}</div>
+        <div class="wm-summary-text" style="font-size:${fiveCards ? "13px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.programs, "green", esc)}</div>
       </div>
     </div>
-    ${footerHtml(5)}
+    ${footerHtml(5, totalPages)}
   </section>`;
 }
 
-function buildMethod(r, m) {
+function buildVersionReview(r, m, pageNo = 6, totalPages = 7) {
+  const vr = m.versionReview;
+  const kpiTotal = overallHeadlineValue(vr.overall);
+  const contribs = vr.contributions || [];
+  const versions = vr.versions || [];
+  const vCount = versions.length;
+  const isMulti = vCount >= 3;
+  const chainText = versionChainText(vr);
+  const omitText = omittedLabel(vr);
+  const legendItems = versionLegendItems(vr);
+
+  const kpiCards = [0, 1]
+    .map((idx) => {
+      const item = contribs[idx];
+      if (!item) {
+        if (idx === 0 && !contribs.length) {
+          return `<div class="wm-card compact" style="padding:16px 20px;">
+            <div style="font-size:11px;font-weight:700;color:#6E7582;">변동 영역</div>
+            <div style="font-size:28px;font-weight:700;color:#6E7582;line-height:1.15;margin-top:5px;">0개</div>
+            <div style="font-size:10.8px;color:#6E7582;margin-top:4px;">5개 영역 점수 유지</div>
+          </div>`;
+        }
+        return `<div class="wm-card compact" style="padding:16px 20px;">
+          <div style="font-size:11px;font-weight:700;color:#6E7582;">기타 영역</div>
+          <div style="font-size:28px;font-weight:700;color:#6E7582;line-height:1.15;margin-top:5px;">유지</div>
+          <div style="font-size:10.8px;color:#6E7582;margin-top:4px;">추가 점수 변동 없음</div>
+        </div>`;
+      }
+      const isDown = !item.newly_scored && item.weighted_delta < 0;
+      const chipCls = isDown ? "chip-coral-soft" : idx === 0 ? "chip-blue" : "chip-green";
+      const valColor = isDown ? "#C94D2C" : idx === 0 ? "#3D6CB9" : "#2F7D3E";
+      const valText = item.newly_scored
+        ? "+" + item.weighted_delta.toFixed(2)
+        : formatSigned(item.weighted_delta, 2);
+      return `<div class="wm-card compact" style="padding:16px 20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-size:11.5px;font-weight:700;color:#22252A;">${esc(item.label)}</span>
+          <span class="chip ${chipCls}" style="font-size:9.6px;padding:2px 8px;">비중 ${esc(item.weight)}%</span>
+        </div>
+        <div style="font-size:28px;font-weight:700;color:${valColor};line-height:1.15;margin-top:6px;letter-spacing:-0.02em;">${esc(valText)}</div>
+        <div style="font-size:10.8px;color:#6E7582;margin-top:4px;">${esc(formatContributionMeta(item))}</div>
+      </div>`;
+    })
+    .join("");
+
+  const totalColor =
+    kpiTotal.tone === "up"
+      ? "#C8F6B8"
+      : kpiTotal.tone === "down"
+        ? "#FF9270"
+        : "#FFFFFF";
+  const metaParts = [isMulti ? `v${vr.prev_version_no}→v${vr.curr_version_no} ${kpiTotal.meta}` : kpiTotal.meta];
+  if (isMulti && isFiniteNum(vr.overall?.immediate_score_delta)) {
+    metaParts.push(`직전 v${vr.immediate_prev_version_no} 대비 ${formatSignedInt(vr.overall.immediate_score_delta)}`);
+  }
+  if (vr.other_changed_count > 0) {
+    metaParts.push(`외 ${vr.other_changed_count}개 영역 포함`);
+  }
+
+  const totalCard = `<div class="wm-card-dark" style="padding:16px 20px;">
+    <div style="font-size:11.5px;font-weight:700;color:#FF9270;">${isMulti ? "누적 가중합 변화" : "가중합 변화"}</div>
+    <div style="font-size:${kpiTotal.value.length > 8 ? "22px" : "28px"};font-weight:700;color:${totalColor};line-height:1.15;margin-top:6px;letter-spacing:-0.02em;">${esc(kpiTotal.value)}</div>
+    <div style="font-size:10.4px;color:#E5E7EB;margin-top:4px;line-height:1.35;">${esc(metaParts.filter(Boolean).join(" · "))}</div>
+  </div>`;
+
+  const colWidths =
+    vCount === 2
+      ? ["24%", "38%", "38%"]
+      : vCount === 3
+        ? ["20%", "26%", "27%", "27%"]
+        : ["17%", "20%", "21%", "21%", "21%"];
+  const cellFont = vCount >= 4 ? "10.3px" : "11.2px";
+
+  const headCols = versions
+    .map((v, i) => {
+      const leg = legendItems[i];
+      const dot = leg
+        ? `<span style="display:inline-block;width:8.5px;height:8.5px;border-radius:999px;background-color:${leg.color};border:1.4px solid ${leg.stroke};margin-right:5px;vertical-align:-1px;"></span>`
+        : "";
+      return `<th style="width:${colWidths[i + 1] || "21%"};">${dot}v${esc(v.version_no)}</th>`;
+    })
+    .join("");
+
+  const inputRows = (vr.input_changes || [])
+    .slice(0, 5)
+    .map((item) => {
+      const vals = item.values || [item.before, item.after];
+      const cells = vals
+        .map((val, i) => {
+          const changed = i > 0 && val !== vals[i - 1];
+          const isLast = i === vals.length - 1;
+          const leg = legendItems[i];
+          const style = changed && leg
+            ? `font-weight:700;color:${leg.ink};background-color:${leg.tintBg};`
+            : i === 0
+              ? "color:#6E7582;"
+              : "color:#3A3F47;";
+          const pill =
+            !item.changed && isLast
+              ? `<span class="chip chip-soft" style="font-size:9px;padding:1px 6px;">유지</span>`
+              : "";
+          return `<td style="${style}font-size:${cellFont};">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span>${esc(val)}</span>${pill}
+            </div>
+          </td>`;
+        })
+        .join("");
+      return `<tr>
+        <td style="font-weight:700;color:#22252A;font-size:${cellFont};">${esc(item.label)}</td>
+        ${cells}
+      </tr>`;
+    })
+    .join("");
+
+  const inputTable = inputRows
+    ? `<div class="wm-card flush">
+        <table class="wm-table">
+          <thead>
+            <tr>
+              <th style="width:${colWidths[0]};">변경한 입력</th>
+              ${headCols}
+            </tr>
+          </thead>
+          <tbody>${inputRows}</tbody>
+        </table>
+      </div>
+      ${vr.omitted_count > 0 ? `<div class="sec-note" style="margin-top:-6px;">${esc(omitText)} · 최근 ${vCount}개 버전의 점수 및 입력 변화를 표시했습니다.</div>` : ""}`
+    : "";
+
+  const legendHtml = legendItems
+    .map(
+      (leg) =>
+        `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background-color:${leg.color};border:1.5px solid ${leg.stroke};"></span>${esc(leg.label)}</span>`,
+    )
+    .join("");
+
+  const noteBlock = vr.unchanged_note?.body
+    ? `<div class="wm-summary blue">
+        <div class="wm-summary-title">${esc(vr.unchanged_note.title || "아직 바뀌지 않은 부분")}</div>
+        <div class="wm-summary-text">${renderHighlightedHtml(vr.unchanged_note.body, "blue", esc)}</div>
+      </div>`
+    : "";
+
+  const rightMeta =
+    vr.omitted_count > 0
+      ? `<span class="chip chip-blue" style="background-color:#FFFFFF;border:1px solid #C6D8F4;color:#1F3A66;font-size:10px;position:relative;top:10px;">${esc(omitText)} · 최근 ${vCount}개 버전</span>`
+      : `<span class="ch-meta">${esc(chainText)} ${isMulti ? "누적 변화" : "비교"}</span>`;
+
+  const headlineHtml = titleLinesHtml(vr.headline);
+
+  return `
+  <section class="a4-sheet">
+    <div class="sheet-body tight" style="gap:14px;">
+      <div>
+        <div class="ch-bar">
+          <span><strong>06</strong> &nbsp;/&nbsp; 버전 변화 리뷰</span>
+          ${rightMeta}
+        </div>
+        <div class="ch-title" style="font-size:24px;line-height:1.26;margin-top:4px;">${headlineHtml}</div>
+        <div class="ch-sub" style="margin-top:5px;font-size:11.8px;">${esc(vr.subcopy)}</div>
+      </div>
+
+      <div class="wm-card compact" style="padding:15px 18px;">
+        <div class="sec-head" style="margin-bottom:8px;">
+          <span>영역별 변화</span>
+          <span style="display:inline-flex;align-items:center;gap:12px;font-size:10.6px;color:#3A3F47;">
+            ${legendHtml}
+            <span style="color:#6E7582;">단위 점</span>
+          </span>
+        </div>
+        ${buildDumbbellSvg(vr, { width: 660, rowHeight: 45, padTop: 30, padBottom: 12 })}
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+        ${kpiCards}
+        ${totalCard}
+      </div>
+
+      ${inputTable}
+
+      ${noteBlock}
+    </div>
+    ${footerHtml(pageNo, totalPages)}
+  </section>`;
+}
+
+function buildMethod(r, m, pageNo = 6, totalPages = 6) {
   const values = m.scores.map((s) => `${s.value} × ${s.weight}%`).join(" + ");
   const review = r.patent_review_summary;
   const scopeBullets = [
@@ -1140,13 +1351,13 @@ function buildMethod(r, m) {
 
   return `
   <section class="a4-sheet">
-    <div class="sheet-body tight">
+    <div class="sheet-body tight" style="gap:12px;">
       <div>
         <div class="ch-bar">
-          <span><strong>appendix</strong> &nbsp;|&nbsp; 평가 방법과 자료 출처</span>
+          <span><strong>${String(pageNo).padStart(2, "0")}</strong> &nbsp;/&nbsp; 평가 방법과 자료 출처</span>
           <span class="ch-meta">산출 기준 &#183; 조사 범위 &#183; 근거 요약</span>
         </div>
-        <div class="ch-title" style="font-size:25px;">평가 방법과 자료 출처</div>
+        <div class="ch-title" style="font-size:24px;line-height:1.26;margin-top:4px;">${titleLinesHtml(m.pageHeadlines.method)}</div>
       </div>
 
       <!-- Stacked Card 1: Opaque Score Evidence Table -->
@@ -1201,18 +1412,24 @@ function buildMethod(r, m) {
         <div class="wm-summary-text">${renderHighlightedHtml(m.pendingExplain, "blue", esc)}</div>
       </div>
     </div>
-    ${footerHtml(6)}
+    ${footerHtml(pageNo, totalPages)}
   </section>`;
 }
 
 export function buildPdfSheets(r, m, logoSvg) {
-  return [
+  const hasReview = Boolean(m.versionReview);
+  const totalPages = hasReview ? 7 : 6;
+  const sheets = [
     buildCover(r, m, logoSvg),
-    buildOverview(r, m),
-    buildMarket(r, m),
-    buildLandscape(r, m),
-    buildActions(r, m),
-    buildResources(r, m),
-    buildMethod(r, m),
+    buildOverview(r, m, totalPages),
+    buildMarket(r, m, totalPages),
+    buildLandscape(r, m, totalPages),
+    buildActions(r, m, totalPages),
+    buildResources(r, m, totalPages),
   ];
+  if (hasReview) {
+    sheets.push(buildVersionReview(r, m, 6, totalPages));
+  }
+  sheets.push(buildMethod(r, m, hasReview ? 7 : 6, totalPages));
+  return sheets;
 }

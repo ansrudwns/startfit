@@ -11,8 +11,10 @@ import ReportPrograms from "../components/ReportPrograms.vue";
 import { reportDate, reportState, riskNames } from "../data/report";
 import { useAuthStore } from "../stores/auth";
 import ReportBrief from "../report/ReportBrief.vue";
+import ReportVersionReview from "../report/ReportVersionReview.vue";
 import { reportModel, scoring, evidenceText } from "../report/model";
 import { highlightParts } from "../report/highlight.js";
+import { splitHeadlineTwoLines } from "../report/versionReview.js";
 const route = useRoute();
 const auth = useAuthStore();
 const { isPreview } = usePreview();
@@ -27,6 +29,13 @@ const risksSumHl = computed(() =>
   highlightParts(model.value?.pageSummaries?.risks),
 );
 const pendingHl = computed(() => highlightParts(model.value?.pendingExplain));
+const riskLines = computed(() =>
+  splitHeadlineTwoLines(model.value?.pageHeadlines?.risks || "리스크와 실행 계획"),
+);
+const methodLines = computed(() =>
+  splitHeadlineTwoLines(model.value?.pageHeadlines?.method || "평가 방법과 자료 출처"),
+);
+const methodNumber = computed(() => (model.value?.versionReview ? "07" : "06"));
 const ready = computed(
   () =>
     report.value?.status === "COMPLETED" &&
@@ -110,7 +119,12 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
         <ReportBrief :key="report.id" :report="report" :model="model" />
         <ReportEvidence :report="report" :model="model" />
         <section id="risks" class="panel detail-panel">
-          <h2>04 리스크 진단</h2>
+          <span class="section-eyebrow coral">04 / 리스크와 실행 계획</span>
+          <h2>
+            <template v-for="(line, i) in riskLines" :key="i">
+              <br v-if="i > 0" />{{ line }}
+            </template>
+          </h2>
           <p
             v-if="!report.result_available || !report.risk_assessments?.length"
           >
@@ -208,12 +222,22 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
         <ReportPrograms
           id="programs"
           :conclusion="model.pageSummaries.programs"
+          :headline="model.pageHeadlines.programs"
           v-if="report.result_available"
           :key="report.id"
           :report="report"
         />
+        <ReportVersionReview
+          v-if="model.versionReview"
+          :review="model.versionReview"
+        />
         <section class="panel detail-panel" id="scores">
-          <h2>평가 방법과 자료 출처</h2>
+          <span class="section-eyebrow">{{ methodNumber }} / 평가 방법과 자료 출처</span>
+          <h2>
+            <template v-for="(line, i) in methodLines" :key="i">
+              <br v-if="i > 0" />{{ line }}
+            </template>
+          </h2>
           <h3>영역별 평가 근거</h3>
           <dl class="detail-list">
             <div
@@ -498,9 +522,23 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
 }
 .results :deep(.detail-panel h2) {
   font-size: 24px;
+  line-height: 1.3;
   margin-bottom: 18px;
   font-weight: 750;
   color: #22252a;
+}
+.results :deep(.section-eyebrow) {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: #3d6cb9;
+  margin-bottom: 6px;
+}
+.results :deep(.section-eyebrow.coral) {
+  color: #c94d2c;
+}
+.results :deep(.section-eyebrow.green) {
+  color: #2f7d3e;
 }
 .results :deep(.detail-panel p) {
   margin: 10px 0;

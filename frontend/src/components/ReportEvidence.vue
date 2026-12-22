@@ -3,7 +3,14 @@ import { computed } from "vue";
 import ReportSource from "./ReportSource.vue";
 import { reportCompanies, similarity } from "../data/companies";
 import { highlightParts } from "../report/highlight.js";
+import { splitHeadlineTwoLines } from "../report/versionReview.js";
 const props = defineProps({ report: Object, model: Object });
+const marketLines = computed(() =>
+  splitHeadlineTwoLines(props.model.pageHeadlines?.market || "시장과 고객"),
+);
+const landscapeLines = computed(() =>
+  splitHeadlineTwoLines(props.model.pageHeadlines?.landscape || "경쟁 환경과 선행 특허"),
+);
 const bmSummaryHl = computed(() => highlightParts(props.model.bmSummary));
 const marketSumHl = computed(() =>
   highlightParts(props.model.pageSummaries.market),
@@ -40,7 +47,12 @@ const statusLabels = {
 </script>
 <template>
   <section id="market" class="panel detail-panel">
-    <h2>02 시장과 고객</h2>
+    <span class="section-eyebrow">02 / 시장과 고객</span>
+    <h2>
+      <template v-for="(line, i) in marketLines" :key="i">
+        <br v-if="i > 0" />{{ line }}
+      </template>
+    </h2>
     <dl class="detail-list bm-list">
       <div v-for="row in bmRows" :key="row.key">
         <dt>{{ row.label }}</dt>
@@ -110,7 +122,12 @@ const statusLabels = {
   </section>
 
   <section id="landscape" class="panel detail-panel">
-    <h2>03 경쟁 환경과 선행 특허</h2>
+    <span class="section-eyebrow">03 / 경쟁 환경과 선행 특허</span>
+    <h2>
+      <template v-for="(line, i) in landscapeLines" :key="i">
+        <br v-if="i > 0" />{{ line }}
+      </template>
+    </h2>
     <h3>유사 기업</h3>
     <p v-if="snapshot.company_search_summary?.scored_count">
       비교 대상

@@ -5,14 +5,19 @@ import ReportSource from "./ReportSource.vue";
 import IdeaSkeleton from "./IdeaSkeleton.vue";
 import { programCopy } from "../report/reading.js";
 import { highlightParts } from "../report/highlight.js";
+import { splitHeadlineTwoLines } from "../report/versionReview.js";
 import { riskNames } from "../data/report";
 
 const props = defineProps({
   report: Object,
   conclusion: String,
+  headline: String,
   busy: Boolean,
   initialProgram: String,
 });
+const headlineLines = computed(() =>
+  splitHeadlineTwoLines(props.headline || "추천 지원사업"),
+);
 const conclusionHl = computed(() => highlightParts(props.conclusion));
 const periods = {
   OPEN: "접수 중",
@@ -77,7 +82,12 @@ async function select(id) {
 </script>
 <template>
   <section class="panel detail-panel">
-    <h2>05 추천 지원사업</h2>
+    <span class="section-eyebrow green">05 / 추천 지원사업</span>
+    <h2>
+      <template v-for="(line, i) in headlineLines" :key="i">
+        <br v-if="i > 0" />{{ line }}
+      </template>
+    </h2>
     <p class="small muted">
       분석 당시의 접수 상태예요. 신청 전 최신 공고에서 자격과 일정을 확인해
       주세요.

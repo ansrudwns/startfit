@@ -358,6 +358,155 @@ export function pendingExplanation(r, m) {
   );
 }
 
+function hasBatchim(word) {
+  const text = String(word || "").trim();
+  if (!text) return false;
+  const code = text.charCodeAt(text.length - 1);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+  return false;
+}
+
+function josa(word, withBatchim, withoutBatchim) {
+  return hasBatchim(word) ? withBatchim : withoutBatchim;
+}
+
+function trimScore(v) {
+  const rounded = Number(Number(v).toFixed(2));
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+const shortCriterion = (label) =>
+  String(label || "").replace(" 구체성", "").replace(" 준비도", "");
+
+function buildPageHeadlines(r, m, { focus, related, pending, firstRatio, lastRatio }) {
+  const scored = (m.scores || []).filter((s) => Number.isFinite(s.value));
+  const pendingScores = (m.scores || []).filter((s) => s.value == null);
+
+  // 01 종합 요약
+  let overview;
+  if (r.overall_score == null) {
+    const names = pendingScores.map((s) => shortCriterion(s.label)).slice(0, 2).join("·");
+    overview = names
+      ? names + " 근거를 채우면 종합점수가 산출됩니다."
+      : "핵심 검증 근거를 채우면 종합점수가 산출됩니다.";
+  } else if (scored.length) {
+    const max = Math.max(...scored.map((s) => s.value));
+    const min = Math.min(...scored.map((s) => s.value));
+    const best = shortCriterion(scored.find((s) => s.value === max)?.label);
+    const weak = shortCriterion(scored.find((s) => s.value === min)?.label);
+    if (max === min && max >= 75) {
+      overview = "5개 영역이 모두 " + max + "점으로 고르게 준비됐습니다.";
+    } else if (max >= 75 && min < max) {
+      overview = best + josa(best, "은", "는") + " 갖춰졌지만, " + weak + " 보완이 먼저입니다.";
+    } else {
+      overview = "현재 종합점수는 " + r.overall_score + "점으로, " + weak + " 검증부터 시작해야 합니다.";
+    }
+  } else {
+    overview = "현재 종합점수는 " + r.overall_score + "점입니다.";
+  }
+
+  // 02 시장과 고객
+  const marketScore = m.scores?.[0]?.value ?? null;
+  const bmScore = m.scores?.[3]?.value ?? null;
+  const rising = m.series.length >= 2 && Number.isFinite(firstRatio) && Number.isFinite(lastRatio) && lastRatio > firstRatio;
+  const falling = m.series.length >= 2 && Number.isFinite(firstRatio) && Number.isFinite(lastRatio) && lastRatio < firstRatio;
+  let market;
+  if (marketScore == null) {
+    market = "검색 추이는 참고용이며, 첫 고객에게 직접 물어보는 것이 먼저입니다.";
+  } else if (rising && bmScore != null && bmScore >= 100) {
+    market = "검색 관심도는 올라가고 있고, 이제 반복 이용 확인이 남았습니다.";
+  } else if (rising && (bmScore == null || bmScore < 100)) {
+    market = "검색 관심도는 올라가고 있지만, 실제 가격 검증이 먼저입니다.";
+  } else if (falling) {
+    market = "검색 관심도가 주춤해 첫 고객의 실제 수요 확인이 중요합니다.";
+  } else if (marketScore >= 75) {
+    market = "초기 고객 반응은 확인했고, 이제 꾸준한 재구매를 볼 차례입니다.";
+  } else {
+    market = "아이디어 구조는 잡혔지만, 첫 고객의 실제 결제 반응이 필요합니다.";
+  }
+
+  // 03 경쟁 환경과 선행 특허
+  const compCount = m.companies.length;
+  let landscape;
+  if (pending > 0) {
+    landscape = "특허 후보 " + pending + "건의 검토가 남아 차별성 판단을 보류했습니다.";
+  } else if (compCount > 0 && related != null && related > 0) {
+    landscape = "유사 기업 " + compCount + "곳과 관련 특허 " + related + "건이 있어 차별화가 핵심입니다.";
+  } else if (compCount > 0 && related === 0) {
+    landscape = "유사 기업 " + compCount + "곳은 있지만, 겹치는 핵심 특허는 없었습니다.";
+  } else if (compCount === 0 && related != null && related > 0) {
+    landscape = "직접 겹치는 기업은 적지만, 관련 특허 " + related + "건은 피해 가야 합니다.";
+  } else if (compCount === 0 && related === 0) {
+    landscape = "직접 겹치는 기업과 특허는 적어, 기존 일상 대안과 비교해 보세요.";
+  } else {
+    landscape = "비교 기업과 선행 특허를 함께 보고 차별 포인트를 좁혀야 합니다.";
+  }
+
+  // 04 리스크와 실행 계획
+  const highCount = m.risks.filter((x) => x.status === "CONFIRMED_GAP" && x.severity === "HIGH").length;
+  const medCount = m.risks.filter((x) => x.status === "CONFIRMED_GAP" && x.severity === "MEDIUM").length;
+  const lowCount = m.risks.filter((x) => x.status === "CONFIRMED_GAP" && x.severity === "LOW").length;
+  const reviewCount = m.risks.filter((x) => x.status !== "NO_GAP_FOUND" && x.status !== "CONFIRMED_GAP").length;
+  const focusName = focus?.name || "핵심 과제";
+  let risks;
+  if (highCount > 0) {
+    risks = "고위험 리스크 " + highCount + "건이 있어 " + focusName + "부터 풀어야 합니다.";
+  } else if (medCount > 0) {
+    risks = "중간 리스크 " + medCount + "건이 확인돼 " + focusName + "부터 작게 검증해야 합니다.";
+  } else if (lowCount > 0) {
+    risks = "큰 위험은 줄었고, 남은 " + lowCount + "개 항목을 현장 실험으로 채울 단계입니다.";
+  } else if (reviewCount > 0) {
+    risks = "확인이 필요한 항목 " + reviewCount + "건의 근거부터 채워야 합니다.";
+  } else {
+    risks = "확인된 주요 리스크는 없고, 이제 현장 실행에 집중할 차례입니다.";
+  }
+
+  // 05 추천 지원사업
+  const progCount = m.programs.length;
+  const checked = r.program_discovery_summary?.checked_count;
+  const recommended = r.program_discovery_summary?.recommended_count;
+  let programs;
+  if (progCount > 0) {
+    programs = "지금 단계에 맞는 지원사업 " + progCount + "건을 추렸으니 조건부터 확인해 보세요.";
+  } else if (r.program_discovery_summary?.status === "NOT_REQUESTED") {
+    programs = "지원사업 추천은 건너뛰어, 필요할 때 새 버전에서 켤 수 있습니다.";
+  } else if (checked > 0 && recommended === 0) {
+    programs = "공고 " + checked + "건을 검토했지만 지금 조건에 맞는 모집 공고는 없었습니다.";
+  } else {
+    programs = "현재 추천된 지원사업이 없어 웹에서 조건과 요청 상태를 확인해 보세요.";
+  }
+
+  // 06/07 평가 방법과 자료 출처
+  let method;
+  if (r.overall_score == null) {
+    method = pendingScores.length
+      ? "필수 근거가 비어 있는 " + pendingScores.length + "개 영역 때문에 종합점수를 보류했습니다."
+      : "필수 근거가 일부 비어 있어 종합점수 산출을 보류했습니다.";
+  } else if (scored.length) {
+    const withLost = scored.map((s) => ({
+      label: s.label,
+      lost: Number((((100 - s.value) * s.weight) / 100).toFixed(2)),
+    }));
+    const maxLost = Math.max(...withLost.map((x) => x.lost));
+    if (maxLost === 0) {
+      method = "5개 평가 영역 모두 만점으로 종합점수는 100점입니다.";
+    } else {
+      const top = withLost.filter((x) => x.lost === maxLost);
+      if (top.length >= 2) {
+        const a = top[0].label;
+        const b = top[1].label;
+        method = a + josa(a, "과", "와") + " " + b + "에서 각각 " + trimScore(maxLost) + "점의 격차가 생겼습니다.";
+      } else {
+        method = top[0].label + "에서 " + trimScore(maxLost) + "점의 격차가 생겨 종합점수는 " + r.overall_score + "점입니다.";
+      }
+    }
+  } else {
+    method = "평가 비중과 자료 출처를 바탕으로 점수를 산출했습니다.";
+  }
+
+  return { overview, market, landscape, risks, programs, method };
+}
+
 export function reading(r, m) {
   const displayIdea = { ...m.idea };
   const fields = ["solution_summary", "problem_statement", "core_technology"];
@@ -529,6 +678,13 @@ export function reading(r, m) {
     ...s,
     friendlyProof: friendlyEvidence(s, r, m),
   }));
+  const pageHeadlines = buildPageHeadlines(r, m, {
+    focus,
+    related,
+    pending,
+    firstRatio,
+    lastRatio,
+  });
   return {
     displayIdea,
     hasExtract,
@@ -545,6 +701,7 @@ export function reading(r, m) {
     bmMetrics,
     bmSummary,
     pageSummaries,
+    pageHeadlines,
     pendingExplain,
     friendlyScores,
     firstCriteria: m.tasks[0]?.completion_conditions?.join(" · "),

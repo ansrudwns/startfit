@@ -1,6 +1,7 @@
 import { friendlyFact, reading, riskAction } from "./reading.js";
 import { riskNames, reportDate } from "../data/report.js";
 import { reportCompanies } from "../data/companies.js";
+import { normalizeVersionReview } from "./versionReview.js";
 
 export const criteria = [
   ["market", "시장성", 25],
@@ -135,6 +136,7 @@ export function reportModel(r, authorNickname = "") {
     ? tasks.length - coreTasks.length
     : 0;
   const model = {
+    versionReview: normalizeVersionReview(r),
     summaryLabel:
       summaryStatus === "ok"
         ? "분석 요약"

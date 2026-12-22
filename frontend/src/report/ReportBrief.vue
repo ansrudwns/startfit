@@ -4,7 +4,11 @@ import logo from "./f3.svg";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
 import { highlightParts } from "./highlight.js";
 import { scoreHeadline, radarGeometry } from "./scoreVisual.js";
+import { splitHeadlineTwoLines } from "./versionReview.js";
 const props = defineProps({ report: Object, model: Object });
+const overviewLines = computed(() =>
+  splitHeadlineTwoLines(props.model.pageHeadlines?.overview || props.model.title),
+);
 const busy = ref(false),
   failed = ref(false);
 let active = true;
@@ -128,6 +132,8 @@ async function download() {
         ><a @click="jump" href="#risks">리스크·실행</a
         ><a v-if="report.result_available" @click="jump" href="#programs"
           >지원사업</a
+        ><a v-if="model.versionReview" @click="jump" href="#version-review"
+          >버전 변화</a
         ><a @click="jump" href="#scores">평가 방법</a>
       </div>
       <button :disabled="busy" @click="download">
@@ -146,12 +152,16 @@ async function download() {
     <p role="status" v-for="flag in model.flags" :key="flag">{{ flag }}</p>
     <div class="report-intro">
       <div>
-        <b class="eyebrow">●　창업전략가이드 · 사업화 가능성 진단 보고서</b>
-        <h1>{{ model.title }}</h1>
+        <b class="eyebrow">01 / 종합 요약</b>
+        <h1>
+          <template v-for="(line, i) in overviewLines" :key="i">
+            <br v-if="i > 0" />{{ line }}
+          </template>
+        </h1>
         <p>{{ model.lead }}</p>
         <small
           ><span class="hl-green">{{ model.authorNickname }}</span
-          >님 · {{ model.date }}　 /　 평가 보고서 · v{{
+          >님 · {{ model.title }} · {{ model.date }}　 /　 평가 보고서 · v{{
             report.version_no
           }}</small
         >

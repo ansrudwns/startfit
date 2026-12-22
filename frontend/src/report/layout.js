@@ -3,6 +3,19 @@ import { sourceUrl } from "../data/report.js";
 import { similarity } from "../data/companies.js";
 import { excerpt, programCopy } from "./reading.js";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
+import { buildCoverLeafArtSvg } from "./coverArt.js";
+import {
+  dumbbellGeometry,
+  formatContributionMeta,
+  formatSigned,
+  formatSignedInt,
+  isFiniteNum,
+  omittedLabel,
+  overallHeadlineValue,
+  splitHeadlineTwoLines,
+  versionChainText,
+  versionLegendItems,
+} from "./versionReview.js";
 
 // User-specified 5-color palette + Waymark contrast anchors
 const CORAL = "#FF9270";
@@ -304,19 +317,8 @@ function pageBackground(currentPage) {
 }
 
 function coverGraphicSvg() {
-  // Waymark p.1 overlapping geometric circles & architectural rings in exact 5-color palette
-  return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 510 380">' +
-    '<circle cx="265" cy="95" r="72" fill="#C8F6B8" fill-opacity="0.88"/>' +
-    '<circle cx="332" cy="24" r="9" fill="#C8F6B8" fill-opacity="0.6"/>' +
-    '<circle cx="146" cy="212" r="102" fill="none" stroke="#BCD3F7" stroke-width="8"/>' +
-    '<circle cx="152" cy="306" r="54" fill="#EBF1FC"/>' +
-    '<circle cx="152" cy="306" r="44" fill="none" stroke="#BCD3F7" stroke-width="7"/>' +
-    '<circle cx="338" cy="222" r="148" fill="none" stroke="#9AA2AE" stroke-width="1.3"/>' +
-    '<circle cx="395" cy="390" r="130" fill="none" stroke="#D8DDE5" stroke-width="3"/>' +
-    '<circle cx="418" cy="82" r="21" fill="#FF9270"/>' +
-    "</svg>"
-  );
+  // Signature leaf motif echoing StartFit logo's `i` dot in exact 5-color palette
+  return buildCoverLeafArtSvg(510, 380);
 }
 
 function cover(r, m, logo) {
@@ -548,20 +550,35 @@ function deltaChip(label, delta, color) {
   };
 }
 
+function koreanSectionHeader(label, headline, color = BLUE_INK) {
+  return [
+    { ...eyebrow(label, color), margin: [0, 0, 0, 4], pageBreak: "before" },
+    {
+      text: splitHeadlineTwoLines(headline).join("\n"),
+      bold: true,
+      fontSize: 17.5,
+      color: INK,
+      lineHeight: 1.26,
+      margin: [0, 0, 0, 8],
+    },
+  ];
+}
+
 function overview(r, m) {
   const pos = m.positioning;
   const fid = m.fidelity;
   return [
     { text: "", pageBreak: "before" },
-    eyebrow("chapter 01   |   종합 요약", BLUE_INK),
+    eyebrow("01 / 종합 요약", BLUE_INK),
     {
-      text: m.title,
+      text: splitHeadlineTwoLines(m.pageHeadlines.overview).join("\n"),
       bold: true,
-      fontSize: m.title.length > 42 ? 16 : 20,
+      fontSize: 17.5,
       color: INK,
+      lineHeight: 1.26,
       margin: [0, 4, 0, 4],
     },
-    line(m.lead, { fontSize: 9.0, color: TEXT }),
+    line((m.authorNickname || "예비창업자") + "님의 ‘" + m.title + "’ · " + m.lead, { fontSize: 8.8, color: TEXT }),
     note(
       (m.authorNickname || "예비창업자") +
         "님  ·  " +
@@ -694,7 +711,7 @@ function overview(r, m) {
             whiteCard(
               [
                 { text: "지금 바로 해볼 일", bold: true, fontSize: 8.5, color: CORAL, margin: [0, 0, 0, 4] },
-                { text: excerpt(m.focusTitle, 44), bold: true, fontSize: 10.5, color: WHITE, lineHeight: 1.3, margin: [0, 0, 0, 4] },
+                { text: m.focusTitle, bold: true, fontSize: 10.5, color: WHITE, lineHeight: 1.3, margin: [0, 0, 0, 4] },
                 { text: m.focusNext, fontSize: 8.5, color: "#E5E7EB", lineHeight: 1.4 },
               ],
               { fill: DARK_CARD, borderColor: DARK_CARD, borderWidth: 0, padX: 13, padY: 12 },
@@ -823,7 +840,7 @@ function market(r, m) {
     });
   }
   return [
-    section("02", "시장과 고객"),
+    ...koreanSectionHeader("02 / 시장과 고객", m.pageHeadlines.market, BLUE_INK),
     whiteCard(
       [
         {
@@ -905,7 +922,7 @@ function landscape(r, m) {
     '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   return [
-    section("03", "경쟁 환경과 선행 특허"),
+    ...koreanSectionHeader("03 / 경쟁 환경과 선행 특허", m.pageHeadlines.landscape, BLUE_INK),
     heading("유사 기업"),
     ...(m.companies.length
       ? [
@@ -991,7 +1008,7 @@ function landscape(r, m) {
 function actions(r, m) {
   const planTasks = m.coreTasks || m.tasks;
   return [
-    section("04", "리스크와 실행 계획"),
+    ...koreanSectionHeader("04 / 리스크와 실행 계획", m.pageHeadlines.risks, CORAL_INK),
     ...(m.risks.length
       ? [
           table(
@@ -1062,7 +1079,7 @@ function resources(r, m) {
     [CORAL_SOFT, CORAL_SOFT_INK],
   ];
   return [
-    section("05", "추천 지원사업"),
+    ...koreanSectionHeader("05 / 추천 지원사업", m.pageHeadlines.programs, GREEN_INK),
     note("분석일 기준 추천 순서입니다. 공고명을 누르면 원문이 열리며, 신청 전 업종·지역·업력 조건을 확인하세요."),
     ...m.programs.map((p, i) => {
       const copy = programCopy(p);
@@ -1110,7 +1127,7 @@ function resources(r, m) {
                   {
                     columns: [
                       { width: 46, text: "추천 이유", bold: true, fontSize: 8.0, color: GREEN_INK },
-                      { width: "*", text: excerpt(copy.reason, 118), bold: true, fontSize: 8.2, color: INK, lineHeight: 1.24 },
+                      { width: "*", text: copy.reason, bold: true, fontSize: 8.2, color: INK, lineHeight: 1.24 },
                     ],
                     margin: [2, 0.8, 0, 1.5],
                   },
@@ -1142,9 +1159,273 @@ function resources(r, m) {
   ];
 }
 
+function dumbbellCanvas(vr) {
+  const trackW = 290;
+  const srcW = 660;
+  const geo = dumbbellGeometry(vr, { width: srcW, rowHeight: 24, padTop: 10, padBottom: 10 });
+  const plotW = geo.plotRight - geo.plotLeft;
+  const mapX = (x) => ((x - geo.plotLeft) / plotW) * trackW;
+
+  const tickRow = {
+    columns: [
+      { width: 88, text: "" },
+      {
+        width: trackW,
+        stack: [
+          {
+            columns: [0, 25, 50, 75, 100].map((t, i) => ({
+              width: i === 4 ? "auto" : trackW / 4,
+              text: String(t),
+              fontSize: 7.2,
+              color: MUTED,
+              alignment: "left",
+            })),
+          },
+        ],
+      },
+      { width: "*", text: "" },
+    ],
+    margin: [0, 0, 0, 3],
+  };
+
+  const rows = geo.rows.map((row) => {
+    const shapes = [0, 25, 50, 75, 100].map((t) => ({
+      type: "line",
+      x1: (t / 100) * trackW,
+      x2: (t / 100) * trackW,
+      y1: 0,
+      y2: 20,
+      lineWidth: 0.6,
+      lineColor: "#DCE4F0",
+    }));
+    if (row.hasPending) {
+      shapes.push({
+        type: "line",
+        x1: 0,
+        x2: trackW,
+        y1: 10,
+        y2: 10,
+        lineWidth: 0.8,
+        lineColor: "#CBD5E1",
+        dash: { length: 3, space: 3 },
+      });
+    }
+    for (const seg of row.segments) {
+      const yOff = seg.y - row.y;
+      shapes.push({
+        type: "line",
+        x1: mapX(seg.x1),
+        x2: mapX(seg.x2),
+        y1: 10 + yOff * 0.7,
+        y2: 10 + yOff * 0.7,
+        lineWidth: 2.0,
+        lineColor: seg.color,
+      });
+    }
+    for (const dot of row.dots) {
+      const rad = Math.max(2.6, dot.r * 0.62);
+      shapes.push({
+        type: "ellipse",
+        x: mapX(dot.cx),
+        y: 10,
+        r1: rad,
+        r2: rad,
+        color: dot.color,
+        lineColor: dot.stroke,
+        lineWidth: 1.0,
+      });
+    }
+    const badgeColor =
+      row.badge.tone === "up" ? BLUE_INK : row.badge.tone === "down" ? CORAL_INK : MUTED;
+    return {
+      columns: [
+        { width: 88, text: row.label, fontSize: 8.6, bold: true, color: INK, margin: [0, 5, 0, 0] },
+        { width: trackW, canvas: shapes },
+        {
+          width: "*",
+          text: row.badge.text,
+          fontSize: 8.4,
+          bold: row.badge.tone !== "same" && row.badge.tone !== "pending",
+          color: badgeColor,
+          alignment: "right",
+          margin: [0, 5, 0, 0],
+        },
+      ],
+      columnGap: 6,
+      margin: [0, 2, 0, 2],
+    };
+  });
+
+  return { stack: [tickRow, ...rows] };
+}
+
+function versionReviewSection(r, m) {
+  const vr = m.versionReview;
+  const kpiTotal = overallHeadlineValue(vr.overall);
+  const contribs = vr.contributions || [];
+  const versions = vr.versions || [];
+  const vCount = versions.length;
+  const isMulti = vCount >= 3;
+  const chainText = versionChainText(vr);
+  const omitText = omittedLabel(vr);
+  const legendText = versionLegendItems(vr)
+    .map((l) => l.label)
+    .join("  /  ");
+
+  const kpiColumns = [0, 1].map((idx) => {
+    const item = contribs[idx];
+    if (!item) {
+      return whiteCard(
+        [
+          { text: idx === 0 && !contribs.length ? "변동 영역" : "기타 영역", fontSize: 7.8, bold: true, color: MUTED },
+          { text: idx === 0 && !contribs.length ? "0개" : "유지", fontSize: 17, bold: true, color: MUTED, margin: [0, 3, 0, 2] },
+          { text: idx === 0 && !contribs.length ? "5개 영역 점수 유지" : "추가 점수 변동 없음", fontSize: 7.4, color: MUTED },
+        ],
+        { padX: 11, padY: 9 },
+      );
+    }
+    const isDown = !item.newly_scored && item.weighted_delta < 0;
+    const valText = item.newly_scored
+      ? "+" + item.weighted_delta.toFixed(2)
+      : formatSigned(item.weighted_delta, 2);
+    const chipBg = isDown ? CORAL_SOFT : idx === 0 ? BLUE : GREEN;
+    const chipFg = isDown ? CORAL_SOFT_INK : idx === 0 ? BLUE_TEXT : GREEN_TEXT;
+    const valColor = isDown ? CORAL_INK : idx === 0 ? BLUE_INK : GREEN_INK;
+    return whiteCard(
+      [
+        {
+          columns: [
+            { width: "*", text: item.label, fontSize: 8.2, bold: true, color: INK, margin: [0, 2, 0, 0] },
+            { width: "auto", stack: [chip("비중 " + item.weight + "%", chipBg, chipFg, "auto", 6.8)] },
+          ],
+          columnGap: 4,
+        },
+        { text: valText, fontSize: 18, bold: true, color: valColor, margin: [0, 4, 0, 2] },
+        { text: formatContributionMeta(item), fontSize: 7.4, color: MUTED },
+      ],
+      { padX: 11, padY: 9, borderColor: BORDER },
+    );
+  });
+
+  const metaParts = [isMulti ? "v" + vr.prev_version_no + "→v" + vr.curr_version_no + " " + kpiTotal.meta : kpiTotal.meta];
+  if (isMulti && isFiniteNum(vr.overall?.immediate_score_delta)) {
+    metaParts.push(
+      "직전 v" + vr.immediate_prev_version_no + " 대비 " + formatSignedInt(vr.overall.immediate_score_delta),
+    );
+  }
+  if (vr.other_changed_count > 0) {
+    metaParts.push("외 " + vr.other_changed_count + "개 영역 포함");
+  }
+
+  kpiColumns.push(
+    whiteCard(
+      [
+        { text: isMulti ? "누적 가중합 변화" : "가중합 변화", fontSize: 8.2, bold: true, color: CORAL },
+        {
+          text: kpiTotal.value,
+          fontSize: kpiTotal.value.length > 8 ? 14 : 18,
+          bold: true,
+          color: kpiTotal.tone === "up" ? GREEN : kpiTotal.tone === "down" ? CORAL : WHITE,
+          margin: [0, 4, 0, 2],
+        },
+        { text: metaParts.filter(Boolean).join(" · "), fontSize: 7.2, color: "#E5E7EB" },
+      ],
+      { fill: DARK_CARD, borderColor: DARK_CARD, borderWidth: 0, padX: 11, padY: 9 },
+    ),
+  );
+
+  const legendArr = versionLegendItems(vr);
+  const tableWidths =
+    vCount === 2 ? [115, 175, "*"] : vCount === 3 ? [86, 132, 132, "*"] : [78, 102, 102, 102, "*"];
+  const inputRows = (vr.input_changes || []).slice(0, 5).map((item) => {
+    const vals = item.values || [item.before, item.after];
+    return [
+      { text: item.label, bold: true, color: INK },
+      ...vals.map((val, i) => {
+        const changed = i > 0 && val !== vals[i - 1];
+        const isLast = i === vals.length - 1;
+        const leg = legendArr[i];
+        return {
+          text: !item.changed && isLast ? val + " (유지)" : val,
+          bold: changed,
+          color: changed && leg ? leg.ink : i === 0 ? MUTED : TEXT,
+          fillColor: changed && leg ? leg.tintBg : WHITE,
+        };
+      }),
+    ];
+  });
+
+  return [
+    { text: "", pageBreak: "before" },
+    eyebrow(
+      "06 / 버전 변화 리뷰   ·   " +
+        chainText +
+        (isMulti ? " 누적 변화" : " 비교") +
+        (vr.omitted_count > 0 ? "   ·   " + omitText : ""),
+      BLUE_INK,
+    ),
+    {
+      text: splitHeadlineTwoLines(vr.headline).join("\n"),
+      bold: true,
+      fontSize: 17.5,
+      color: INK,
+      lineHeight: 1.26,
+      margin: [0, 4, 0, 4],
+    },
+    line(vr.subcopy, { fontSize: 8.8, color: TEXT, margin: [0, 0, 0, 10] }),
+    whiteCard(
+      [
+        {
+          columns: [
+            { text: "영역별 변화", bold: true, fontSize: 9.2, color: INK },
+            {
+              text: legendText + "  /  단위 점",
+              fontSize: 7.6,
+              color: MUTED,
+              alignment: "right",
+            },
+          ],
+          margin: [0, 0, 0, 6],
+        },
+        dumbbellCanvas(vr),
+      ],
+      { margin: [0, 0, 0, 10], padX: 12, padY: 10 },
+    ),
+    {
+      columns: kpiColumns,
+      columnGap: 10,
+      margin: [0, 0, 0, 10],
+    },
+    ...(inputRows.length
+      ? [
+          table(
+            ["변경한 입력", ...versions.map((v) => "v" + v.version_no)],
+            tableWidths,
+            inputRows,
+            vCount >= 4 ? "xtight" : "tight",
+          ),
+        ]
+      : []),
+    ...(vr.omitted_count > 0
+      ? [note(omitText + " · 최근 " + vCount + "개 버전의 점수 및 입력 변화를 표시했습니다.", { margin: [0, 4, 0, 0] })]
+      : []),
+    ...(vr.unchanged_note?.body
+      ? [
+          pageSummaryBox(
+            vr.unchanged_note.title || "아직 바뀌지 않은 부분",
+            vr.unchanged_note.body,
+            BLUE,
+            BLUE_INK,
+          ),
+        ]
+      : []),
+  ];
+}
+
 function method(r, m) {
   const values = m.scores.map((s) => s.value + " × " + s.weight + "%").join(" + ");
   const review = r.patent_review_summary;
+  const pageLabel = (m.versionReview ? "07" : "06") + " / 평가 방법과 자료 출처";
   const scopeBullets = [
     "시장 검색량, 특허 초록 비교, 공고 추천은 사업화 준비를 돕는 참고 자료이며 법적 침해 판단이나 신청 자격 확정이 아닙니다.",
     "내부 기업 DB(" + BENCHMARK_STATS.total.toLocaleString("ko-KR") + "곳)에 없는 경쟁사나 오프라인 대안이 실제 시장에 존재할 수 있습니다.",
@@ -1160,7 +1441,7 @@ function method(r, m) {
   ];
 
   return [
-    section("", "평가 방법과 자료 출처"),
+    ...koreanSectionHeader(pageLabel, m.pageHeadlines.method, BLUE_INK),
     table(
       ["평가 영역", "비중", "점수", "판단 근거"],
       [78, 32, 46, "*"],
@@ -1301,13 +1582,7 @@ export function reportDefinition(r, m, logo) {
           },
     footer: (n, total) =>
       n === 1
-        ? {
-            text: "Samsung SW·AI Academy for Youth",
-            color: MUTED,
-            fontSize: 8.5,
-            alignment: "right",
-            margin: [43, 12, 43, 0],
-          }
+        ? null
         : {
             margin: [43, 0, 43, 0],
             fontSize: 8,
@@ -1350,6 +1625,7 @@ export function reportDefinition(r, m, logo) {
       ...landscape(r, m),
       ...actions(r, m),
       ...resources(r, m),
+      ...(m.versionReview ? versionReviewSection(r, m) : []),
       ...method(r, m),
     ],
   };
