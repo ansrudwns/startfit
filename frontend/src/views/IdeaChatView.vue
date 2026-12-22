@@ -26,9 +26,16 @@ import {
 } from "../data/conversationInput";
 import { parseCost } from "../data/costInput";
 import { contextualExample } from "../data/interviewExamples";
-import { interviewFailureMessage } from "../data/interviewFeedback";
+import {
+  interviewFailureMessage,
+  isUserVoice,
+  requiredInputHelp,
+} from "../data/interviewFeedback";
+import { buildInterviewRequest } from "../data/interviewRequest";
 import {
   ABSENT,
+  hasVisibleText,
+  isAcknowledgement,
   isExplicitAbsence,
   chatParagraphs,
   additionalQuestionHint,
@@ -131,6 +138,27 @@ const questionHint = computed(() =>
   additionalQuestionHint(current.value, draft),
 );
 const input = ref("");
+const inputLimit = computed(() =>
+  amountEntry.value
+    ? 22
+    : current.value?.amount
+      ? 2000
+      : current.value?.limit || 1000,
+);
+function onPaste(event) {
+  const pasted = event.clipboardData?.getData("text/plain");
+  if (!pasted) return;
+  const element = event.target;
+  const start = element.selectionStart ?? input.value.length;
+  const end = element.selectionEnd ?? start;
+  if (input.value.length - (end - start) + pasted.length > inputLimit.value) {
+    event.preventDefault();
+    notice.value =
+      "이 항목은 최대 " +
+      inputLimit.value.toLocaleString("ko-KR") +
+      "자까지 입력할 수 있어요.\n내용을 줄이거나 나눠서 붙여넣어 주세요.";
+  }
+}
 const error = feedbackRef();
 const saving = ref(false);
 const thread = ref(null);
@@ -156,10 +184,11 @@ async function prepareQuestions() {
   generating.value = true;
   personalized.value = {};
   personalizedExamples.value = {};
+  const description = rawAnswers.solution_summary || draft.solution_summary;
   try {
     const { data } = await api.post(
       "/ideas/draft-questions/",
-      { solution_summary: draft.solution_summary, extract: true },
+      { solution_summary: description, extract: true },
       { signal: pending.signal, timeout: 12000 },
     );
     if (pending.signal.aborted || saving.value) return;
@@ -176,7 +205,7 @@ async function prepareQuestions() {
         value &&
         !needsGuidance(value) &&
         !(field.key === "target_customer" && broadCustomer(value)) &&
-        draft.solution_summary.includes(value)
+        description.includes(value)
       ) {
         prompts[field.key] = field.label + " · 설명에서 확인했어요";
         draft[field.key] = value;
@@ -411,6 +440,8 @@ function ask() {
     followup.confirming = true;
     followup.defer = true;
   }
+  if (followup && !followup.confirming && isUserVoice(followup.reply))
+    followup.reply = requiredInputHelp(field, draft);
   guide.value = followup
     ? {
         phase: "semantic",
@@ -527,6 +558,17 @@ async function answer(value, direct = false) {
   if (saving.value || interpreting.value) return;
   value = value.trim();
   const originalInput = value;
+  if (value && !hasVisibleText(value)) {
+    notice.value = "보이는 글자로 답변을 적어주세요.";
+    return;
+  }
+  if (!direct && value.length > inputLimit.value) {
+    notice.value =
+      "이 항목은 최대 " +
+      inputLimit.value.toLocaleString("ko-KR") +
+      "자까지 입력할 수 있어요. 내용을 조금 줄여주세요.";
+    return;
+  }
   let shortcut = false;
   if (
     !direct &&
@@ -545,10 +587,7 @@ async function answer(value, direct = false) {
       (isExplicitAbsence(value) && field.choices
         ? choiceValue(field, value, field.choices)
         : null);
-    if (
-      mapped &&
-      !["UNKNOWN", "SKIP", "UNANSWERED", "COST_NOT_ESTIMATED"].includes(mapped)
-    ) {
+    if (mapped && !["UNKNOWN", "SKIP", "UNANSWERED"].includes(mapped)) {
       shortcut = true;
       direct = true;
       value = mapped;
@@ -611,7 +650,7 @@ async function answer(value, direct = false) {
     direct &&
     field.choices &&
     Object.hasOwn(field.choices, value) &&
-    !["UNKNOWN", "COST_NOT_ESTIMATED"].includes(value)
+    value !== "UNKNOWN"
   ) {
     delete interviewState[field.key];
     guide.value = null;
@@ -621,7 +660,9 @@ async function answer(value, direct = false) {
   if (
     !direct &&
     field.amount &&
-    parseCost(value, draft["funding.period"]).status === "ready"
+    ["ready", "clarify"].includes(
+      parseCost(value, draft["funding.period"]).status,
+    )
   ) {
     delete interviewState[field.key];
     delete pendingCosts[field.key];
@@ -668,7 +709,12 @@ async function answer(value, direct = false) {
         draft[f.key] === ABSENT ? "없음" : String(draft[f.key] ?? ""),
       ]),
   );
-  const history = body().conversation.messages.slice(-20);
+  const payload = buildInterviewRequest(
+    key,
+    utterance,
+    context,
+    body().conversation.messages,
+  );
   guidance[key] ||= [];
   guidance[key].push({ role: "user", content: utterance });
   input.value = "";
@@ -680,11 +726,10 @@ async function answer(value, direct = false) {
   turnRequest = new AbortController();
   let phase = "request";
   try {
-    const { data } = await api.post(
-      "/ideas/interview-turn/",
-      { field: key, utterance, context, messages: history },
-      { signal: turnRequest.signal, timeout: 22000 },
-    );
+    const { data } = await api.post("/ideas/interview-turn/", payload, {
+      signal: turnRequest.signal,
+      timeout: 22000,
+    });
     if (turnRequest.signal.aborted || current.value?.key !== key) return;
     phase = "apply_response";
     if (
@@ -702,6 +747,21 @@ async function answer(value, direct = false) {
       throw Object.assign(new Error("Invalid interview response"), {
         code: "INTERVIEW_INVALID_RESPONSE",
       });
+    if (
+      data.intent === "ANSWER" &&
+      key === "target_customer" &&
+      isAcknowledgement(data.candidate.value)
+    ) {
+      data.intent = "QUESTION";
+      data.reply = requiredInputHelp(field, draft);
+      data.candidate = null;
+    }
+    if (
+      data.intent !== "ANSWER" &&
+      data.intent !== "DEFER" &&
+      isUserVoice(data.reply)
+    )
+      data.reply = requiredInputHelp(field, draft);
     if (data.intent === "ANSWER" && data.candidate) {
       const candidate =
         key === "title"
@@ -1273,6 +1333,7 @@ async function save() {
                     placeholder="0"
                     maxlength="22"
                     @keydown="onKey"
+                    @paste="onPaste"
                   />
                   <span id="budget-unit">원</span>
                 </div>
@@ -1411,7 +1472,7 @@ async function save() {
           ref="textbox"
           v-model="input"
           :aria-label="initial ? '평가할 아이디어' : current.label"
-          :maxlength="current.amount ? 2000 : current.limit || 1000"
+          :maxlength="inputLimit"
           :placeholder="
             activeChoices
               ? '위 버튼에서 답을 골라주세요. 직접 입력해도 돼요.'
@@ -1419,12 +1480,17 @@ async function save() {
           "
           :rows="initial ? 3 : 2"
           @keydown="onKey"
+          @paste="onPaste"
           @input="error = ''"
         ></textarea>
         <div class="composer-bottom">
           <span
             >{{ initial ? "한 문장으로 시작해도 괜찮아요" : current.label
-            }}<span class="keyboard-hint"> · Shift + Enter 줄바꿈</span></span
+            }}<span class="keyboard-hint">
+              · {{ input.length.toLocaleString("ko-KR") }}/{{
+                inputLimit.toLocaleString("ko-KR")
+              }}자 · Shift + Enter 줄바꿈</span
+            ></span
           >
           <button
             v-if="!current.optional && !current.choices && !guide"
@@ -1449,7 +1515,7 @@ async function save() {
           <button
             class="send-button"
             type="submit"
-            :disabled="interpreting || !input.trim()"
+            :disabled="interpreting || !hasVisibleText(input)"
             :aria-label="
               initial
                 ? '아이디어 보내기'

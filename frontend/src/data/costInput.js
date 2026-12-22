@@ -56,6 +56,10 @@ export function parseCost(raw, period = "") {
     total: rows.reduce((sum, row) => sum + row.total, 0),
     question,
   });
+  if (/\d\s*(?:[eE][+\-]?\s*\d|[/⁄∕÷]\s*\d)/u.test(text))
+    return reject(
+      "지수·분수 표기는 금액의 일부만 읽힐 수 있어요.\n이번 계산에 사용할 원 단위 숫자나 ‘50만원’처럼 적어주세요.",
+    );
   if (
     /[-−~～〜–]|부터|사이|최소|최대|달러|USD|유로|엔\b|[$€¥]|억원?\s*이하/.test(
       text,

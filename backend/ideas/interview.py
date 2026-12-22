@@ -1,6 +1,8 @@
 """Interpret interview turns. No database writes and no AI-generated scores or totals."""
 import json
 import logging
+import re
+import unicodedata
 
 from rest_framework import serializers
 from .privacy import mask_contacts
@@ -39,6 +41,42 @@ AMOUNT_FIELDS = {"funding.expected_cost", "funding.available_budget"}
 logger = logging.getLogger(__name__)
 
 
+def _visible_text(value):
+    return any(unicodedata.category(char)[0] not in {"C", "Z", "M"} and not char.isspace() for char in value)
+
+
+def _acknowledgement(value):
+    text = re.sub(r"[\s,.!?~…。，？！]", "", value)
+    return text in {"네", "예", "넵", "넹", "응", "웅", "ㅇㅇ", "있음", "있어", "있어요", "맞아", "맞아요",
+                    "아니", "아니요", "아뇨", "ㄴㄴ", "없음", "없어", "없어요", "모름", "몰라요", "모르겠어요"}
+
+
+def _user_voice(reply):
+    text = re.sub(r"[\s.!?~…。，？！]", "", reply)
+    return text in {"나중에답할게요", "지금은나중에답할게요", "나중에할게요", "넘어갈게요", "건너뛸게요", "모르겠어요", "아직모르겠어요"}
+
+
+def _input_help(key, context):
+    idea = re.sub(r"\s+", " ", context.get("solution_summary", ""))[:70]
+    if key == "title":
+        return "목록에서 알아볼 수 있는 짧은 임시 이름이면 충분해요.\n\n핵심 기능이나 도움받을 사람을 넣어 이름을 적어볼까요?"
+    if key == "target_customer":
+        lead = f"‘{idea}’를 필요로 할 사람을 떠올려볼게요." if idea else "서비스가 필요한 상황부터 생각해볼게요."
+        return lead + "\n\n그 사람은 어떤 일을 하거나 어떤 상황에서 이 서비스를 찾게 될까요? 직업이나 상황 중 떠오르는 한 가지만 적어주세요."
+    if key == "problem_statement":
+        return "그 사람이 지금 하는 일 중 불편한 장면을 하나 떠올려볼까요?\n\n언제 무엇을 하다가 시간이나 노력이 더 드는지 적어주세요."
+    if key == "solution_summary":
+        return "지금 떠오르는 생각부터 한 문장으로 적어주시면 돼요.\n\n누가 어떤 상황에서 어떤 도움을 받으면 좋을까요?"
+    if key == "preparation_stage":
+        return "아이디어 정리 중인지, 화면이나 기능을 만들고 있는지 살펴볼게요.\n\n지금 직접 보여주거나 사용해볼 수 있는 부분이 있나요?"
+    return "현재 질문에서 알고 있는 부분부터 확인해볼게요.\n\n이미 정했거나 해본 내용이 있다면 그 부분만 알려주실래요?"
+
+
+def _clarify_length(key, limit):
+    label = BASE_FIELDS.get(key, ("이 항목",))[0]
+    return {"intent": "CLARIFY", "reply": f"{label}은 {limit:,}자 안에서 정리할 수 있어요.\n\n현재 답변의 핵심만 조금 줄여 알려주실래요?", "candidate": None}
+
+
 class TurnRequest(StrictInputSerializer):
     field = serializers.ChoiceField(choices=sorted(FIELD_KEYS))
     utterance = serializers.CharField(max_length=10000)
@@ -46,6 +84,8 @@ class TurnRequest(StrictInputSerializer):
     messages = Message(many=True, required=False)
 
     def validate(self, data):
+        if not _visible_text(data["utterance"]):
+            raise serializers.ValidationError({"utterance": "보이는 글자로 답변을 적어주세요."})
         context = data.get("context", {})
         size = len(data["utterance"]) + sum(len(v) for v in context.values()) + sum(len(m["content"]) for m in data.get("messages", []))
         if context.keys() - FIELD_KEYS or len(data.get("messages", [])) > 24 or size > 80000:
@@ -73,8 +113,8 @@ DEFER는 '나중에 답할게요'처럼 명시적으로 남기겠다는 선언�
 출력 JSON:
 {"intent":"ANSWER|QUESTION|UNCERTAIN|CLARIFY|OUT_OF_SCOPE|DEFER","reply":"한국어 안내·후속 질문","candidate":null 또는 {"value":"현재 필드의 문자열 또는 허용 선택 코드","quote":"사용자가 실제로 한 말의 연속 구절","confirmation":false,"answer_status":"ANSWERED|NONE"}}
 선택 자유 입력에서 실제로 해당 사실·계획이 없다는 뜻이면 문구 일치에 기대지 말고 candidate.answer_status=NONE으로 표시하세요. NONE의 value/quote에는 현재 원문을 넣고 확인 질문을 만들지 마세요. 모름·생각이 안 남·나중 답변은 NONE이 아니며 기존 의도로 구분하세요. 선택형은 허용 선택 코드를 사용하고 answer_status=ANSWERED로 둡니다.
-ANSWER는 반드시 candidate를 포함해야 합니다. 자유 입력은 사용자 원문을 value와 quote에 그대로 넣으면 됩니다. ANSWER가 아닌 의도에는 candidate를 주지 마세요. quote는 최근 사용자 발화 또는 user 역할 대화에서 그대로 인용하세요.
-과거에 확정한 값과 충돌하거나 불확실한 해석은 CLARIFY로 둡니다.\n다른 항목 수정 요청은 현재 항목의 답으로 저장하지 말고 대상 항목의 연필 편집을 안내하세요.\n필드 코드나 내부 선택 코드를 사용자 안내 문장에 노출하지 마세요.\nUNKNOWN, UNANSWERED, COST_NOT_ESTIMATED는 확정 후보로 반환하지 말고 쉬운 후속 질문을 하세요.
+긴 발화도 현재 항목의 사실이 충분하면 ANSWER입니다. value와 quote는 답을 충분히 나타내는 짧은 연속 원문 구절로 발췌할 수 있습니다. 전체 원문은 별도로 보존되므로 긴 글을 출력에 모두 복사하거나 길다는 이유로 추가 사례를 요구하지 마세요. ANSWER는 반드시 candidate를 포함해야 합니다. 자유 입력은 사용자 원문을 value와 quote에 그대로 넣으면 됩니다. ANSWER가 아닌 의도에는 candidate를 주지 마세요. quote는 최근 사용자 발화 또는 user 역할 대화에서 그대로 인용하세요.
+과거에 확정한 값과 충돌하거나 불확실한 해석은 CLARIFY로 둡니다.\n다른 항목 수정 요청은 현재 항목의 답으로 저장하지 말고 대상 항목의 연필 편집을 안내하세요.\n필드 코드나 내부 선택 코드를 사용자 안내 문장에 노출하지 마세요.\nUNKNOWN, UNANSWERED는 확정 후보로 반환하지 말고 쉬운 후속 질문을 하세요. funding_answer의 COST_NOT_ESTIMATED는 사용자가 비용 미산정을 명시한 실제 선택이므로 ANSWER로 받습니다. 단순 모름이나 필요성 질문을 이 선택으로 자동 바꾸지 마세요.
 금액은 계산하지 말고 사용자가 실제 말한 비용 항목/금액/기간 원문을 value에 보존하세요. 확인·산술은 프로그램이 담당합니다.
 모든 숫자와 단위의 근거가 없으면 금액 후보를 내지 말고 추가로 물으세요.
 자유 입력도 실제 답변이 아니면 저장 후보를 만들지 마세요. 필요한 경우 확인용 문구를 제안하되 confirmation=true로 하세요.
@@ -114,6 +154,7 @@ def interpret_turn(data, *, diagnostics=None):
     purposes = {
         "solution_summary": "첫 아이디어 설명은 한 문장이어도 충분하다. 대상과 불편 또는 제공할 도움을 알 수 있으면 그대로 받아들이고 다음 항목에서 필요한 정보를 받는다. 개발자용 시스템 등 소프트웨어 아이디어도 분석 대상이다. 구현 방법·완성도·사업성·구체적인 기능을 먼저 요구하지 않는다.",
         "title": "아이디어를 구별할 임시 이름만 받는다. 한 단어나 설명형 이름도 충분하다. 사용자가 정한 이름을 그대로 사용하고 서비스 설명으로 바꾸거나 다시 확인하지 않는다. 이름을 고르기 어렵다는 질문에는 현재 아이디어를 바탕으로 짧게 도와준다.",
+        "problem_statement": "현재 고객이 무엇을 하다가 어떤 불편을 겪는지 한 가지라도 명확하면 충분하다. 이미 반복 문의를 분류하느라 시간이 오래 걸린다고 설명했다면 그대로 받아들이고 같은 문제의 구체적 사례·수치·기능을 다시 요구하지 않는다. 발화가 길거나 반복된다는 이유로 답변을 거절하지 않는다.",
         "target_customer": "누구의 문제를 해결하는지 확인한다. 직전 후속 질문이 주변 사람의 존재 여부라면 '있음', 'ㅇㅇ' 같은 짧은 답도 그 질문에 대한 긍정으로 이해하고 그 사람의 상황·특징만 이어서 묻는다. 이런 긍정 자체를 고객군으로 저장하지 않는다. 처음부터 완벽한 고객군을 요구하지 않는다.",
         "funding.step": "앞서 자금 지원 필요 여부와 별개로, 현재 사용자가 계획한 다음 준비 목표만 확인한다. 계획이 없다고 하면 없음으로 받고 투자자 논의나 새로운 계획을 요구하지 않는다.",
         "funding.period": "이미 정한 다음 준비 목표의 예산 비교 기간만 확인한다. 기간이 없다고 하면 없음으로 받고 비용 용도·자금 조달 전략으로 질문을 바꾸지 않는다.",
@@ -121,6 +162,7 @@ def interpret_turn(data, *, diagnostics=None):
         "funding.expected_cost": "현재 준비의 비용 규모를 확인한다. 알려준 비용 항목과 기간을 유지하고 빠진 금액만 확인한다. 기간이 이미 있으면 임대 기간/준비 기간을 또 묻지 않는다.",
         "market_validation.validated": "실제 고객 반응을 확인한 경험 유무만 받는다. 경험 없다는 명확한 답은 NO이고 미래 검증 계획을 추가로 만들게 하지 않는다.",
         "mvp_answer": "핵심 기능을 직접 실행할 수 있는 버전이 있는지 확인한다. 화면 디자인만 있거나 기능이 안 되면 사용 가능한 시제품은 없는 상태다.",
+        "funding_answer": "지원 필요, 현재 예산으로 진행, 아직 비용 미산정을 구분한다. 비용을 아직 계산하지 않았다는 명시적 답은 COST_NOT_ESTIMATED라는 유효한 선택이다. 그 선택을 이유로 반복해서 필요 여부를 묻지 않는다.",
     }
     payload = {
         "field": key, "label": label, "optional": optional, "choices": CHOICES.get(key),
@@ -142,6 +184,9 @@ def interpret_turn(data, *, diagnostics=None):
             return reject("INVALID_RESPONSE")
         if intent == "DEFER" and not optional:
             intent = "QUESTION"
+            reply = _input_help(key, context)
+        elif intent != "DEFER" and _user_voice(reply):
+            reply = _input_help(key, context)
         return {"intent": intent, "reply": mask_contacts(reply.strip()), "candidate": None, "optional": optional}
     # The client owns the next question. An ANSWER needs no model-written reply.
     reply = reply if isinstance(reply, str) and len(reply) <= 1800 else ""
@@ -151,8 +196,11 @@ def interpret_turn(data, *, diagnostics=None):
         # If extraction quoted the model's own next question, keep the user's
         # actual answer. Questions/uncertainty returned earlier never enter here.
         if len(utterance) <= limit and "[REDACTED]" not in utterance:
-            candidate = {"value": utterance, "quote": utterance, "confirmation": False}
+            answer_status = candidate.get("answer_status", "ANSWERED") if _grounded_text(candidate, [utterance], limit) else "ANSWERED"
+            candidate = {"value": utterance, "quote": utterance, "confirmation": False, "answer_status": answer_status}
         else:
+            if len(utterance) > limit:
+                return {**_clarify_length(key, limit), "optional": optional}
             return reject("INVALID_RESPONSE")
     if not isinstance(candidate, dict):
         return reject("INVALID_RESPONSE")
@@ -164,18 +212,22 @@ def interpret_turn(data, *, diagnostics=None):
         return reject("INVALID_RESPONSE")
     if key in CHOICES:
         # Uncertainty is never a completed answer from a model's interpretation.
-        if value not in CHOICES[key] or value in {"UNKNOWN", "UNANSWERED", "COST_NOT_ESTIMATED"}:
+        if value not in CHOICES[key] or value in {"UNKNOWN", "UNANSWERED"}:
             return {"intent": "UNCERTAIN", "reply": mask_contacts(reply.strip()) or "어느 부분이 아직 정해지지 않았는지 알려주실래요?", "candidate": None, "optional": optional}
     elif len(value) > limit:
-        return reject("INVALID_RESPONSE")
+        return {**_clarify_length(key, limit), "optional": optional}
+    if key == "target_customer" and _acknowledgement(value):
+        return {"intent": "QUESTION", "reply": _input_help(key, context), "candidate": None, "optional": optional}
     if key == "title" and value not in utterance:
         # A chosen label belongs to the user; never replace it with an AI rewrite.
         if len(utterance) > limit:
-            return reject("INVALID_RESPONSE")
+            return {**_clarify_length(key, limit), "optional": optional}
         value, quote = utterance, utterance
     answer_status = candidate.get("answer_status", "ANSWERED") if key not in CHOICES else "ANSWERED"
+    if optional and key not in CHOICES and re.fullmatch(r"없(?:음|어요|습니다|어)", value.strip()):
+        answer_status = "NONE"
     if answer_status == "NONE" and not optional:
-        return {"intent": "UNCERTAIN", "reply": "이 항목은 분석을 시작할 때 필요해요.\n\n완성된 계획 대신 지금 떠오르는 상황을 한 가지 알려주실래요?", "candidate": None, "optional": optional}
+        return {"intent": "UNCERTAIN", "reply": _input_help(key, context), "candidate": None, "optional": optional}
     confirmation = candidate.get("confirmation", False)
     if type(confirmation) is not bool:
         return reject("INVALID_RESPONSE")

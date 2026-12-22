@@ -7,6 +7,50 @@ from .interview import interpret_turn
 
 
 class InterviewInterpretationTests(SimpleTestCase):
+    def test_presence_only_is_a_followup_answer_not_a_customer(self):
+        for text in ["있음", "ㅇㅇ", "있어요", "네"]:
+            with self.subTest(text=text), patch("ideas.interview.chat_json", return_value={
+                "intent": "ANSWER", "reply": "그 사람은 어떤 상황인가요?",
+                "candidate": {"value": text, "quote": text, "confirmation": False},
+            }):
+                result = interpret_turn({"field": "target_customer", "utterance": text,
+                    "context": {"solution_summary": "카페 마감 빵 예약 앱"},
+                    "messages": [{"role": "assistant", "content": "주변에 이용하고 싶은 사람이 있나요?"}]})
+            self.assertEqual(result["intent"], "QUESTION")
+            self.assertIsNone(result["candidate"])
+            self.assertIn("상황", result["reply"])
+
+    def test_required_defer_and_user_voice_reply_offer_field_help(self):
+        for field in ["title", "target_customer", "solution_summary"]:
+            for intent in ["DEFER", "QUESTION", "UNCERTAIN"]:
+                with self.subTest(field=field, intent=intent), patch("ideas.interview.chat_json", return_value={
+                    "intent": intent, "reply": "나중에 답할게요.", "candidate": None,
+                }):
+                    result = interpret_turn({"field": field, "utterance": "그냥 넘어갈게요"})
+                self.assertIsNone(result["candidate"])
+                self.assertNotEqual(result["reply"], "나중에 답할게요.")
+                self.assertIn("?", result["reply"])
+
+    def test_cost_not_estimated_is_a_valid_explicit_choice(self):
+        text = "아직 필요한 비용을 계산해보지 않았어요"
+        with patch("ideas.interview.chat_json", return_value={
+            "intent": "ANSWER", "reply": "", "candidate": {
+                "value": "COST_NOT_ESTIMATED", "quote": text, "confirmation": False},
+        }):
+            result = interpret_turn({"field": "funding_answer", "utterance": text})
+        self.assertEqual(result["intent"], "ANSWER")
+        self.assertEqual(result["candidate"]["value"], "COST_NOT_ESTIMATED")
+
+    def test_overlong_final_value_asks_to_shorten_instead_of_service_failure(self):
+        for field, limit in [("title", 150), ("target_customer", 200), ("revenue_model", 100)]:
+            text = "가" * (limit + 1)
+            with self.subTest(field=field), patch("ideas.interview.chat_json", return_value={
+                "intent": "ANSWER", "reply": "", "candidate": {"value": text, "quote": text},
+            }):
+                result = interpret_turn({"field": field, "utterance": text})
+            self.assertEqual(result["intent"], "CLARIFY")
+            self.assertIn(str(limit), result["reply"])
+
     def test_question_or_uncertainty_never_becomes_answer(self):
         for intent in ["QUESTION", "UNCERTAIN", "CLARIFY", "OUT_OF_SCOPE", "DEFER"]:
             with patch("ideas.interview.chat_json", return_value={
@@ -150,6 +194,13 @@ class InterviewInterpretationTests(SimpleTestCase):
 
 
 class InterviewApiTests(TestCase):
+    def test_invisible_only_text_is_rejected_before_ai(self):
+        self.client.force_authenticate(self.user)
+        with patch("ideas.interview.chat_json") as ai:
+            response = self.client.post(self.url, {**self.body, "utterance": "\u200b\u200c\u200d"}, format="json")
+        self.assertEqual(response.status_code, 400)
+        ai.assert_not_called()
+
     def setUp(self):
         cache.clear()
         self.client = APIClient()

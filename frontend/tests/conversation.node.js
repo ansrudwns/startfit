@@ -7,6 +7,80 @@ import {
   tidyAnswer,
   outsideInputScope,
 } from "../src/data/conversationInput.js";
+import { buildInterviewRequest } from "../src/data/interviewRequest.js";
+import { hasVisibleText } from "../src/data/answerMeaning.js";
+
+test("잘못된 숫자 구문의 일부를 금액으로 사용하지 않는다", () => {
+  for (const raw of ["1e6원", "1E+6원", "1/2만원", "1⁄2만원", "1÷2만원"])
+    assert.equal(parseCost(raw).status, "clarify", raw);
+});
+test("제로폭 문자만 있는 입력과 정상 이모지·한글을 구분한다", () => {
+  for (const text of ["", " ", "\u200b\u200c\u200d", "\u0301"])
+    assert.equal(hasVisibleText(text), false);
+  for (const text of ["🙂", "가", "가\u200b나", "👨‍👩‍👧‍👦"])
+    assert.equal(hasVisibleText(text), true);
+});
+test("AI 요청만 한도 내로 줄이고 확정 정보와 원문을 보존한다", () => {
+  const source = Array.from({ length: 30 }, (_, i) => ({
+    role: i % 2 ? "assistant" : "user",
+    content: "이전 설명 ".repeat(1500).slice(0, 10000),
+  }));
+  const original = JSON.stringify(source);
+  const context = {
+    solution_summary: "가".repeat(10000),
+    problem_statement: "나".repeat(10000),
+    "funding.period": "6개월",
+  };
+  const utterance = "현재 문제 ".repeat(1500).slice(0, 9000);
+  const request = buildInterviewRequest(
+    "problem_statement",
+    utterance,
+    context,
+    source,
+  );
+  const length =
+    request.utterance.length +
+    Object.values(request.context).reduce((a, v) => a + v.length, 0) +
+    request.messages.reduce((a, m) => a + m.content.length, 0);
+  assert.ok(length <= 76000);
+  assert.equal(request.utterance, utterance);
+  assert.equal(request.context["funding.period"], "6개월");
+  assert.equal(request.context.solution_summary, context.solution_summary);
+  assert.equal(JSON.stringify(source), original);
+  assert.ok(request.messages.length <= 20);
+});
+test("큰 확정 맥락과 이모지도 요청 한도와 유효한 유니코드를 지킨다", () => {
+  const context = Object.fromEntries(
+    Array.from({ length: 30 }, (_, i) => ["known" + i, "🙂".repeat(5000)]),
+  );
+  const request = buildInterviewRequest("target_customer", "판매자", context, [
+    { role: "user", content: "🙂".repeat(5000) },
+  ]);
+  const values = [
+    ...Object.values(request.context),
+    ...request.messages.map((m) => m.content),
+  ];
+  assert.ok(
+    values.reduce((n, value) => n + value.length, request.utterance.length) <=
+      76000,
+  );
+  for (const value of values) assert.equal(value.isWellFormed(), true);
+});
+test("비용 미산정 선택과 일반적인 모름을 구분한다", () => {
+  const choices = {
+    NEEDED: "지원이 필요해요",
+    COVERED: "현재 예산으로 진행할 수 있어요",
+    COST_NOT_ESTIMATED: "아직 필요한 비용을 계산해보지 않았어요",
+  };
+  assert.equal(
+    choiceValue({ key: "funding_answer" }, choices.COST_NOT_ESTIMATED, choices),
+    "COST_NOT_ESTIMATED",
+  );
+  assert.equal(
+    choiceValue({ key: "funding_answer" }, "아직 모르겠어요", choices),
+    null,
+  );
+});
 
 test("월 비용과 일회성 비용을 계산한다", () => {
   const result = parseCost(

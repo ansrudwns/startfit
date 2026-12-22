@@ -1,5 +1,14 @@
 // NONE is an explicit absence; UNKNOWN and an unanswered field remain distinct.
 export const ABSENT = "NONE";
+export function hasVisibleText(value) {
+  return /[^\p{C}\p{Z}\p{M}\s]/u.test(String(value || ""));
+}
+export function isAcknowledgement(value) {
+  const text = String(value || "").replace(/[\s,.!?~…。，？！]/g, "");
+  return /^(?:네|예|넵|넹|응|웅|ㅇㅇ|있음|있어|있어요|맞아|맞아요|아니|아니요|아뇨|ㄴㄴ|없음|없어|없어요|모름|몰라요|모르겠어요)$/.test(
+    text,
+  );
+}
 export function isExplicitAbsence(value) {
   const text = String(value || "")
     .trim()

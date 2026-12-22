@@ -1041,3 +1041,125 @@ for (const namedInDescription of [false, true]) {
     },
   );
 }
+
+async function startBoundaryChat(page, prefix) {
+  const username = "fixed_interview_" + prefix + Date.now();
+  const response = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "입력검증",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(response.status()).toBe(201);
+  const session = await response.json();
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    session.refresh,
+  );
+  await page.goto("/ideas/new");
+  return { Authorization: "Bearer " + session.access };
+}
+
+test("실제 서버에서 주변 사람 동의는 고객으로 저장하지 않고 미산정 선택은 보존한다", async ({
+  page,
+}) => {
+  const headers = await startBoundaryChat(page, "meaning");
+  const send = async (label, value) => {
+    const box = page.getByLabel(label, { exact: true });
+    await box.fill(value);
+    await box.press("Enter");
+  };
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await send("평가할 아이디어", "쇼핑몰 문의를 분류하는 앱");
+  await send("아이디어 이름", "문의 분류");
+  await send("목표 고객", "있음");
+  await expect(page.locator(".latest")).toContainText("어떤 일을 하거나");
+  await expect(page.getByLabel("목표 고객", { exact: true })).toBeVisible();
+  await send("목표 고객", "쇼핑몰 판매자");
+  await send("해결하려는 문제", "반복 문의에 오래 걸려요");
+  await send("핵심 기능·기술", "없음");
+  await send("수익모델", "없음");
+  await click("아이디어 단계");
+  await click("아직 없어요");
+  await click("아직 필요한 비용을 계산해보지 않았어요");
+  await expect(
+    page.getByRole("group", { name: "고객 반응 확인" }),
+  ).toBeVisible();
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  const list = await page.request.get("/api/v1/ideas/drafts/", { headers });
+  const id = (await list.json()).results[0].id;
+  const response = await page.request.get("/api/v1/ideas/drafts/" + id + "/", {
+    headers,
+  });
+  const saved = await response.json();
+  expect(saved.inputs.target_customer).toBe("쇼핑몰 판매자");
+  expect(saved.inputs.has_funding_need).toBeNull();
+  expect(saved.inputs.supplemental_inputs.responses.has_funding_need).toEqual({
+    answer_status: "UNKNOWN",
+    selected_option: "COST_NOT_ESTIMATED",
+    value: null,
+  });
+});
+
+test("긴 대화가 누적돼도 실제 서버는 한도 내 요청을 받고 원문 전체를 저장한다", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  const headers = await startBoundaryChat(page, "long");
+  const lengths = [];
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/ideas/interview-turn/")) return;
+    const body = request.postDataJSON();
+    lengths.push(
+      body.utterance.length +
+        Object.values(body.context).reduce((n, value) => n + value.length, 0) +
+        body.messages.reduce((n, message) => n + message.content.length, 0),
+    );
+  });
+  const send = async (label, value) => {
+    const box = page.getByLabel(label, { exact: true });
+    await box.fill(value);
+    const received = page.waitForResponse("**/ideas/interview-turn/");
+    await box.press("Enter");
+    expect((await received).status()).toBe(200);
+    await expect(page.locator(".idea-composer textarea")).toBeEnabled();
+  };
+  await send(
+    "평가할 아이디어",
+    "판매자 문의 분류 서비스입니다. ".repeat(800).slice(0, 9000),
+  );
+  await send("아이디어 이름", "긴 대화 확인");
+  await send("목표 고객", "쇼핑몰 판매자");
+  const raw =
+    "장문 검토 사례 " +
+    "반복 문의의 처리에 시간이 오래 걸립니다. ".repeat(600).slice(0, 8900);
+  for (let i = 0; i < 10; i++) await send("해결하려는 문제", raw);
+  expect(Math.max(...lengths)).toBeLessThanOrEqual(76000);
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  const list = await page.request.get("/api/v1/ideas/drafts/", { headers });
+  const id = (await list.json()).results[0].id;
+  const response = await page.request.get("/api/v1/ideas/drafts/" + id + "/", {
+    headers,
+  });
+  const saved = await response.json();
+  expect(
+    saved.conversation.messages.reduce(
+      (n, message) => n + message.content.length,
+      0,
+    ),
+  ).toBeGreaterThan(80000);
+  expect(
+    saved.conversation.messages.some(
+      (message) => message.content === raw.trim(),
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(saved.conversation)).not.toContain(
+    "[이전 대화 일부 생략]",
+  );
+});

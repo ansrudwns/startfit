@@ -71,7 +71,7 @@ export function choiceValue(field, text, choices) {
       return "COVERED";
     if (/^(필요해요|지원이필요해요|자금이필요해요)$/.test(input))
       return "NEEDED";
-    if (/^(아직계산안했어요|비용을몰라요|아직모르겠어요)$/.test(input))
+    if (/^(아직계산안했어요|비용을몰라요)$/.test(input))
       return "COST_NOT_ESTIMATED";
   }
   if ("ANSWERED" in choices && "NONE" in choices) {

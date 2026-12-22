@@ -71,6 +71,8 @@ if __name__ == "__main__":
             if payload["field"] == "title" and value == "이름은 장바구니 도우미로 할게요":
                 return {"intent": "ANSWER", "reply": "이 이름으로 정리할까요?", "candidate": {
                     "value": "장바구니 도우미", "quote": value, "confirmation": True}}
+            if payload["field"] == "problem_statement" and value.startswith("장문 검토 사례"):
+                return {"intent": "CLARIFY", "reply": "불편했던 상황을 조금만 더 알려주세요.", "candidate": None}
             if payload["field"] == "funding.step" and value == "지금 별도로 진행할 준비 계획은 전혀 세우지 않았어요.":
                 return {"intent": "ANSWER", "reply": "", "candidate": {
                     "value": "없음", "quote": value, "confirmation": True, "answer_status": "ANSWERED"}}
