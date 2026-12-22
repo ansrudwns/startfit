@@ -4,6 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../stores/auth";
 import { usePreview } from "../../composables/usePreview";
 import { useAnalysisStore } from "../../stores/analysis";
+import logoUrl from "../../report/f3.svg";
+import brandMarkUrl from "../../assets/brand-mark.svg";
 const analysis = useAnalysisStore();
 const route = useRoute();
 const router = useRouter();
@@ -44,8 +46,11 @@ async function leave() {
   <header class="site-header">
     <div class="header-inner">
       <RouterLink to="/" class="wordmark" aria-label="StartFit 홈"
-        >StartFit<span class="brand-dot">.</span></RouterLink
-      >
+        ><img :src="brandMarkUrl" alt="" class="brand-mark" /><img
+          :src="logoUrl"
+          alt=""
+          class="brand-logo"
+      /></RouterLink>
       <nav class="main-nav" aria-label="주 메뉴">
         <RouterLink
           to="/"
@@ -99,6 +104,9 @@ async function leave() {
 <style scoped>
 .job-count {
   font-size: 11px;
-  color: var(--lavender);
+  color: #3d6cb9;
+}
+.main-nav .selected .job-count {
+  color: #c8f6b8;
 }
 </style>

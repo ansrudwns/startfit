@@ -226,7 +226,7 @@ test.describe("개발 전용 화면 검수", () => {
     await page.goto("/?preview=1");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(0, 0, 0)",
+      "rgb(252, 253, 252)",
     );
     await expect(
       page.getByRole("navigation", { name: "주 메뉴" }),

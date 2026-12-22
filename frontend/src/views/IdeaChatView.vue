@@ -16,6 +16,7 @@ import {
 import { evidenceFields, invalidateEvidence } from "../data/evidence";
 import AppIcon from "../components/common/AppIcon.vue";
 import ChatToast from "../components/common/ChatToast.vue";
+import logoUrl from "../report/f3.svg";
 import { useChatToast } from "../composables/useChatToast";
 import {
   choiceValue,
@@ -1151,17 +1152,18 @@ async function save() {
 
 <template>
   <IdeaSkeleton v-if="loading" />
-  <div v-else-if="loadError" class="panel empty-state" role="alert">
+  <div v-else-if="loadError" class="panel empty-state chat-load-error" role="alert">
     {{ loadError }}
     <button class="quiet-button" v-if="retryable" @click="resume(resumeId)">
       다시 시도
     </button>
-    <RouterLink to="/ideas">목록으로</RouterLink>
+    <RouterLink class="button button-secondary" to="/ideas">목록으로</RouterLink>
   </div>
   <section v-else class="idea-chat" :class="{ initial }">
     <div v-if="initial" class="opening">
       <p class="question-meta">
-        <span class="speaker">StartFit</span
+        <span class="speaker"
+          ><img :src="logoUrl" alt="StartFit" class="speaker-logo" /></span
         ><span class="requirement">필수</span>
       </p>
       <h1>{{ current.question }}</h1>
@@ -1251,14 +1253,17 @@ async function save() {
         >
           <div>
             <div class="question-meta">
-              <span class="speaker">{{
-                editing !== null
-                  ? "답변 수정"
-                  : personalized[current.key] &&
-                      prompts[current.key] === personalized[current.key]
-                    ? "StartFit AI"
-                    : "StartFit"
-              }}</span><span class="requirement">{{
+              <span v-if="editing !== null" class="speaker">답변 수정</span
+              ><span v-else class="speaker"
+                ><img :src="logoUrl" alt="StartFit" class="speaker-logo" /><span
+                  v-if="
+                    personalized[current.key] &&
+                    prompts[current.key] === personalized[current.key]
+                  "
+                  class="speaker-ai"
+                  >AI</span
+                ></span
+              ><span class="requirement">{{
                 current.optional || current.key === "mvp_answer"
                   ? "선택"
                   : "필수"
@@ -1563,6 +1568,10 @@ async function save() {
 </template>
 
 <style scoped>
+.chat-load-error {
+  width: min(760px, calc(100% - 40px));
+  margin: 48px auto;
+}
 .idea-chat {
   width: min(760px, calc(100% - 40px));
   overflow-wrap: anywhere;
@@ -1588,7 +1597,7 @@ async function save() {
 }
 .opening p,
 .hint {
-  color: #a9a4b0;
+  color: #6e7582;
   font-size: 14px;
   line-height: 1.75;
 }
@@ -1606,7 +1615,7 @@ async function save() {
   justify-content: space-between;
   gap: 16px;
   font-size: 12px;
-  color: #b4aebf;
+  color: #6e7582;
 }
 .progress {
   padding: 24px 0 18px;
@@ -1615,16 +1624,18 @@ async function save() {
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 3px;
-  accent-color: var(--purple);
+  height: 4px;
+  accent-color: #3d6cb9;
   border: none;
-  background: #25232b;
+  border-radius: 999px;
+  background: #dce4f0;
+  overflow: hidden;
 }
 progress::-webkit-progress-bar {
-  background: #25232b;
+  background: #dce4f0;
 }
 progress::-webkit-progress-value {
-  background: var(--purple);
+  background: #3d6cb9;
   transition: width 0.35s ease;
 }
 .thread {
@@ -1632,15 +1643,40 @@ progress::-webkit-progress-value {
   min-height: 6rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 10px 14px 0;
+  padding: 6px 10px 16px 2px;
   scrollbar-width: thin;
-  scrollbar-color: #35313c transparent;
+  scrollbar-color: #cbd5e1 transparent;
 }
 .guide {
   display: flex;
   align-items: flex-start;
   gap: 14px;
   margin: 20px 0;
+}
+.guide.latest {
+  width: fit-content;
+  max-width: 85%;
+  margin: 16px 0 12px;
+  padding: 16px 20px;
+  border-radius: 18px 18px 18px 4px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #d8e2f0;
+  box-shadow: 0 2px 10px rgba(34, 37, 42, 0.045);
+  backdrop-filter: blur(4px);
+}
+.guide.latest > div {
+  width: auto;
+  max-width: 100%;
+}
+.guide.latest:has(.amount-entry) {
+  width: min(560px, 92%);
+}
+.guide.latest h2 {
+  font-size: 18px;
+  margin: 4px 0 6px;
+}
+.guide.latest .question-meta {
+  margin-bottom: 6px;
 }
 .guide h2 {
   white-space: pre-wrap;
@@ -1655,9 +1691,9 @@ progress::-webkit-progress-value {
 .amount-entry {
   margin-top: 18px;
   padding: 18px;
-  background: #17151b;
-  border: 1px solid #494150;
-  border-radius: 8px;
+  background: #f4f7fc;
+  border: 1px solid #d4dfef;
+  border-radius: 12px;
   max-width: 540px;
 }
 .amount-entry label {
@@ -1677,24 +1713,29 @@ progress::-webkit-progress-value {
   gap: 12px;
   min-width: 0;
   flex: 1;
-  border: 1px solid #62516f;
-  border-radius: 6px;
-  background: #0d0c0f;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
   padding: 0 14px;
 }
 .won-input:focus-within {
-  border-color: var(--purple);
+  border-color: #3d6cb9;
+  box-shadow: 0 0 0 3px rgba(61, 108, 185, 0.12);
 }
 .won-input input {
   width: 100%;
   min-width: 0;
   border: 0;
   background: transparent;
+  box-shadow: none;
   padding: 14px 0;
   font-size: 16px;
   text-align: right;
-  color: #f3ebff;
+  color: #22252a;
   outline: none;
+}
+.won-input input:focus {
+  box-shadow: none;
 }
 .won-input span {
   flex: none;
@@ -1736,9 +1777,10 @@ progress::-webkit-progress-value {
 .answer-proposal {
   margin-top: 14px;
   padding: 16px 18px;
-  background: #19171e;
-  border: 1px solid #494150;
-  border-radius: 8px;
+  background: #f4f7fc;
+  border: 1px solid #d4dfef;
+  border-radius: 12px;
+  color: #22252a;
 }
 .answer-proposal p {
   margin: 0;
@@ -1747,21 +1789,22 @@ progress::-webkit-progress-value {
   margin: 20px 0 8px;
   max-width: 400px;
   font-size: 13px;
-  color: var(--lavender);
+  color: #3d6cb9;
+  font-weight: 500;
   outline: none;
 }
 .generation-bar {
-  height: 3px;
+  height: 4px;
   margin-top: 10px;
   overflow: hidden;
-  background: #29242f;
-  border-radius: 3px;
+  background: #dce4f0;
+  border-radius: 999px;
 }
 .generation-bar span {
   display: block;
   width: 38%;
   height: 100%;
-  background: var(--purple);
+  background: #3d6cb9;
   animation: generating 1.2s ease-in-out infinite alternate;
 }
 @keyframes generating {
@@ -1773,14 +1816,15 @@ progress::-webkit-progress-value {
   }
 }
 .idea-composer.choice-mode {
-  background: #181818;
-  border-color: #484848;
+  background: #f4f7fc;
+  border-color: #dce4f0;
+  box-shadow: none;
 }
 .idea-composer.choice-mode textarea {
-  color: #c9c9c9;
+  color: #3a3f47;
 }
 .idea-composer.choice-mode textarea::placeholder {
-  color: #969696;
+  color: #6e7582;
 }
 @media (prefers-reduced-motion: reduce) {
   .generation-bar span {
@@ -1803,16 +1847,17 @@ progress::-webkit-progress-value {
 .question-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 10px;
 }
 .opening .question-meta {
   justify-content: center;
 }
 .requirement {
-  color: var(--muted);
+  color: #555c68;
   font-size: 11px;
-  border: 1px solid var(--border);
+  background: #ffffff;
+  border: 1px solid #d4dfef;
   border-radius: 5px;
   padding: 2px 6px;
 }
@@ -1832,19 +1877,49 @@ progress::-webkit-progress-value {
   min-height: 36px;
   border-radius: 8px;
 }
+.reply .edit-answer:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.78);
+}
 .reply .edit-answer:focus-visible {
   outline: 2px solid var(--purple);
   outline-offset: 2px;
 }
 .speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--lavender);
 }
-.past {
-  font-size: 15px;
-  color: #dbd7e2;
-  align-items: center;
+.speaker-logo {
+  height: 15px;
+  width: auto;
+  display: block;
+}
+.speaker-ai {
+  font-size: 11px;
+  font-weight: 700;
+  color: #3d6cb9;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.guide.past {
+  width: fit-content;
+  max-width: 85%;
+  margin: 14px 0 10px;
+  padding: 11px 16px;
+  border-radius: 18px 18px 18px 4px;
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid #dfe7f4;
+  box-shadow: 0 1px 4px rgba(34, 37, 42, 0.03);
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: #3a3f47;
+  align-items: flex-start;
+}
+.guide.past > div {
+  width: auto;
 }
 .reply {
   display: flex;
@@ -1856,19 +1931,21 @@ progress::-webkit-progress-value {
 .reply p {
   white-space: pre-wrap;
   max-width: 85%;
-  padding: 14px 20px;
-  border-radius: 22px 22px 5px 22px;
-  background: #241c31;
-  color: #f3ebff;
+  padding: 11px 16px;
+  border-radius: 18px 18px 4px 18px;
+  background: #dce8fb;
+  border: 1px solid #b8d0f5;
+  box-shadow: 0 2px 8px rgba(61, 108, 185, 0.08);
+  color: #1f3a66;
   font-size: 15px;
-  line-height: 1.8;
+  line-height: 1.75;
 }
 .reply button,
 .actions button,
 .skip {
   background: transparent;
   font-size: 12px;
-  color: #aaa4b4;
+  color: #6e7582;
   padding: 4px 8px;
 }
 .reply button:hover,
@@ -1904,8 +1981,9 @@ progress::-webkit-progress-value {
   border-top: 1px solid var(--border);
 }
 .choices button {
-  background: var(--surface);
-  border: 1px solid #443954;
+  background: #ffffff;
+  border: 1px solid #dce4f0;
+  color: #22252a;
   border-radius: 18px;
   padding: 12px 18px;
   font-size: 14px;
@@ -1914,14 +1992,15 @@ progress::-webkit-progress-value {
 }
 .choices button:hover,
 .choices .selected {
-  border-color: var(--purple);
-  background: #251c33;
+  border-color: #3d6cb9;
+  background: #ebf1fc;
+  color: #1f3a66;
 }
 .review {
-  border: 1px solid var(--border);
-  border-radius: 20px;
+  border: 1px solid #e4e9f2;
+  border-radius: 18px;
   padding: 24px;
-  background: var(--surface);
+  background: #ffffff;
 }
 .review h2 {
   font-size: 20px;
@@ -1950,9 +2029,10 @@ progress::-webkit-progress-value {
   font-size: 15px;
   line-height: 1.8;
   padding: 12px 16px;
-  background: #19171e;
-  border: 1px solid #36313e;
-  border-radius: 8px;
+  background: #f4f7fc;
+  border: 1px solid #dce4f0;
+  color: #22252a;
+  border-radius: 10px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -2003,12 +2083,26 @@ progress::-webkit-progress-value {
     gap: 9px;
     margin: 12px 0;
   }
+  .guide.latest {
+    max-width: 92%;
+    padding: 14px 16px;
+    border-radius: 16px 16px 16px 4px;
+  }
+  .guide.past {
+    max-width: 92%;
+    padding: 10px 14px;
+    border-radius: 16px 16px 16px 4px;
+    font-size: 14px;
+  }
+  .guide.latest h2 {
+    font-size: 16px;
+  }
   .guide h2 {
     font-size: 17px;
   }
   .reply p {
     font-size: 14px;
-    padding: 12px 16px;
+    padding: 10px 14px;
     max-width: 92%;
   }
   .idea-chat .idea-composer textarea {

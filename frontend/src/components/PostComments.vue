@@ -206,7 +206,7 @@ async function submit(action, entry) {
 <style scoped>
 .reply {
   margin-left: 24px;
-  border-left: 2px solid #514661;
+  border-left: 2px solid #bcd3f7;
   padding-left: 16px;
 }
 .comment p {

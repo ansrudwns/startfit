@@ -188,16 +188,29 @@ function turn(delta) {
 </template>
 <style scoped>
 .controls {
+  display: flex;
   flex-wrap: wrap;
   margin: 0 0 16px;
   align-items: center;
   gap: 16px;
+  font-size: 12.5px;
+  color: #6e7582;
+}
+.controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #3a3f47;
+  cursor: pointer;
 }
 .controls select {
-  color: inherit;
-  background: var(--surface, #201f25);
-  border-radius: 6px;
-  padding: 5px;
+  width: auto;
+  min-width: 108px;
+  color: #22252a;
+  background: var(--surface, #ffffff);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
 }
 .post-content {
   overflow-wrap: anywhere;
