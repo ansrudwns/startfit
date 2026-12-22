@@ -212,6 +212,9 @@ main:focus {
 }
 .quiet-link,
 .quiet-button {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.4;
   color: #4b525e;
   background: transparent;
   padding: 5px 0;
@@ -1421,7 +1424,8 @@ textarea {
   }
   .button-small {
     font-size: 10.5px;
-    padding: 7px 11px;
+    padding: 6px 12px;
+    min-height: 36px;
   }
   .review-bar {
     flex-wrap: wrap;
@@ -1615,6 +1619,7 @@ textarea {
   }
   .account-nav .quiet-button,
   .account-nav .quiet-link,
+  .account-nav .button-small,
   .filter-tabs button,
   .form-actions button,
   .tools button {
