@@ -99,7 +99,7 @@ defineProps({
 }
 i {
   display: block;
-  background: #302d35;
+  background: #e4e9f2;
   height: 12px;
   width: 32%;
   border-radius: 6px;

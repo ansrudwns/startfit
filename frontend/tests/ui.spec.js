@@ -212,13 +212,13 @@ test.describe("개발 전용 화면 검수", () => {
   });
   test.skip(production, "검수 모드는 개발 서버 전용");
 
-  test("순수 검정과 데스크톱 여백, 상단 내비게이션을 적용한다", async ({
+  test("보고서 파스텔 배경과 데스크톱 여백, 상단 내비게이션을 적용한다", async ({
     page,
   }) => {
     await page.goto("/?preview=1");
     await expect(page.locator("body")).toHaveCSS(
       "background-color",
-      "rgb(0, 0, 0)",
+      "rgb(252, 253, 252)",
     );
     await expect(
       page.getByRole("navigation", { name: "주 메뉴" }),

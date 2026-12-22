@@ -1,6 +1,7 @@
 <script setup>
 import { usePreview } from "./composables/usePreview";
 import AppHeader from "./components/common/AppHeader.vue";
+import SiteBackdrop from "./components/common/SiteBackdrop.vue";
 import { useAuthStore } from "./stores/auth";
 import { watch, onUnmounted } from "vue";
 import { useAnalysisStore } from "./stores/analysis";
@@ -15,6 +16,7 @@ watch(
 onUnmounted(() => analysis.reset(null));
 </script>
 <template>
+  <SiteBackdrop />
   <AppHeader />
   <div v-if="isPreview" class="review-bar" role="status">
     <span class="status-dot"></span>화면 검수 모드<span
@@ -83,7 +85,8 @@ onUnmounted(() => analysis.reset(null));
   padding: 18px;
   margin-top: 8px;
   overflow-wrap: anywhere;
-  box-shadow: 0 8px 24px #0006;
+  box-shadow: 0 10px 28px rgba(34, 37, 42, 0.12);
+  border-left: 4px solid #3d6cb9;
 }
 .job-notices p {
   font-size: 14px;

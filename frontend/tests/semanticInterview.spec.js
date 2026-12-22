@@ -492,7 +492,7 @@ test("선택 단계는 회색 입력창을 쓰고 자유 후속 질문에는 선
   await expect(page.locator(".idea-composer")).toHaveClass(/choice-mode/);
   await expect(page.locator(".idea-composer")).toHaveCSS(
     "background-color",
-    "rgb(24, 24, 24)",
+    "rgb(244, 247, 252)",
   );
   await click(page, "잘 모르겠어요");
   await expect(page.locator(".latest")).toContainText("어떤 동작");

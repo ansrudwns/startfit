@@ -161,7 +161,7 @@ async function save() {
       <label class="field"
         >태그<input v-model="tags" placeholder="쉼표로 구분해 최대 10개"
       /></label>
-      <label
+      <label class="share-toggle"
         ><input type="checkbox" v-model="sharing" /> 아이디어·보고서 요약
         공유</label
       >
@@ -197,3 +197,14 @@ async function save() {
     </form>
   </section>
 </template>
+<style scoped>
+.share-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  font-size: 13px;
+  color: #3a3f47;
+  cursor: pointer;
+}
+</style>
