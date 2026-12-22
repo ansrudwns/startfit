@@ -1,15 +1,24 @@
 <script setup>
-import { ref, onMounted, nextTick } from "vue";
+import { ref, computed, onMounted, nextTick } from "vue";
 import { api, apiError } from "../api/client";
 import ReportSource from "./ReportSource.vue";
 import IdeaSkeleton from "./IdeaSkeleton.vue";
+import { programCopy } from "../report/reading.js";
+import { highlightParts } from "../report/highlight.js";
+import { splitHeadlineTwoLines } from "../report/versionReview.js";
 import { riskNames } from "../data/report";
 
 const props = defineProps({
   report: Object,
+  conclusion: String,
+  headline: String,
   busy: Boolean,
   initialProgram: String,
 });
+const headlineLines = computed(() =>
+  splitHeadlineTwoLines(props.headline || "추천 지원사업"),
+);
+const conclusionHl = computed(() => highlightParts(props.conclusion));
 const periods = {
   OPEN: "접수 중",
   SCHEDULED: "접수 예정",
@@ -73,7 +82,12 @@ async function select(id) {
 </script>
 <template>
   <section class="panel detail-panel">
-    <h2>지원사업</h2>
+    <span class="section-eyebrow green">05 / 추천 지원사업</span>
+    <h2>
+      <template v-for="(line, i) in headlineLines" :key="i">
+        <br v-if="i > 0" />{{ line }}
+      </template>
+    </h2>
     <p class="small muted">
       분석 당시의 접수 상태예요. 신청 전 최신 공고에서 자격과 일정을 확인해
       주세요.
@@ -123,8 +137,17 @@ async function select(id) {
             {{ p.start_date || "시작일 미확인" }} ~
             {{ p.deadline || "마감일 미확인" }}
           </div>
-          <p v-if="p.support_summary">{{ p.support_summary }}</p>
-          <p v-if="p.match_reason">추천 이유 · {{ p.match_reason }}</p>
+          <p>{{ programCopy(p).summary }}</p>
+          <details v-if="p.support_summary?.length > 100">
+            <summary>지원 내용 전체 보기</summary>
+            <p>{{ p.support_summary }}</p>
+          </details>
+          <p v-if="p.application_target">
+            신청 대상 · {{ p.application_target }}
+          </p>
+          <p v-if="p.match_reason || p.matched_topics?.length">
+            <strong>추천 이유 · </strong>{{ programCopy(p).reason }}
+          </p>
           <p class="small muted">
             {{
               p.schedule_note ||
@@ -162,9 +185,6 @@ async function select(id) {
               label="신청 조건을 확인하고 있어요"
             />
             <template v-else>
-              <p v-if="p.application_target">
-                지원 대상 · {{ p.application_target }}
-              </p>
               <p
                 v-if="
                   detail.eligibility_status === 'NEEDS_REVIEW' &&
@@ -215,14 +235,37 @@ async function select(id) {
         </article>
       </template>
     </template>
+    <aside
+      v-if="conclusion && report.program_recommendations?.length"
+      class="page-summary summary-green"
+    >
+      <strong>추천 지원사업 분석 요약</strong>
+      <p>
+        {{ conclusionHl.before
+        }}<mark v-if="conclusionHl.match" class="hl-green">{{
+          conclusionHl.match
+        }}</mark
+        >{{ conclusionHl.after }}
+      </p>
+    </aside>
   </section>
 </template>
 <style scoped>
 article {
   scroll-margin-top: 100px;
-  padding: 14px 0;
-  border-top: 1px solid var(--border);
-  line-height: 1.7;
+  padding: 18px 20px;
+  margin: 14px 0;
+  border: 1px solid #e4e9f2;
+  border-left: 5px solid #bcd3f7;
+  border-radius: 14px;
+  background: #ffffff;
+  line-height: 1.65;
+}
+article:nth-of-type(3n + 2) {
+  border-left-color: #c8f6b8;
+}
+article:nth-of-type(3n) {
+  border-left-color: #ff9270;
 }
 button {
   margin-top: 8px;

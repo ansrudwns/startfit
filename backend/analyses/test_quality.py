@@ -9,6 +9,53 @@ from .services.report_language import clean_prose, fallback_summary, summary_tex
 from .services.report_language import present_risk, report_guidance
 
 
+class RoadmapTests(SimpleTestCase):
+    def test_advice_is_optional_and_bound_to_saved_task(self):
+        from .services.report_builder import _roadmap
+        tasks = [{"task_key": "a", "title": "고객 조사"}, {"task_key": "b", "title": "비용 검토"}]
+        advice = {"method": "마감 전에 카페에 할인 메뉴를 게시해 보세요.",
+                  "observe": "예약 뒤 실제로 수령한 메뉴를 기록하세요."}
+        draft = {"roadmap_summary": [
+            {"task_key": "unknown", **advice},
+            {"task_key": "b", "phase": "내일", **advice, "observe": "매출 50%를 달성하세요."},
+            {"task_key": "a", "phase": "1개월", "task": "대체 제목", **advice},
+        ]}
+        rows = _roadmap(tasks, draft, {})
+        self.assertEqual([row["task"] for row in rows], ["고객 조사", "비용 검토"])
+        self.assertEqual(rows[0]["ai_suggestion"], advice)
+        self.assertEqual(rows[1], _roadmap(tasks, {}, {})[1])
+        for invalid in (None, {}, "API 응답을 확인하세요.", "자격이 보장됩니다.", "기록하세요." * 30):
+            draft["roadmap_summary"][-1]["method"] = invalid
+            self.assertNotIn("ai_suggestion", _roadmap(tasks, draft, {})[0])
+
+    def test_mentor_tips_and_program_task_skip_suggestion(self):
+        from .services.report_builder import _roadmap
+        tasks = [
+            {"task_key": "core", "title": "고객 검증"},
+            {"task_key": "prog", "title": "지원사업 살펴보기", "support_program_id": 7},
+        ]
+        tip = {
+            "method": "앱 개발 전에 근처 카페 5곳과 오픈채팅으로 2주간 마감 할인 주문을 받아보세요.",
+            "observe": "수수료 조건에도 사장님이 매일 재고를 올리는지 확인합니다.",
+        }
+        audit = {
+            "method": "모집 공고를 읽어보세요.",
+            "observe": "신청 관심 여부를 기록하세요.",
+        }
+        draft = {
+            "roadmap_summary": [
+                {"task_key": "core", "phase": "1~2주", **tip},
+                {"task_key": "prog", "phase": "1개월", **tip},
+            ]
+        }
+        rows = _roadmap(tasks, draft, {})
+        self.assertEqual(rows[0]["ai_suggestion"], tip)
+        self.assertEqual(rows[1]["phase"], "1개월")
+        self.assertNotIn("ai_suggestion", rows[1])
+        draft["roadmap_summary"][0] = {"task_key": "core", **audit}
+        self.assertNotIn("ai_suggestion", _roadmap(tasks, draft, {})[0])
+
+
 class MarketTests(SimpleTestCase):
     def test_specific_queries_are_stable(self):
         core = ["마감 할인", "카페", "서비스"]
@@ -108,3 +155,73 @@ class ReportTests(SimpleTestCase):
         self.assertIn("예산", fallback_summary(rows[:1]))
         self.assertNotIn("부족", fallback_summary(rows[:1]))
         self.assertNotIn("0건", fallback_summary([]))
+
+
+class PositioningAndFidelityTests(SimpleTestCase):
+    def test_positioning_bounds_and_archetypes(self):
+        from .services.positioning import compute_positioning
+
+        high = compute_positioning(
+            None,
+            {"market": 90, "differentiation": 90, "tech_readiness": 90, "business_model": 90, "execution_readiness": 90},
+            [],
+        )
+        self.assertGreaterEqual(high["x"], 0.4)
+        self.assertLessEqual(high["x"], 4.7)
+        self.assertGreaterEqual(high["y"], 0.4)
+        self.assertLessEqual(high["y"], 4.7)
+        self.assertEqual(high["archetype"], "사업화 도약형")
+        low = compute_positioning(
+            None,
+            {"market": 20, "differentiation": 20, "tech_readiness": 20, "business_model": 20, "execution_readiness": 20},
+            [{"similarity_score": 0.9}],
+        )
+        self.assertEqual(low["archetype"], "기초 다지기형")
+
+    def test_answer_fidelity_scores_five_parts(self):
+        from .services.positioning import compute_answer_fidelity
+
+        empty = compute_answer_fidelity({}, {})
+        self.assertEqual(empty["score"], 0)
+        self.assertTrue(empty["low_confidence"])
+        self.assertEqual(len(empty["parts"]), 5)
+
+        rich = compute_answer_fidelity(
+            {
+                "solution_summary": "동네 카페 마감 직전 남는 디저트와 음료를 실시간 할인 예약으로 연결하는 방문 픽업 플랫폼입니다.",
+                "target_customer": "동네 카페 사장님과 20~30대 직장인",
+                "problem_statement": "마감 직전 폐기되는 디저트를 단골 외 소비자에게 알릴 수단이 부족합니다.",
+                "core_technology": "위치 기반 마감 재고 실시간 알림 및 픽업 예약",
+                "revenue_model": "거래 수수료 10%",
+                "has_mvp": True,
+            },
+            {
+                "funding.step": {"answer_status": "ANSWERED", "value": "초기 개발"},
+                "funding.period": {"answer_status": "ANSWERED", "value": "6개월"},
+                "funding.expected_cost": {"answer_status": "ANSWERED", "value": 1000},
+                "funding.available_budget": {"answer_status": "ANSWERED", "value": 1000},
+                "market_validation.validated": {"answer_status": "ANSWERED", "value": True},
+                "market_validation.method": {"answer_status": "ANSWERED", "value": "인터뷰"},
+                "market_validation.result": {"answer_status": "ANSWERED", "value": "확인"},
+                "technical_validation.tested": {"answer_status": "ANSWERED", "value": True},
+                "technical_validation.result": {"answer_status": "ANSWERED", "value": "완료"},
+            },
+        )
+        self.assertGreater(rich["score"], 60)
+        self.assertFalse(rich["low_confidence"])
+
+    def test_sanitize_map_rejects_internal_terms(self):
+        from .services.report_builder import _sanitize_map
+
+        cleaned = _sanitize_map(
+            {
+                "market": "실제 결제 의향을 먼저 확인해 보세요.",
+                "landscape": "Track B API 오류가 있었습니다.",
+                "programs": "모집 조건을 원문에서 확인하세요.",
+            },
+            ("market", "landscape", "risks", "programs"),
+            {},
+        )
+        self.assertIn("market", cleaned)
+        self.assertNotIn("landscape", cleaned)
+        self.assertIn("programs", cleaned)

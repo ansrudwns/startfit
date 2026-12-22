@@ -571,6 +571,11 @@ erDiagram
 | `created_at` | `DateTimeField` / `DATETIME` | `NOT NULL` | 보고서 생성 일시 |
 
 #### ⑩ `analyses_similarcompanymatch` (`SimilarCompanyMatch`)
+
+**D08 저장 설계안 · 미구현** 검증한 외부 기업은 기존 기업과 먼저 대조한다. 신규 기업은 운영사별로 안정적인 식별자를 확보하고 원천 구분, 필수 필드, 모델 선택값 및 전달 스키마가 지원될 때만 등록한다. 검색 순번이나 기사 URL을 기업 ID로 쓰지 않는다. 웹문서·뉴스는 발견 경로이며 실제 출처는 검증한 원문이다.
+
+선정 결과는 기존 보고서별 매칭에 저장하고 서비스명, 운영사, 근거 URL·수집 시점, 비교한 기능을 분석 당시 값으로 보존한다. 검색 상태와 집계는 보고서의 `market_tech_analysis.company_discovery`에 둔다. 기존 보고서에 소급 반영하지 않는다. 신규 원천 코드와 마이그레이션 필요 여부는 구현 전 결정한다.
+
 | 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
 | --- | --- | --- | --- |
 | `id` | `BigAutoField` / `BIGINT` | `PK` | 유사 기업 매칭 ID |

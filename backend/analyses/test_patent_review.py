@@ -35,8 +35,10 @@ class ReviewIntegrationTests(TestCase):
         return finalize_report(self.report, requester_id=self.owner.pk)
 
     def test_final_report_uses_grounded_snapshot_and_reuses_cache(self):
+        from .services.ai_client import ANALYSIS_MODEL
         original = deepcopy(self.handoff)
         result = self.finish()
+        self.assertEqual(self.chat.call_args.kwargs["model"], ANALYSIS_MODEL)
         self.assertEqual(result.status, "COMPLETED")
         self.assertEqual(result.track_a_handoff, original)
         review = result.track_b_result["patent_relevance"]["items"][0]

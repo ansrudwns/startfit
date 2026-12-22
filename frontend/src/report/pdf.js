@@ -2,9 +2,9 @@ import pdf from "pdfmake/build/pdfmake";
 import normal from "./NanumGothic-Regular.ttf?url";
 import bold from "./NanumGothic-Bold.ttf?url";
 import logo from "./f3.svg?raw";
-import { scoring, evidenceText } from "./model";
-import { sourceUrl } from "../data/report";
-import { similarity } from "../data/companies";
+import { reportDefinition } from "./layout.js";
+import { PDF_H, PDF_STYLES, PDF_W, buildPdfSheets } from "./pdfHtml.js";
+import { sourceUrl } from "../data/report.js";
 
 const fonts = {
   normal: new URL(normal, location.href).href,
@@ -12,383 +12,365 @@ const fonts = {
 };
 pdf.setFonts({ Nanum: fonts });
 pdf.setUrlAccessPolicy((url) => Object.values(fonts).includes(String(url)));
-const heading = (text) => ({
-  text,
-  bold: true,
-  fontSize: 14,
-  margin: [0, 17, 0, 8],
-});
-const line = (text) => ({
-  text: String(text || ""),
-  margin: [0, 3, 0, 4],
-  color: "#383838",
-});
-const section = (n, en, title) => ({
-  stack: [
-    {
-      text: n + "    /    " + en,
-      fontSize: 9,
-      bold: true,
-      characterSpacing: 1,
-    },
-    { text: title, bold: true, fontSize: 23, margin: [0, 7, 0, 12] },
-  ],
-  pageBreak: n === "01" ? undefined : "before",
-});
-const link = (text, url) =>
-  sourceUrl(url)
-    ? { text, link: sourceUrl(url), decoration: "underline" }
-    : { text };
-function table(headers, widths, rows, compact = false) {
+
+const A4_W_PT = 595.28;
+const A4_H_PT = 841.89;
+const SCALE = 2; // 2x Retina crisp text & vector rendering
+const SOFT_FIT_MAX_H = 1185; // Tier 2: <= 5.5% overflow gets gentle proportional fit
+const MIN_BODY_SCALE = 0.945;
+
+let fontCssPromise = null;
+async function toDataUrl(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("font fetch failed");
+  const buf = await res.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return "data:font/ttf;base64," + btoa(binary);
+}
+
+function getEmbeddedFontCss() {
+  if (!fontCssPromise) {
+    fontCssPromise = Promise.all([toDataUrl(fonts.normal), toDataUrl(fonts.bold)]).then(
+      ([regUrl, boldUrl]) => `
+        @font-face {
+          font-family: "NanumPdf";
+          src: url("${regUrl}") format("truetype");
+          font-weight: 400;
+          font-style: normal;
+        }
+        @font-face {
+          font-family: "NanumPdf";
+          src: url("${boldUrl}") format("truetype");
+          font-weight: 700;
+          font-style: normal;
+        }
+      `,
+    );
+  }
+  return fontCssPromise;
+}
+
+function loadSvgImage(svgMarkup) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = (e) => reject(e);
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
+  });
+}
+
+function createShadowHost(fontCss) {
+  const host = document.createElement("div");
+  host.style.cssText =
+    `position:fixed;left:-20000px;top:0;width:${PDF_W}px;pointer-events:none;z-index:-1;`;
+  const shadow = host.attachShadow({ mode: "open" });
+  document.body.appendChild(host);
   return {
-    table: {
-      headerRows: 1,
-      widths,
-      body: [
-        headers.map((text) => ({ text, bold: true, fillColor: "#eeeeee" })),
-        ...rows,
-      ],
-    },
-    fontSize: compact ? 9 : 9.5,
-    lineHeight: compact ? 1.15 : 1.33,
-    layout: {
-      hLineWidth: (i) => (i === 0 ? 1 : 0.45),
-      vLineWidth: () => 0,
-      hLineColor: (i) => (i === 0 ? "#111111" : "#cccccc"),
-      paddingTop: () => (compact ? 4 : 7),
-      paddingBottom: () => (compact ? 4 : 7),
-      paddingLeft: () => 6,
-      paddingRight: () => 6,
+    host,
+    shadow,
+    setHtml(sheetHtml) {
+      shadow.innerHTML = `<style>${fontCss}${PDF_STYLES}</style>${sheetHtml}`;
     },
   };
 }
-function meter(value, width) {
-  const canvas = [
-    { type: "rect", x: 0, y: 0, w: width, h: 7, color: "#ebebeb" },
-  ];
-  if (value == null) {
-    for (let x = 0; x < width - 4; x += 5)
-      canvas.push({
-        type: "line",
-        x1: x,
-        y1: 7,
-        x2: x + 4,
-        y2: 0,
-        lineWidth: 0.7,
-        lineColor: "#aaaaaa",
-      });
-  } else if (value > 0)
-    canvas.push({
-      type: "rect",
-      x: 0,
-      y: 0,
-      w: (width * Math.min(100, value)) / 100,
-      h: 7,
-      color: "#171717",
-    });
-  return { canvas, margin: [0, 3, 0, 0] };
+
+function makeContinuationHeader(headerEl) {
+  const wrap = document.createElement("div");
+  const chBar = headerEl.querySelector(".ch-bar");
+  if (chBar) {
+    const barClone = chBar.cloneNode(true);
+    const leftSpan = barClone.querySelector("span");
+    if (leftSpan && !leftSpan.textContent.includes("(계속)")) {
+      leftSpan.appendChild(document.createTextNode(" (계속)"));
+    }
+    wrap.appendChild(barClone);
+  }
+  return wrap;
 }
-function ring(m) {
-  if (!m.risks.length) return line("진단 결과 미확인");
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">' +
-    m.profile.arcs
-      .map(
-        (x) =>
-          '<path fill="none" stroke="' +
-          x.color +
-          '" stroke-width="24" d="' +
-          x.path +
-          '"/>',
-      )
-      .join("") +
-    "</svg>";
-  return {
-    columns: [
-      { svg, width: 89 },
-      {
-        width: "*",
-        stack: [
-          { text: "진단 항목 " + m.risks.length + "건", bold: true },
-          ...m.profile.legend.map((g) => ({
-            columns: [
-              {
-                width: 11,
-                canvas: [
-                  { type: "rect", x: 0, y: 3, w: 8, h: 8, color: g.color },
-                ],
-              },
-              { text: g.label + "  " + g.count + "건", fontSize: 9 },
-            ],
-            margin: [0, 5, 0, 0],
-            columnGap: 1,
-          })),
-        ],
-        margin: [0, 7, 0, 0],
-      },
-    ],
-    columnGap: 12,
+
+function applySoftFitIfNeeded(sheetEl) {
+  sheetEl.style.height = "auto";
+  sheetEl.style.minHeight = PDF_H + "px";
+  const measuredH = Math.ceil(sheetEl.scrollHeight);
+  if (measuredH <= PDF_H) {
+    sheetEl.style.height = PDF_H + "px";
+    return measuredH;
+  }
+  if (measuredH <= SOFT_FIT_MAX_H) {
+    const bodyEl = sheetEl.querySelector(".sheet-body");
+    const footerEl = sheetEl.querySelector(".wm-footer");
+    if (bodyEl) {
+      const footerH = footerEl ? Math.ceil(footerEl.getBoundingClientRect().height) : 46;
+      const bodyH = Math.ceil(bodyEl.scrollHeight);
+      const availH = Math.max(100, PDF_H - footerH - 4);
+      const scale = Math.max(MIN_BODY_SCALE, Math.min(0.999, availH / bodyH));
+      bodyEl.style.flex = "none";
+      bodyEl.style.width = (100 / scale).toFixed(3) + "%";
+      bodyEl.style.transform = `scale(${scale.toFixed(4)})`;
+      bodyEl.style.transformOrigin = "top left";
+      bodyEl.style.marginBottom = `-${Math.ceil(bodyH * (1 - scale))}px`;
+      sheetEl.style.height = PDF_H + "px";
+      return PDF_H;
+    }
+  }
+  sheetEl.style.height = measuredH + "px";
+  return measuredH;
+}
+
+/**
+ * 3-tier anti-squish sheet expander:
+ * - Tier 1 (<= 1123px): keep untouched
+ * - Tier 2 (1124..1185px): gentle proportional fit (scale >= 0.945)
+ * - Tier 3 (> 1185px): split cleanly at direct block boundaries inside .sheet-body
+ */
+export function expandSheet(sheetHtml, { setHtml, shadow }) {
+  setHtml(sheetHtml);
+  const sheetEl = shadow.querySelector(".a4-sheet");
+  if (!sheetEl) return [sheetHtml];
+
+  // Cover sheets are never split by card boundaries
+  if (sheetEl.classList.contains("cover-sheet")) {
+    applySoftFitIfNeeded(sheetEl);
+    return [sheetEl.outerHTML];
+  }
+
+  sheetEl.style.height = "auto";
+  sheetEl.style.minHeight = PDF_H + "px";
+  const rawH = Math.ceil(sheetEl.scrollHeight);
+
+  if (rawH <= SOFT_FIT_MAX_H) {
+    applySoftFitIfNeeded(sheetEl);
+    return [sheetEl.outerHTML];
+  }
+
+  const bodyEl = sheetEl.querySelector(".sheet-body");
+  if (!bodyEl || bodyEl.children.length <= 2) {
+    return [sheetEl.outerHTML];
+  }
+
+  const headerEl = bodyEl.children[0];
+  const blocks = Array.from(bodyEl.children).slice(1);
+  const footerEl = sheetEl.querySelector(".wm-footer");
+  const baseClass = sheetEl.className;
+  const bodyClass = bodyEl.className;
+  const bodyStyle = bodyEl.getAttribute("style") || "";
+  const extraBg = Array.from(sheetEl.children).filter(
+    (el) => el !== bodyEl && el !== footerEl,
+  );
+
+  const buildPageShell = (isCont) => {
+    const sec = document.createElement("section");
+    sec.className = baseClass;
+    sec.style.height = "auto";
+    sec.style.minHeight = PDF_H + "px";
+    if (!isCont) {
+      for (const bg of extraBg) sec.appendChild(bg.cloneNode(true));
+    }
+    const b = document.createElement("div");
+    b.className = bodyClass;
+    if (bodyStyle) b.setAttribute("style", bodyStyle);
+    b.appendChild(isCont ? makeContinuationHeader(headerEl) : headerEl.cloneNode(true));
+    sec.appendChild(b);
+    if (footerEl) sec.appendChild(footerEl.cloneNode(true));
+    return { sec, body: b };
   };
+
+  const packed = [];
+  let current = buildPageShell(false);
+  shadow.appendChild(current.sec);
+  let blockCount = 0;
+
+  for (const block of blocks) {
+    const clone = block.cloneNode(true);
+    current.body.appendChild(clone);
+    const h = Math.ceil(current.sec.scrollHeight);
+    if (h > PDF_H && blockCount >= 1) {
+      current.body.removeChild(clone);
+      applySoftFitIfNeeded(current.sec);
+      packed.push(current.sec.outerHTML);
+      shadow.removeChild(current.sec);
+
+      current = buildPageShell(true);
+      shadow.appendChild(current.sec);
+      current.body.appendChild(clone);
+      blockCount = 1;
+    } else {
+      blockCount += 1;
+    }
+  }
+
+  applySoftFitIfNeeded(current.sec);
+  packed.push(current.sec.outerHTML);
+  shadow.removeChild(current.sec);
+  return packed;
 }
-function overview(r, m) {
-  return [
-    section("01", "BUSINESS READINESS REPORT", m.title),
-    line(
-      "사업화 가능성 진단 보고서    /    " +
-        m.date +
-        "    /    아이디어 v" +
-        r.version_no,
-    ),
-    ...m.flags.map(line),
-    line(m.idea.solution_summary),
-    {
-      columns: [
-        {
-          stack: [
-            heading("영역별 준비도"),
-            ...m.scores.map((s) => ({
-              columns: [
-                { text: s.label, width: 77 },
-                { text: s.weight + "%", width: 26 },
-                meter(s.value, 72),
-                {
-                  text: s.value == null ? "보류" : s.value + "점",
-                  alignment: "right",
-                  bold: true,
-                },
-              ],
-              margin: [0, 4, 0, 4],
-              columnGap: 2,
-              fontSize: 9,
-            })),
-          ],
-        },
-        { stack: [heading("리스크 진단 분포"), ring(m)] },
-      ],
-      columnGap: 23,
-    },
-    heading(m.total),
-    line(m.reason),
-    heading("핵심 진단 의견"),
-    line(r.executive_summary || "저장된 요약이 없습니다."),
-    line(m.caveat),
-    ...(m.tasks.length ? [heading("우선 실행 과제"), line(m.priority)] : []),
-  ];
+
+function updateFooterNumber(sheetHtml, pageNo, totalBodyPages, { setHtml, shadow }) {
+  setHtml(sheetHtml);
+  const footerSpan = shadow.querySelector(".wm-footer span");
+  if (footerSpan) {
+    footerSpan.textContent =
+      String(pageNo).padStart(2, "0") + " / " + String(totalBodyPages).padStart(2, "0");
+  }
+  const sheetEl = shadow.querySelector(".a4-sheet");
+  return sheetEl ? sheetEl.outerHTML : sheetHtml;
 }
-function market(r, m) {
-  const a = r.track_a_handoff || {};
-  return [
-    section("02", "MARKET VALIDATION", "시장과 고객"),
-    table(
-      ["사업모델", "분석 당시 입력"],
-      [80, "*"],
-      [
-        ["목표 고객", m.idea.target_customer || "미확인"],
-        ["고객 문제", m.idea.problem_statement || "미확인"],
-        ["수익모델", m.idea.revenue_model || "미확인"],
-      ],
-    ),
-    heading("검색 관심도 추이"),
-    ...(m.series.length
-      ? [
-          line(
-            [
-              m.trend.keywords?.join(" · "),
-              m.trend.start_date,
-              m.trend.end_date,
-            ]
-              .filter(Boolean)
-              .join("   /   "),
-          ),
-          table(
-            ["기간", "상대 검색 관심도", "지수"],
-            [83, "*", 50],
-            m.series.map((x) => [
-              x.period || "미확인",
-              meter(x.ratio, 305),
-              String(x.ratio),
-            ]),
-          ),
-          line(
-            "조회 기간 내 최대치를 100으로 둔 상대 지수입니다. 마지막 구간은 집계 기간이 짧을 수 있습니다.",
-          ),
-        ]
-      : [line("검색 추이를 확인할 자료가 부족합니다.")]),
-    ...(a.market_news || []).map((n) =>
-      link(n.title, a.sources?.[n.source_ref]?.source_url),
-    ),
-    heading("영역별 평가 근거"),
-    table(
-      ["영역", "점수", "주요 근거"],
-      [83, 37, "*"],
-      m.scores.map((s) => [
-        s.label,
-        s.value == null ? "보류" : s.value + "점",
-        [...new Set(s.proof.map(evidenceText).filter(Boolean))].join(" · ") ||
-          "저장된 근거 없음",
-      ]),
-    ),
-  ];
-}
-function landscape(r, m) {
-  const review = r.patent_review_summary;
-  const items = m.patents.length
-    ? m.patents.map((p) => [
-        p.application_no || "미확인",
-        p.patent_snapshot?.title || "제목 미확인",
-        p.match_reason || "판단 보류",
-      ])
-    : (r.track_a_handoff?.patent_search?.items || []).map((p) => [
-        p.application_no || "미확인",
-        p.title || "미확인",
-        "검색 후보",
-      ]);
-  return [
-    section("03", "COMPETITIVE LANDSCAPE", "경쟁 환경과 선행 특허"),
-    heading("유사 기업"),
-    ...(m.companies.length
-      ? [
-          table(
-            ["기업", "유사도", "추천 이유"],
-            [110, 46, "*"],
-            m.companies.map((c) => [
-              c.name,
-              similarity(c.similarity_score),
-              c.recommendation_reason || "근거 미확인",
-            ]),
-          ),
-        ]
-      : [line(m.caveat || "비교 가능한 기업 자료를 확인하지 못했습니다.")]),
-    heading("기술 및 특허 검토"),
-    line(m.idea.core_technology || "핵심 기술 미확인"),
-    ...(review?.reviewed_unique_count != null
-      ? [
-          line(
-            "초록 검토 " +
-              review.reviewed_unique_count +
-              "건 · 관련 " +
-              (review.related_unique_count ?? "미확인") +
-              "건",
-          ),
-        ]
-      : []),
-    ...(items.length
-      ? [table(["출원번호", "발명의 명칭", "검토 근거"], [87, 160, "*"], items)]
-      : [line("표시할 특허 후보가 없습니다.")]),
-    ...(r.market_tech_analysis?.analytical_hypotheses || []).map((h) =>
-      line("가설 · " + h),
-    ),
-  ];
-}
-function actions(r, m) {
-  return [
-    section("04", "ACTION PLAN", "리스크와 실행 계획"),
-    ...(m.risks.length
-      ? [
-          table(
-            ["영역", "진단", "근거"],
-            [92, 76, "*"],
-            m.risks.map((x) => [
-              x.name,
-              x.label,
-              [x.evidence_fact, ...(x.limitations || [])]
-                .filter(Boolean)
-                .join(" ") || "미확인",
-            ]),
-            true,
-          ),
-        ]
-      : [line("진단 결과 미확인")]),
-    heading("실행 로드맵"),
-    ...(m.tasks.length
-      ? [
-          table(
-            ["순위", "일정", "권장 과제", "상태"],
-            [25, 52, "*", 40],
-            m.tasks.map((t) => [
-              String(t.priority_rank),
-              t.phase,
-              t.title,
-              t.is_completed ? "완료" : "미완료",
-            ]),
-            true,
-          ),
-        ]
-      : [
-          line(
-            r.result_available && r.recommendations
-              ? "추천된 실행 과제가 없습니다."
-              : "저장된 추천 결과를 확인할 수 없습니다.",
-          ),
-        ]),
-  ];
-}
-function resources(r, m) {
-  return [
-    section("05", "RESOURCES AND METHODOLOGY", "지원사업과 평가 기준"),
-    ...(m.programs.length
-      ? [
-          table(
-            ["순위", "지원사업명 · 원문 링크", "접수 마감"],
-            [29, "*", 76],
-            m.programs.map((p, i) => [
-              String(i + 1),
-              link(p.title, p.source_url),
-              p.deadline || "미확인",
-            ]),
-          ),
-          line(
-            "분석 당시의 추천입니다. 공고 원문에서 신청 자격, 업종, 지역, 업력과 신청 기간을 확인하세요.",
-          ),
-        ]
-      : [line("이 보고서에 표시할 추천 공고가 없습니다.")]),
-    heading("점수 산출 기준"),
-    ...scoring.map(line),
-    heading("출처 및 분석 한계"),
-    line(m.sources),
-    line(r.analysis_limitations || "기록된 분석 한계가 없습니다."),
-  ];
-}
-export function makePdf(r, m) {
-  return pdf
-    .createPdf({
-      info: { title: m.title, author: "StartFit" },
-      pageSize: "A4",
-      pageMargins: [43, 72, 43, 56],
-      header: () => ({
-        margin: [43, 25, 43, 0],
-        columns: [
-          { svg: logo, width: 75 },
-          {
-            text: "STARTFIT     /     BUSINESS READINESS",
-            alignment: "right",
-            fontSize: 8,
-            margin: [0, 6, 0, 0],
-          },
-        ],
-      }),
-      footer: (n, total) => ({
-        margin: [43, 10, 43, 0],
-        columns: [
-          "StartFit    /    사업화 가능성 진단 보고서    v" + r.version_no,
-          { text: n + "   /   " + total, alignment: "right" },
-        ],
-        fontSize: 9,
-      }),
-      defaultStyle: {
-        font: "Nanum",
-        wordBreak: "break-all",
-        fontSize: 10.5,
-        lineHeight: 1.33,
-        color: "#151515",
-      },
-      content: [
-        ...overview(r, m),
-        ...market(r, m),
-        ...landscape(r, m),
-        ...actions(r, m),
-        ...resources(r, m),
-      ],
+
+async function renderSheetToImage(sheetHtml, fontCss, ctxHost) {
+  ctxHost.setHtml(sheetHtml);
+  const sheetEl = ctxHost.shadow.querySelector(".a4-sheet");
+  if (!sheetEl) throw new Error("missing sheet element");
+
+  // Preserve soft-fit height if already fixed, else measure natural height
+  const measuredH = Math.max(PDF_H, Math.ceil(sheetEl.scrollHeight));
+  sheetEl.style.height = measuredH + "px";
+
+  const sheetRect = sheetEl.getBoundingClientRect();
+  const links = Array.from(sheetEl.querySelectorAll("a[href]"))
+    .map((a) => {
+      const href = sourceUrl(a.getAttribute("href"));
+      if (!href) return null;
+      const r = a.getBoundingClientRect();
+      return {
+        href,
+        x: r.left - sheetRect.left,
+        y: r.top - sheetRect.top,
+        w: r.width,
+        h: r.height,
+      };
     })
-    .getBlob();
+    .filter(Boolean);
+
+  // Serialize valid XHTML for SVG foreignObject
+  const xhtml = new XMLSerializer().serializeToString(sheetEl);
+  const svgMarkup =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${PDF_W}" height="${measuredH}" viewBox="0 0 ${PDF_W} ${measuredH}">` +
+    `<foreignObject width="100%" height="100%">` +
+    `<div xmlns="http://www.w3.org/1999/xhtml">` +
+    `<style>${fontCss}${PDF_STYLES}</style>` +
+    xhtml +
+    `</div>` +
+    `</foreignObject>` +
+    `</svg>`;
+
+  const img = await loadSvgImage(svgMarkup);
+  // Give Chromium one frame to finish decoding embedded font glyphs inside SVG
+  if (document.fonts?.ready) await document.fonts.ready;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = PDF_W * SCALE;
+  canvas.height = measuredH * SCALE;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#FCFDFC";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  // Slice vertically only if a single indivisible block still exceeds A4
+  const pages = [];
+  const slicePx = PDF_H * SCALE;
+  for (let y = 0; y < canvas.height; y += slicePx) {
+    const h = Math.min(slicePx, canvas.height - y);
+    let dataUrl;
+    if (y === 0 && h === canvas.height) {
+      dataUrl = canvas.toDataURL("image/png");
+    } else {
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = canvas.width;
+      pageCanvas.height = slicePx;
+      const pCtx = pageCanvas.getContext("2d");
+      pCtx.fillStyle = "#FCFDFC";
+      pCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+      pCtx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      dataUrl = pageCanvas.toDataURL("image/png");
+    }
+    const pageTopCss = y / SCALE;
+    const pageLinks = links
+      .filter((l) => l.y + l.h > pageTopCss && l.y < pageTopCss + PDF_H)
+      .map((l) => ({
+        ...l,
+        y: l.y - pageTopCss,
+      }));
+    pages.push({ dataUrl, links: pageLinks });
+  }
+  return pages;
+}
+
+export async function makePdf(r, m) {
+  let ctxHost = null;
+  try {
+    const fontCss = await getEmbeddedFontCss();
+    const rawSheets = buildPdfSheets(r, m, logo);
+    ctxHost = createShadowHost(fontCss);
+    if (document.fonts?.ready) await document.fonts.ready;
+
+    // Expand sheets (cover + body sheets) with 3-tier anti-squish logic
+    const coverHtml = rawSheets[0];
+    const expandedBody = [];
+    for (const html of rawSheets.slice(1)) {
+      const parts = expandSheet(html, ctxHost);
+      expandedBody.push(...parts);
+    }
+
+    const totalBodyPages = expandedBody.length;
+    const finalSheets = [
+      coverHtml,
+      ...expandedBody.map((html, idx) =>
+        updateFooterNumber(html, idx + 1, totalBodyPages, ctxHost),
+      ),
+    ];
+
+    const allPages = [];
+    for (const html of finalSheets) {
+      const rendered = await renderSheetToImage(html, fontCss, ctxHost);
+      allPages.push(...rendered);
+    }
+
+    const scaleX = A4_W_PT / PDF_W;
+    const scaleY = A4_H_PT / PDF_H;
+    const content = [];
+
+    allPages.forEach((page, idx) => {
+      const pageStack = [
+        {
+          image: page.dataUrl,
+          width: A4_W_PT,
+          height: A4_H_PT,
+          absolutePosition: { x: 0, y: 0 },
+        },
+        ...page.links.map((l) => ({
+          text: "\u00A0".repeat(Math.max(2, Math.min(80, Math.round(l.w / 5)))),
+          link: l.href,
+          fontSize: Math.max(6, l.h * scaleY),
+          opacity: 0,
+          absolutePosition: { x: l.x * scaleX, y: l.y * scaleY },
+        })),
+      ];
+      if (idx === 0) {
+        content.push({ stack: pageStack });
+      } else {
+        content.push({ text: "", pageBreak: "before" });
+        content.push({ stack: pageStack });
+      }
+    });
+
+    return await pdf
+      .createPdf({
+        info: { title: m.title, author: "StartFit" },
+        pageSize: "A4",
+        pageMargins: [0, 0, 0, 0],
+        defaultStyle: { font: "Nanum" },
+        content,
+      })
+      .getBlob();
+  } catch (err) {
+    console.warn("HTML-to-PDF fallback triggered:", err);
+    return pdf.createPdf(reportDefinition(r, m, logo)).getBlob();
+  } finally {
+    ctxHost?.host?.remove();
+  }
 }

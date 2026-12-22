@@ -36,6 +36,8 @@ def report_guidance(a, b, scores):
         notes.append("기업 비교 자료가 부족해 경쟁 범위를 판단하기 어렵습니다.")
     elif not a.get("similar_companies"):
         notes.append("직접 비교할 기업을 찾지 못했습니다. 경쟁사가 없거나 차별성이 입증됐다는 뜻은 아닙니다.")
+    elif len(a["similar_companies"]) <= 2:
+        notes.append("비교 기업이 적어 시장 전체의 경쟁 상황으로 확대해 해석하기 어렵습니다.")
     if b.get("program_recommendations"):
         notes.append("추천 순위는 신청 자격이나 선정 가능성을 뜻하지 않습니다. 업종·지역·업력과 신청 기간을 공고 원문에서 확인하세요.")
     pending = []

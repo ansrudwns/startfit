@@ -144,6 +144,8 @@ test("완료 저장 실패 시 상태 보존과 재시도, 이중 제출 차단"
   });
   await page.goto(url);
   const mark = page.getByRole("button", { name: "예산 정리 완료 표시" });
+  await expect(mark).toBeVisible();
+  await expect(page.getByText("미완료", { exact: true })).toHaveCount(0);
   await mark.click();
   await expect(page.getByRole("alert")).toContainText("이전 과제");
   await expect(page.getByText(/2개 중 0개 완료/)).toBeVisible();
