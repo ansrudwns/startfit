@@ -272,13 +272,13 @@ export async function createMascotScene(canvas) {
         const clearance = 0.22 * motion + 0.1 * swing * swing;
         arm.rotation.set(0.53 * swing, 0, side * (clearance - 0.82));
         arm.position.set(side * (0.36 + 0.04 * motion), 0.87, -0.045 * swing);
-        if (side > 0 && hello) {
+        if (hello) {
           arm.rotation.z = THREE.MathUtils.lerp(
             arm.rotation.z,
-            0.92 + 0.28 * Math.sin(wave * Math.PI * 8),
+            side * (1.02 + 0.29 * Math.sin(wave * Math.PI * 8)),
             hello,
           );
-          arm.position.x += 0.17 * hello;
+          arm.position.x += side * 0.19 * hello;
           arm.position.z += 0.22 * hello;
         }
       }
