@@ -32,7 +32,9 @@ import AppIcon from "../components/common/AppIcon.vue";
           <AppIcon class="card-arrow" :size="21"
         /></RouterLink>
         <RouterLink to="/ideas" class="shortcut-card"
-          ><span class="icon-tile"><AppIcon name="chart" :size="29" /></span>
+          ><span class="icon-tile tile-green"
+            ><AppIcon name="chart" :size="29"
+          /></span>
           <div>
             <h2>평가 보고서</h2>
             <p>경쟁 현황과 주요 리스크를 살펴봐요.</p>
@@ -43,7 +45,9 @@ import AppIcon from "../components/common/AppIcon.vue";
       <section class="community-preview panel">
         <div class="section-header">
           <div class="section-title">
-            <span class="icon-tile"><AppIcon name="chat" :size="29" /></span>
+            <span class="icon-tile tile-coral"
+              ><AppIcon name="chat" :size="29"
+            /></span>
             <div>
               <h2>커뮤니티</h2>
               <span class="muted small">창업의 고민과 경험을 나누는 곳</span>
