@@ -101,13 +101,42 @@ class DraftTests(TestCase):
     def test_only_explicit_values_and_no_contact_in_prompt(self):
         with patch("ideas.services.chat_json") as chat:
             chat.return_value = {"inputs": {"target_customer": "판매자", "revenue_model": "구독",
-                                            "title": "도우미", "email": "fake"}, "summary": "안내"}
+                                            "title": "도우미", "email": "fake"}, "summary": "안내",
+                                 "questions": {"target_customer": "이 도우미가 필요한 판매자는 누구인가요?"},
+                                 "examples": {"title": "판매자 도우미",
+                                              "target_customer": "연락처: test@example.org",
+                                              "core_technology": "자동화된 테스트 시스템",
+                                              "revenue_model": "월 구독료를 내요",
+                                              "unexpected": "가짜 항목"}}
             response = self.client.post("/api/v1/ideas/draft-questions/", {
                 "solution_summary": "판매자 도우미 010-1234-5678 test@example.org", "extract": True
             }, format="json")
-            self.assertEqual(response.data["inputs"], {"target_customer": "판매자", "title": "도우미"})
+            self.assertEqual(response.data["inputs"], {"target_customer": "판매자"})
+            self.assertEqual(response.data["examples"], {"title": "판매자 도우미"})
+            self.assertEqual(response.data["questions"]["target_customer"], "이 도우미가 필요한 판매자는 누구인가요?")
             self.assertNotIn("010-1234-5678", chat.call_args.args[1])
             self.assertNotIn("test@example.org", chat.call_args.args[1])
+
+    def test_description_is_not_automatically_used_as_idea_name(self):
+        text = "결정을 대신 내려주는 서비스"
+        with patch("ideas.services.chat_json", return_value={
+            "inputs": {"title": text}, "questions": {"target_customer": "이 서비스 이름을 무엇으로 정할까요?"},
+        }):
+            response = self.client.post("/api/v1/ideas/draft-questions/", {
+                "solution_summary": text, "extract": True,
+            }, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("title", response.data["inputs"])
+        self.assertNotIn("target_customer", response.data["questions"])
+
+    def test_explicitly_named_service_can_reuse_its_name(self):
+        for text in ["서비스 이름은 장바구니 도우미예요. 구매할 물건을 정리해요.",
+                     "장바구니 도우미라는 앱으로 구매할 물건을 정리해요."]:
+            with patch("ideas.services.chat_json", return_value={"inputs": {"title": "장바구니 도우미"}}):
+                response = self.client.post("/api/v1/ideas/draft-questions/", {
+                    "solution_summary": text, "extract": True,
+                }, format="json")
+            self.assertEqual(response.data["inputs"]["title"], "장바구니 도우미")
 
     def test_title_rejects_stale_edit_and_versions_are_private(self):
         self.submit()

@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test tests/auth.node.js tests/report.node.js && playwright test",
+    "test": "node --test tests/auth.node.js tests/report.node.js tests/conversation.node.js && playwright test",
     "test:auth": "playwright test --config playwright.auth.config.js"
   },
   "dependencies": {

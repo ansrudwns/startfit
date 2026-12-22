@@ -1,12 +1,19 @@
+import { ABSENT, isExplicitAbsence } from "./answerMeaning.js";
 import { interview, registrationPayload } from "./interview";
 import { evidenceFields, restoreEvidence, toResponse } from "./evidence";
 import { blankDraft } from "./preview";
 
-export function restoreInputs(title, source) {
+export function restoreInputs(title, source, inputState = {}) {
   const fields = blankDraft();
   for (const key of Object.keys(fields)) {
     if (key in source) fields[key] = source[key] ?? fields[key];
   }
+  for (const key of ["core_technology", "revenue_model"])
+    if (
+      inputState.absent_fields?.includes(key) ||
+      isExplicitAbsence(fields[key])
+    )
+      fields[key] = ABSENT;
   fields.title = title;
   const answers = source.supplemental_inputs?.responses || {};
   const oldCost = answers["funding.estimated_cost"];
@@ -55,6 +62,8 @@ export function snapshot(
   previous = {},
   summary = "",
   touched = new Set(),
+  guidance = {},
+  inputState = {},
 ) {
   const { title, supplemental_inputs, ...inputs } = registrationPayload(draft);
   const responses = { ...previous.responses, ...supplemental_inputs.responses };
@@ -75,12 +84,20 @@ export function snapshot(
           existing && !touched.has(field.key)
             ? existing
             : toResponse(field, draft[field.key]);
-        if (field.amount && draft[field.key])
+        if (field.amount && /^\d+$/.test(draft[field.key]))
           responses["funding.currency"] = {
             answer_status: "ANSWERED",
             value: "KRW",
           };
       }
+    }
+    const history = guidance[field.key] || [];
+    if (answered.has(field.key) || history.length) {
+      messages.push({
+        role: "assistant",
+        content: field.label + "\n\n" + (prompts[field.key] || field.question),
+      });
+      messages.push(...history);
     }
     if (!answered.has(field.key)) {
       const key =
@@ -92,13 +109,13 @@ export function snapshot(
       continue;
     }
     const value =
-      field.choices?.[draft[field.key]] || draft[field.key] || "건너뜀";
-    if (field.key !== "solution_summary")
-      messages.push({
-        role: "assistant",
-        content: prompts[field.key] || field.question,
-      });
-    messages.push({ role: "user", content: value });
+      field.choices?.[draft[field.key]] ||
+      (draft[field.key] === ABSENT ? "없음" : draft[field.key]) ||
+      "건너뜀";
+    messages.push({
+      role: "user",
+      content: inputState.raw_answers?.[field.key] || value,
+    });
     lines.push(field.label + " · " + value);
   }
   inputs.supplemental_inputs = { ...previous, responses };
@@ -128,6 +145,7 @@ export function snapshot(
     inputs,
     conversation: {
       messages,
+      input_state: inputState,
       summary: [summary, ...lines].filter(Boolean).join("\n"),
     },
   };

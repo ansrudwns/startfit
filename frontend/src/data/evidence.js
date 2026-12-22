@@ -1,3 +1,4 @@
+import { ABSENT, isExplicitAbsence } from "./answerMeaning.js";
 // Keys match the saved Track B response contract. Never infer a negative from a skipped question.
 const market = "market_validation.";
 const tech = "technical_validation.";
@@ -19,11 +20,13 @@ function field(key, label, question, choices, when, amount = false) {
     amount,
     hint:
       (hints[key.split(".")[0]] || "추천과 신청 자격 확인은 별개예요.") +
-      (key === "program_opt_in" ? "" : " 건너뛰면 점수가 보류될 수 있어요."),
+      (key === "program_opt_in"
+        ? ""
+        : "\n아는 만큼 답해주세요. 아직 정하지 않은 내용은 나중에 보완할 수 있어요."),
     example: amount
-      ? "원 단위 숫자 (예: 300,000)"
+      ? "예: 인건비 월 200만 원씩 3개월, 기자재 100만 원"
       : "아는 범위에서 적어주세요.",
-    limit: amount ? 22 : 500,
+    limit: amount ? 2000 : 500,
     choices: choices
       ? { ...choices, UNKNOWN: "잘 모르겠어요", SKIP: "건너뛰기" }
       : undefined,
@@ -43,7 +46,7 @@ function evidence(group, when) {
       "자료",
       test
         ? "어떤 데이터나 환경으로 시험했나요?"
-        : "어떤 고객에게 반응을 확인했나요? 개인정보는 제외해 주세요.",
+        : "어떤 고객에게 반응을 확인했나요?",
     ],
     [
       "method",
@@ -77,6 +80,8 @@ const customers = (d) => ["YES", "NO"].includes(d[market + "validated"]);
 const tested = (d) => ["YES", "NO"].includes(d[tech + "tested"]);
 const amounts = (d) =>
   d.funding_answer === "COVERED" || d.funding_answer === "NEEDED";
+const fundingPlan = (d) => amounts(d) && d[funding + "step"] !== ABSENT;
+const plannedCosts = (d) => fundingPlan(d) && d[funding + "purpose"] !== ABSENT;
 const detailed = (group, d) =>
   ["NONE", "LIMITED_CHECKS"].includes(d[group + "remaining_gap"]);
 export const evidenceFields = [
@@ -123,7 +128,7 @@ export const evidenceFields = [
     "가격 가정",
     "이 수익모델에서 고객이 지불할 가격이 중요한 가정인가요?",
     yesNo,
-    (d) => !!d.revenue_model,
+    (d) => !!d.revenue_model && d.revenue_model !== ABSENT,
   ),
   field(
     market + "price_validated",
@@ -184,29 +189,29 @@ export const evidenceFields = [
     "예산 기간",
     "그 준비에 필요한 비용을 어느 기간으로 계산했나요?",
     null,
-    amounts,
+    fundingPlan,
   ),
   field(
     funding + "purpose",
     "비용 용도",
     "개발·시험·홍보 등 어떤 용도로 쓸 비용인가요?",
     null,
-    amounts,
+    fundingPlan,
   ),
   field(
     funding + "expected_cost",
     "예상 비용",
-    "이 기간에 필요한 비용은 총 몇 원인가요?",
+    "준비하면서 어떤 비용이 얼마나 들 것 같나요? 항목별로 편하게 적어주세요.",
     null,
-    amounts,
+    plannedCosts,
     true,
   ),
   field(
     funding + "available_budget",
     "가용 예산",
-    "같은 기간에 쓸 예산은 몇 원인가요? 없다면 0을 입력해 주세요.",
+    "같은 준비 기간에 사용할 수 있는 예산을 알려주세요. 없다면 0원으로 적어주세요.",
     null,
-    amounts,
+    plannedCosts,
     true,
   ),
   field(
@@ -215,10 +220,12 @@ export const evidenceFields = [
     "부족한 금액 때문에 다음 필수 준비가 멈추나요?",
     impact,
     (d) =>
-      amounts(d) &&
+      plannedCosts(d) &&
       !!d[funding + "available_budget"] &&
       Number(d[funding + "expected_cost"]) >
-        Number(d[funding + "available_budget"]),
+        (d[funding + "available_budget"] === ABSENT
+          ? 0
+          : Number(d[funding + "available_budget"])),
   ),
   field(
     "program_opt_in",
@@ -231,8 +238,9 @@ export const evidenceFields = [
 export function toResponse(field, value) {
   if (!value || (field.choices && value === "SKIP"))
     return { answer_status: "UNANSWERED", value: null };
-  if (field.choices && value === "UNKNOWN")
-    return { answer_status: "UNKNOWN", value: null };
+  if (value === "UNKNOWN") return { answer_status: "UNKNOWN", value: null };
+  if (!field.choices && value === ABSENT)
+    return { answer_status: "NONE", value: null };
   if (field.amount) return { answer_status: "ANSWERED", value: Number(value) };
   return {
     answer_status: "ANSWERED",
@@ -246,7 +254,18 @@ export function toResponse(field, value) {
 }
 
 export function restoreEvidence(row, field) {
-  if (row.answer_status === "UNKNOWN" && field.choices) return "UNKNOWN";
+  if (
+    !field.choices &&
+    row.answer_status === "ANSWERED" &&
+    isExplicitAbsence(row.value)
+  )
+    return ABSENT;
+  if (row.answer_status === "UNKNOWN") return "UNKNOWN";
+  if (row.answer_status === "NONE") {
+    if (!field.choices) return ABSENT;
+    if ("NO" in field.choices) return "NO";
+    if ("NONE" in field.choices) return "NONE";
+  }
   if (row.answer_status !== "ANSWERED") return field.choices ? "SKIP" : "";
   if (typeof row.value === "boolean") return row.value ? "YES" : "NO";
   return String(row.value);

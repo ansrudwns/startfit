@@ -66,6 +66,13 @@ def _questions(answers, paths):
         if answers.state(path) != "UNANSWERED":
             continue
         group, field = path.split(".")
+        if group == "funding":
+            plan_state = answers.values.get("funding.step", {}).get("answer_status")
+            purpose_state = answers.values.get("funding.purpose", {}).get("answer_status")
+            if field != "step" and plan_state == "NONE":
+                continue
+            if field in {"currency", "expected_cost", "available_budget", "blocking_next_step"} and purpose_state == "NONE":
+                continue
         label = LABELS[field]
         if group == "funding":
             reason = "예상 비용과 같은 준비 범위의 예산을 비교하면 필요한 지원을 살펴볼 수 있어요."

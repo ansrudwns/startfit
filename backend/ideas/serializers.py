@@ -62,9 +62,48 @@ class Message(StrictInputSerializer):
     content = serializers.CharField(max_length=10000, trim_whitespace=False)
 
 
+class PendingCostInput(StrictInputSerializer):
+    raw = serializers.CharField(max_length=2000, trim_whitespace=False)
+    editing = serializers.BooleanField(default=False)
+
+
+class InterviewFollowup(StrictInputSerializer):
+    intent = serializers.ChoiceField(choices=["QUESTION", "UNCERTAIN", "CLARIFY", "OUT_OF_SCOPE", "DEFER", "ANSWER"])
+    reply = serializers.CharField(max_length=12000)
+    value = serializers.CharField(max_length=10000, required=False, allow_blank=True)
+    original = serializers.CharField(max_length=10000, required=False, allow_blank=True)
+    confirming = serializers.BooleanField(default=False)
+    defer = serializers.BooleanField(default=False)
+
+
+class ConversationInputState(StrictInputSerializer):
+    raw_answers = serializers.DictField(
+        child=serializers.CharField(max_length=10000, allow_blank=True, trim_whitespace=False),
+        required=False,
+    )
+    manual_fields = serializers.ListField(
+        child=serializers.CharField(max_length=150), max_length=100, required=False,
+    )
+    absent_fields = serializers.ListField(
+        child=serializers.CharField(max_length=150), max_length=100, required=False,
+    )
+    pending_costs = serializers.DictField(child=PendingCostInput(), required=False)
+    interview = serializers.DictField(child=InterviewFollowup(), required=False)
+
+    def validate(self, data):
+        for name in ("raw_answers", "pending_costs", "interview"):
+            values = data.get(name, {})
+            if len(values) > 100 or any(len(key) > 150 for key in values):
+                raise serializers.ValidationError("입력 상태의 항목 수나 이름이 너무 길어요.")
+        if set(data.get("pending_costs", {})) - {"funding.expected_cost", "funding.available_budget"}:
+            raise serializers.ValidationError("비용 입력 항목을 확인해주세요.")
+        return data
+
+
 class Conversation(StrictInputSerializer):
     messages = Message(many=True)
     summary = serializers.CharField(allow_blank=True)
+    input_state = ConversationInputState(required=False)
 
 
 class SupplementalAnswerSerializer(StrictInputSerializer):

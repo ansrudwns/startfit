@@ -121,7 +121,9 @@ test("같은 버전의 과거 보고서 선택과 점수·근거·출처 표시"
     "/reports/32",
   );
   await page.getByRole("link", { name: /70점 · 보고서 보기/ }).click();
-  await expect(page.locator("h1")).toHaveText("분석 당시 제목");
+  await expect(page.locator(".report-intro > div > small")).toContainText(
+    "분석 당시 제목",
+  );
   await expect(page.getByText(/저장 당시의 분석 결과/)).toBeVisible();
   await page.getByText("시장성 평가 근거").click();
   await expect(page.getByText("인터뷰 4건")).toBeVisible();

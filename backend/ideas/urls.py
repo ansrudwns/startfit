@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     DraftQuestionView,
+    InterviewTurnView,
     IdeaDetailView,
     IdeaListCreateView,
     IdeaVersionCompareView,
@@ -13,6 +14,7 @@ from .drafts import DraftListView, DraftDetailView, SubmitDraftView, VersionEdit
 app_name = "ideas"
 
 urlpatterns = [
+    path("interview-turn/", InterviewTurnView.as_view(), name="interview-turn"),
     path("drafts/", DraftListView.as_view(), name="draft-list"),
     path("drafts/<uuid:draft_id>/", DraftDetailView.as_view(), name="draft-detail"),
     path("drafts/<uuid:draft_id>/submit/", SubmitDraftView.as_view(), name="draft-submit"),
