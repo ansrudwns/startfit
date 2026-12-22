@@ -74,6 +74,9 @@ defineProps({
       <circle cx="10.5" cy="10.5" r="6.5" />
       <path d="m16 16 4 4" />
     </template>
+    <template v-else-if="name === 'edit'">
+      <path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" />
+    </template>
     <template v-else-if="name === 'send'">
       <path d="M12 20V4m-6 6 6-6 6 6" />
     </template>

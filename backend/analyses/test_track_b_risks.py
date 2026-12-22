@@ -440,3 +440,31 @@ class TrackBRiskTests(SimpleTestCase):
             result = self.risk("MARKET_VALIDATION_GAP", market_validation=values)
             self.assertEqual(result["status"], "NEEDS_REVIEW")
             self.assertEqual(len(result["questions"]), 1 if response_state == "UNANSWERED" else 0)
+
+
+    def test_absent_next_plan_does_not_reask_its_financial_details(self):
+        values = {key: state("UNANSWERED") for key in funding()}
+        values["step"] = state("NONE")
+        result = self.risk("FUNDING_GAP", funding=values)
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertEqual(result["questions"], [])
+        self.assertIsNone(result["metrics"]["shortfall_krw"])
+
+    def test_absent_cost_purpose_does_not_invent_zero_or_ask_dependent_amounts(self):
+        values = funding()
+        values["purpose"] = state("NONE")
+        for key in ("currency", "expected_cost", "available_budget", "blocking_next_step"):
+            values[key] = state("UNANSWERED")
+        result = self.risk("FUNDING_GAP", funding=values)
+        self.assertEqual(result["status"], "NEEDS_REVIEW")
+        self.assertEqual(result["questions"], [])
+        self.assertIsNone(result["metrics"]["shortfall_krw"])
+
+    def test_absent_budget_does_not_replace_a_still_needed_impact_question(self):
+        values = funding()
+        values["available_budget"] = state("NONE")
+        values["blocking_next_step"] = state("UNANSWERED")
+        result = self.risk("FUNDING_GAP", funding=values)
+        self.assertEqual(len(result["questions"]), 1)
+        self.assertIn("중단 여부", result["questions"][0])
+        self.assertEqual(result["metrics"]["shortfall_krw"], 5000000)

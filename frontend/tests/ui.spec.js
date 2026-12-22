@@ -1,4 +1,6 @@
+import { mockInterview } from "./interviewMock.js";
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ page }) => mockInterview(page));
 const production = process.env.TEST_PRODUCTION === "1";
 
 test("비로그인 사용자의 비공개 화면은 로그인으로 안내한다", async ({
@@ -57,12 +59,12 @@ test("시작하기를 눌러 로그인한 뒤 대화형 입력 화면으로 복�
   );
   await page.getByLabel("평가할 아이디어").fill("문의 분류 서비스");
   await page.getByRole("button", { name: "아이디어 보내기" }).click();
-  await expect(page.getByText("문의 분류 서비스")).toBeVisible();
+  await expect(page.getByText("문의 분류 서비스", { exact: true })).toBeVisible();
   await expect(
     page.getByText("아이디어에 맞는 질문을 준비하고 있어요…"),
   ).toHaveCount(0);
   await page.getByRole("textbox", { name: "아이디어 이름" }).fill("셀러메이트");
-  await page.getByRole("button", { name: "답변 보내기" }).click();
+  await page.getByRole("button", { name: /^답변 (보내기|저장)$/ }).click();
   await expect(
     page.getByRole("heading", { name: "처음 도울 판매자는 누구인가요?" }),
   ).toBeVisible();
@@ -148,24 +150,26 @@ test.describe("개발 전용 화면 검수", () => {
       await expect(cost).toHaveValue("");
     });
 
-    test("앞선 질문이 다시 열리면 기술 답변을 고객 질문에 복원하지 않는다", async ({
+    test("앞선 답변을 재사용하고 고객 수정 뒤에도 무관한 기술 입력은 보존한다", async ({
       page,
     }) => {
       await click(page, "네");
-      await expect(box(page, "첫 고객군")).toHaveValue("판매자");
-      await send(page, "첫 고객군", "1인 판매자");
-      await send(page, "검증할 문제", "문의 처리 지연");
+      await expect(box(page, "첫 고객군")).toHaveCount(0);
+      await expect(box(page, "검증할 문제")).toHaveCount(0);
       await click(page, "건너뛰기");
       await click(page, "네");
-      await box(page, "시험 대상 기능").fill("기술 답변 작성 중");
-      await click(page, "첫 고객군 수정");
-      await send(page, "첫 고객군", "해외 판매자");
-      await expect(box(page, "검증할 문제")).toHaveValue("반복 문의");
-      await send(page, "검증할 문제", "다국어 문의");
+      await expect(box(page, "시험 대상 기능")).toHaveCount(0);
+      await expect(
+        page.getByRole("group", { name: "기술 문제 영향" }),
+      ).toBeVisible();
+      await click(page, "목표 고객 수정");
+      await send(page, "목표 고객", "해외 판매자");
+      await click(page, "네");
       await click(page, "건너뛰기");
-      await expect(box(page, "시험 대상 기능")).toHaveValue(
-        "기술 답변 작성 중",
-      );
+      await expect(
+        page.getByRole("group", { name: "기술 문제 영향" }),
+      ).toBeVisible();
+      await expect(box(page, "시험 대상 기능")).toHaveCount(0);
     });
 
     test("모바일에서 자금 질문을 숨겼다 다시 열어도 이전 금액은 사라진다", async ({
@@ -252,7 +256,7 @@ test.describe("개발 전용 화면 검수", () => {
     await page.getByRole("button", { name: "건너뛰기" }).click();
     await page.getByRole("button", { name: "아이디어 단계" }).click();
     await page.getByRole("button", { name: "있어요", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("다시 확인");
+    await expect(page.getByTestId("chat-toast")).toContainText("다시 확인");
     await page.getByRole("button", { name: "나중에 답할게요" }).click();
     await page
       .getByRole("button", { name: "아직 필요한 비용을 계산해보지 않았어요" })
@@ -266,7 +270,7 @@ test.describe("개발 전용 화면 검수", () => {
     await page
       .getByRole("textbox", { name: "목표 고객" })
       .fill("소규모 온라인 판매자");
-    await page.getByRole("button", { name: "답변 보내기" }).click();
+    await page.getByRole("button", { name: /^답변 (보내기|저장)$/ }).click();
     await page.getByRole("button", { name: "건너뛰기" }).click();
     await expect(page.locator(".review")).toContainText("소규모 온라인 판매자");
     await page.getByRole("button", { name: "검수용으로 저장" }).click();

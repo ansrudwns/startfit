@@ -24,6 +24,30 @@ from .serializers import (
 from .services import compare_idea_versions, draft_questions
 
 
+class InterviewTurnView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "interview_turn"
+
+    def check_throttles(self, request):
+        return
+
+    def post(self, request):
+        from .interview import TurnRequest, interpret_turn
+        serializer = TurnRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        super().check_throttles(request)
+        diagnostics = {}
+        result = interpret_turn(serializer.validated_data, diagnostics=diagnostics)
+        if result is None:
+            return Response({"error": {
+                "code": "INTERVIEW_UNAVAILABLE",
+                "reason": diagnostics.get("reason", "AI_UNAVAILABLE"),
+                "message": "AI 답변을 처리하지 못했어요. 입력은 유지했어요.",
+            }}, status=503)
+        return Response(result)
+
+
 class DraftQuestionSerializer(serializers.Serializer):
     solution_summary = serializers.CharField(max_length=10000)
     extract = serializers.BooleanField(default=False)

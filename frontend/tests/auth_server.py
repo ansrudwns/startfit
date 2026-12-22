@@ -58,5 +58,36 @@ if __name__ == "__main__":
             time.sleep(4)
             return None
 
-        with patch("analyses.services.orchestrator.fetch_external_evidence", offline_evidence):
+        def interview_fixture(system, user, **kwargs):
+            import json
+            payload = json.loads(user)
+            value = payload["utterance"]
+            if payload["field"] == "solution_summary":
+                if value == "화장품에 대한 유해약품을 알려주는 앱":
+                    question = "이 앱의 주요 기능이나 타겟 고객에 대해 설명해 주실 수 있나요?"
+                    return {"intent": "ANSWER", "reply": question,
+                            "candidate": {"value": "주요 기능 설명", "quote": question, "confirmation": False}}
+                return {"intent": "ANSWER", "reply": "", "candidate": None}
+            if payload["field"] == "title" and value == "이름은 장바구니 도우미로 할게요":
+                return {"intent": "ANSWER", "reply": "이 이름으로 정리할까요?", "candidate": {
+                    "value": "장바구니 도우미", "quote": value, "confirmation": True}}
+            if payload["field"] == "funding.step" and value == "지금 별도로 진행할 준비 계획은 전혀 세우지 않았어요.":
+                return {"intent": "ANSWER", "reply": "", "candidate": {
+                    "value": "없음", "quote": value, "confirmation": True, "answer_status": "ANSWERED"}}
+            if value == "모르겠어요":
+                return {"intent": "UNCERTAIN", "reply": "어느 부분이 아직 정해지지 않았나요?", "candidate": None}
+            return {"intent": "ANSWER", "reply": "", "candidate": {"value": value, "quote": value, "confirmation": False}}
+
+        def draft_questions_fixture(system, user, **kwargs):
+            import json
+            description = json.loads(user)["idea"]
+            if description == "구매할 물건을 정리하는 앱":
+                # Deliberately wrong extraction: a description is not a chosen name.
+                return {"inputs": {"title": description},
+                        "questions": {"target_customer": "이 서비스 이름을 무엇으로 정할까요?"}}
+            if description == "서비스 이름은 장바구니 도우미예요. 구매할 물건을 정리하는 앱이에요.":
+                return {"inputs": {"title": "장바구니 도우미"}, "questions": {}}
+            return None
+
+        with patch("analyses.services.orchestrator.fetch_external_evidence", offline_evidence), patch("ideas.interview.chat_json", interview_fixture), patch("ideas.services.chat_json", draft_questions_fixture):
             server.serve_forever()

@@ -100,6 +100,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_RATES": {
+        "interview_turn": os.getenv("THROTTLE_RATE_INTERVIEW_TURN", "120/hour"),
         "ai_analysis": os.getenv("THROTTLE_RATE_AI_ANALYSIS", "30/hour"),
         "patent_proxy": os.getenv("THROTTLE_RATE_PATENT_PROXY", "30/hour"),
     },

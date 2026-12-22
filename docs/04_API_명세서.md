@@ -235,7 +235,7 @@ Request 예시:
   }
 }
 ```
-**등록 전 대화형 질문 생성** — `POST /api/v1/ideas/draft-questions/`에 `solution_summary`(1~10,000자)를 전송한다. 선택값 `extract: true`를 추가하면 응답에 원문과 대조한 `inputs`(제목·고객·문제·기술·수익모델)와 `summary`가 추가된다. 사용자 인증이 필요하며 유효한 요청은 AI 호출 한도에 포함한다. 질문 생성 시 이메일·전화번호·주민번호·URL 형식을 마스킹한다. 원문 전체의 비식별화를 보장하지 않는다. 이 요청 자체는 저장하지 않는다. 응답의 `questions` 객체에는 `target_customer`, `problem_statement`, `core_technology`, `revenue_model`별 질문이 포함될 수 있다. 누락되거나 생성에 실패한 질문은 화면에서 기본 문구로 대체한다.
+**등록 전 대화형 질문 생성** — `POST /api/v1/ideas/draft-questions/`에 `solution_summary`(1~10,000자)를 전송한다. 선택값 `extract: true`를 추가하면 응답에 원문과 대조한 `inputs`(제목·고객·문제·기술·수익모델), `summary`, 선택적 `examples`(같은 항목별 작성 예시)가 추가된다. 예시는 확정 사실과 분리한다. 생성 예시 중 원문에서 직접 대조되는 문구만 응답에 포함하며, 검증하지 못한 제안은 화면의 사용자 맥락·빈칸 형식으로 대체한다. 사용자 인증이 필요하며 유효한 요청은 AI 호출 한도에 포함한다. 질문 생성 시 이메일·전화번호·주민번호·URL 형식을 마스킹한다. 원문 전체의 비식별화를 보장하지 않는다. 이 요청 자체는 저장하지 않는다. 응답의 `questions` 객체에는 `target_customer`, `problem_statement`, `core_technology`, `revenue_model`별 질문이 포함될 수 있다. 누락되거나 생성에 실패한 질문은 화면에서 기본 문구로 대체한다. title은 이름을 명시한 구절이 원문에 있을 때만 추출한다. 단순 설명을 이름으로 간주하거나 다른 항목에 생성한 이름 질문은 제외한다.
 
 **아이디어 등록과 새 버전 생성에 같은 입력 규칙을 적용한다.**
 
@@ -713,6 +713,25 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 | POST | `ideas/drafts/{draft_id}/submit/` | revision | 201 아이디어와 v1 저장. 완료된 동일 초안 재요청은 200 기존 식별자 |
 | PATCH | `ideas/{idea_id}/versions/{version_no}/` | revision, 변경된 입력·대화 | 200 갱신된 버전 상세와 새 revision |
 | DELETE | `ideas/{idea_id}/versions/{version_no}/` | revision 쿼리, 화면에서 삭제 범위 확인 후 호출 | 204 해당 버전 및 연결 보고서 삭제 |
+
+#### 맥락 기반 입력 해석 · POST ideas/interview-turn/
+
+JWT 인증 후 현재 항목 field, 원문 utterance(최대 10,000자), 이미 받은 context(허용 항목→문자열), 최근 messages(role/content, 최대 24개)를 보낸다. 전체 텍스트는 최대 80,000자이며 실제 모델에는 최근 20개 메시지를 사용한다. 계정 정보·키는 요청에 포함하지 않고 서버가 연락처를 마스킹한다.
+
+200 응답은 intent(ANSWER/QUESTION/UNCERTAIN/CLARIFY/OUT_OF_SCOPE/DEFER), reply, candidate, optional이다. ANSWER만 candidate에 value/quote/confirmation을 포함한다. 선택적 candidate.answer_status(ANSWERED 또는 NONE)는 선택 자유 입력의 사실·계획 부재를 구분하며, 생략되면 ANSWERED로 읽는다. NONE은 모름·보류를 의미하지 않는다. 자유 입력을 ANSWER로 분류했으나 candidate가 누락되거나 형식·사용자 인용 검증에 실패한 경우 길이·마스킹 검증 후 현재 원문을 값과 근거로 보존한다. ANSWER의 보조 reply가 없어도 이 수신을 막지 않는다. 질문·모름에는 이 보완을 적용하지 않는다. 후보는 현재 항목의 허용 값과 현재 사용자 발화의 인용 근거를 검증한다. 다른 항목의 과거 인용을 현재 답으로 쓰지 않는다. 현재 원문을 그대로 보존하는 값과 명확한 부재는 재확인을 요구하지 않고, 그 밖의 의역·해석만 확인한다. title의 ANSWER는 현재 발화에서 확인한 이름을 사용하고 confirmation=false로 반환한다. 원문 밖으로 이름을 바꾸지 않으며 화면도 이름 재확인을 생략한다. 질문·모름·명시적 미정은 후보 값이 아니다. AI 합계는 허용하지 않고 비용은 현재 사용자 발화 원문으로 반환한다. 모델이 원화 숫자로 정규화했더라도 원문을 기존 계산기에 전달한다. 화면에서 이미 계산 가능한 명확한 금액은 이 해석 API를 거치지 않는다. 실제 저장은 기존 초안·버전 API에서 수행한다.
+
+잘못된 입력은 400, 인증 없음은 401, 사용자당 기본 120회/시간 초과는 429, 모델 장애·잘못된 출력·근거 검증 실패는 503 INTERVIEW_UNAVAILABLE이다. error.reason은 AI_UNAVAILABLE(모델 응답 미수신) 또는 INVALID_RESPONSE(원문으로 보완하지 못한 응답 검증 실패)이며 사용자 내용이나 외부 서비스의 원문 오류는 노출하지 않는다. 호출 한도는 THROTTLE_RATE_INTERVIEW_TURN으로 설정하며 기존 분석 한도는 유지한다. 이 API는 DB에 아이디어·보고서·확정 답변을 생성하지 않는다.
+
+#### 대화 입력 UI 상태 · 2026-12-21
+
+기존 conversation.messages(role/content)와 summary를 유지하며 선택 필드 input_state를 추가한다. DB 모델·마이그레이션 변경은 없다. 초안·버전의 기존 비공개 접근 및 revision 규칙을 그대로 적용한다.
+
+- raw_answers: 질문 키별 사용자 원문 문자열. 최대 100개, 항목당 10,000자. 정리된 평가 입력과 원문을 구분한다.
+- manual_fields: 최종 확인에서 사용자가 직접 편집한 질문 키 목록. 최대 100개, 키당 150자. 자동 문장 정리로 덮어쓰지 않는다.
+- absent_fields: 명시적 부재로 기록한 자유 입력 키 목록. 최대 100개·키당 150자이며, 본문 null인 선택 항목의 부재를 초안 재개 시 구분한다. 평가 근거의 NONE은 기존 responses에 저장한다.
+- pending_costs: funding.expected_cost 또는 funding.available_budget별 미확정 입력. 각 값은 raw(최대 2,000자)와 editing(boolean)이다. 계산 제안을 재개하기 위한 화면 상태이며 평가 금액으로 사용하지 않는다.
+- interview: 항목별 intent/reply/value/original/confirming/defer. AI 후속 질문과 확인 전 후보의 화면 복원 상태이며 평가 입력으로 사용하지 않는다.
+- input_state는 화면 복원용이며 평가 판정·확인된 근거를 대체하지 않는다. 확인된 금액은 기존 supplemental_inputs.responses에 원화 정수로 저장한다. 원문·이 UI 상태는 다른 사용자나 외부 AI에 자동 전달하지 않는다. 기존 input_state 없는 대화도 읽을 수 있다.
 
 #### 초안 자동저장과 이어쓰기
 

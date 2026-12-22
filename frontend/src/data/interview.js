@@ -1,10 +1,11 @@
+import { ABSENT } from "./answerMeaning.js";
 export const interview = [
   {
     key: "solution_summary",
     label: "아이디어 설명",
     limit: 10000,
     question: "어떤 아이디어를 생각하고 있나요?",
-    hint: "누구에게 어떤 도움을 주는지 한 문장으로 시작해 보세요.",
+    hint: "아직 구체적인 계획이 없어도 괜찮아요.\n누가, 어떤 상황에서, 어떤 도움을 받는지 아는 만큼 적어주세요.",
     example: "예: 쇼핑몰에 들어오는 반복 문의를 자동으로 분류해 주는 서비스",
   },
   {
@@ -13,14 +14,14 @@ export const interview = [
     limit: 150,
     question: "이 아이디어를 뭐라고 부르면 좋을까요?",
     hint: "내 아이디어 목록에서 알아볼 수 있는 임시 이름도 좋아요.",
-    example: "아이디어 이름을 적어 주세요.",
+    example: "예: 쇼핑몰 문의 정리 도우미 · 임시 이름도 괜찮아요.",
   },
   {
     key: "target_customer",
     label: "목표 고객",
     limit: 200,
     question: "이 서비스를 가장 먼저 사용할 사람은 누구인가요?",
-    hint: "이용자의 직업이나 처한 상황을 떠올려 보세요.",
+    hint: "직업·생활 상황과 이 서비스가 필요한 이유를 함께 적어주세요.\n나이와 성별을 모두 정할 필요는 없어요.",
     example: "예: 혼자서 온라인 쇼핑몰을 운영하는 판매자",
   },
   {
@@ -28,7 +29,7 @@ export const interview = [
     label: "해결하려는 문제",
     limit: 10000,
     question: "그 고객은 지금 어떤 불편을 겪고 있나요?",
-    hint: "고객의 불편을 알면 비슷한 문제를 해결하는 기업과 비교할 수 있어요.",
+    hint: "그 사람이 언제 무엇을 하다가 불편한지 알려주세요.\n지금 해결하는 방법과 어려운 점을 적으면 비슷한 기업과 비교하기 좋아요.",
     example: "예: 같은 문의에 답하느라 매일 두 시간씩 걸려요.",
   },
   {
@@ -37,7 +38,7 @@ export const interview = [
     limit: 200,
     optional: true,
     question: "그 문제를 어떤 기능이나 기술로 해결할 계획인가요?",
-    hint: "특허와 유사 기술을 찾을 때 참고해요. 기술 이름을 몰라도 괜찮아요.",
+    hint: "사용자가 무엇을 하면 어떤 도움을 받는지 적어주세요.\n기술 이름을 몰라도 괜찮아요. 생각한 기능만으로도 유사 기술을 살펴볼 수 있어요.",
     example: "예: 문의 내용을 읽고 유형에 따라 자동 분류해요.",
   },
   {
@@ -46,14 +47,14 @@ export const interview = [
     limit: 100,
     optional: true,
     question: "누가 어떤 방식으로 비용을 지불하게 될까요?",
-    hint: "수익을 얻는 방식을 정하지 않았다면 건너뛸 수 있어요.",
+    hint: "예를 들어 월 이용료, 판매 수수료, 제품 판매가 있어요.\n아직 정하지 않았다면 나중에 답해도 괜찮아요.",
     example: "예: 판매자가 월 구독료를 내요.",
   },
   {
     key: "preparation_stage",
     label: "제품 준비 단계",
     question: "현재 아이디어는 어디까지 준비됐나요?",
-    hint: "창업자의 사업 단계와 별개로 이 제품의 진행 상황을 알려 주세요.",
+    hint: "이 제품 자체가 어디까지 준비됐는지 선택해주세요.\n프로토타입은 시험용 시제품, MVP는 핵심 기능을 직접 써볼 수 있는 초기 버전이에요.",
     choices: {
       IDEA: "아이디어 단계",
       PROTOTYPE: "프로토타입 준비 단계",
@@ -65,7 +66,7 @@ export const interview = [
     key: "mvp_answer",
     label: "MVP 보유 여부",
     question: "직접 사용해 볼 수 있는 시제품이나 MVP가 있나요?",
-    hint: "제품이 있는지와 고객에게 검증했는지는 따로 살펴봐요.",
+    hint: "핵심 기능을 직접 실행하거나 시험해볼 수 있는 초기 버전이 있는지 묻는 질문이에요.\n고객에게 사용해보게 한 경험은 뒤에서 따로 확인할게요.",
     choices: {
       ANSWERED: "있어요",
       NONE: "아직 없어요",
@@ -88,6 +89,8 @@ export const interview = [
 
 export function registrationPayload(draft) {
   const { mvp_answer, funding_answer, ...fields } = draft;
+  for (const key of ["core_technology", "revenue_model"])
+    if (fields[key] === ABSENT) fields[key] = null;
   return {
     ...fields,
     supplemental_inputs: {

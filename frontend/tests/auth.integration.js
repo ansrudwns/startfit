@@ -26,8 +26,16 @@ test("예산 기간 삭제 후 초안을 다시 열어도 이전 금액과 미�
     (await signup.json()).refresh,
   );
   await page.goto("/ideas/new");
-  const click = (name) =>
-    page.getByRole("button", { name, exact: true }).click();
+  const click = async (name) => {
+    await page.getByRole("button", { name, exact: true }).click();
+    if (["건너뛰기", "나중에 답할게요"].includes(name))
+      await page
+        .getByRole("button", {
+          name: "미정으로 남기고 넘어갈게요",
+          exact: true,
+        })
+        .click();
+  };
   const box = (name) => page.getByRole("textbox", { name, exact: true });
   const send = async (name, value) => {
     await box(name).fill(value);
@@ -294,17 +302,24 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await send("목표 고객", "판매자");
   await send("해결하려는 문제", "반복 문의");
   await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
   await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
   await button("아이디어 단계").click();
   await button("나중에 답할게요").click();
-  await button("아직 필요한 비용을 계산해보지 않았어요").click();
-  await button("잘 모르겠어요").click();
-  await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
+  await button("현재 예산으로 진행할 수 있어요").click();
+  for (let step = 0; step < 2; step++) {
+    await button("건너뛰기").click();
+    await button("미정으로 남기고 넘어갈게요").click();
+  }
+  await send("다음 준비 목표", "없음");
   await button("추천받을게요").click();
   page.once("dialog", (d) => d.accept());
   await send("답변 변경 요청", "목표 고객 지워줘");
   await send("목표 고객", "소상공인");
   await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
   await button("저장하고 분석 시작").click();
   await expect(page.getByRole("alert")).toContainText("분석 서버 점검 중", {
     timeout: 15000,
@@ -321,6 +336,7 @@ test("비공개 초안 이어쓰기, 저장·구조화·분석 실패 후 수정
   await button("목표 고객 수정").click();
   await send("목표 고객", "고객 지원팀");
   await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
   await button("수정 저장").click();
   await expect(
     page.locator("dd").filter({ hasText: "고객 지원팀" }),
@@ -372,8 +388,6 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   page.on("dialog", (d) => d.accept());
   await button("새 버전").click();
   await button("아니요").click();
-  await button("답변 보내기").click();
-  await button("답변 보내기").click();
   await page.getByLabel("고객 접근 방법", { exact: true }).fill("판매자 모임");
   await button("답변 보내기").click();
   await button("네").click();
@@ -383,11 +397,11 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   await button("답변 보내기").click();
   await button("계속 진행할 수 있어요").click();
   for (const value of ["베타 출시", "3개월", "개발", "-10", "300,000", "0"]) {
-    const box = page.locator(".idea-composer textarea");
+    const box = page.locator(".idea-composer textarea, .amount-entry input");
     await box.fill(value);
     await box.press("Enter");
     if (value === "-10")
-      await expect(page.getByRole("alert")).toContainText("정수");
+      await expect(page.getByLabel("비용 계산 확인")).toContainText("음수");
   }
   await button("필수 준비가 멈춰요").click();
   await button("추천받을게요").click();
@@ -397,6 +411,7 @@ test("복사본 편집·비교·재분석과 버전 삭제 후 번호 보존", a
   await input.fill("온라인 브랜드");
   await input.press("Enter");
   await button("건너뛰기").click();
+  await button("미정으로 남기고 넘어갈게요").click();
   await button("수정 저장").click();
   await expect(select).toHaveValue("2");
   const saved = await page.request.get("/api/v1/ideas/" + id + "/", {
@@ -718,3 +733,311 @@ test("백그라운드 분석·보고서·맞춤 추천·과제 완료와 공고 
     "",
   );
 });
+
+test("자연어 비용의 미확정 상태와 직접 고친 정리를 실제 초안에 보존한다", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const username = "cost_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "비용테스터",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    (await signup.json()).refresh,
+  );
+  await page.goto("/ideas/new");
+  const click = async (name) => {
+    await page.getByRole("button", { name, exact: true }).click();
+    if (["건너뛰기", "나중에 답할게요"].includes(name))
+      await page
+        .getByRole("button", {
+          name: "미정으로 남기고 넘어갈게요",
+          exact: true,
+        })
+        .click();
+  };
+  const send = async (label, value) => {
+    const box = page.getByRole("textbox", { name: label, exact: true });
+    await box.fill(value);
+    await box.press("Enter");
+  };
+  for (const [label, value] of [
+    ["평가할 아이디어", "문의 분류 도구"],
+    ["아이디어 이름", "비용 확인 도우미"],
+    ["목표 고객", "판매자"],
+    ["해결하려는 문제", "반복 문의"],
+    ["핵심 기능·기술", "문의 분류"],
+  ])
+    await send(label, value);
+  await click("건너뛰기");
+  await click("아이디어 단계");
+  await click("나중에 답할게요");
+  await click("지원이 필요해요");
+  await click("건너뛰기");
+  await click("건너뛰기");
+  await send("다음 준비 목표", "뭐 시제품 개발이겠지?");
+  await send("예산 기간", "한 6개월 정도?");
+  await send("비용 용도", "인건비, 기자재");
+  await send("예상 비용", "인건비 월 200만원씩 3개월, 기자재 100만원");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /비용 확인 도우미 ·/ }).click();
+  await expect(page.getByLabel("비용 계산 확인")).toContainText("7,000,000원");
+  await click("이 금액으로 정리할게요");
+  await send("가용 예산", "0");
+  await click("계속 진행할 수 있어요");
+  await click("건너뛰기");
+  await expect(page.locator(".review")).toContainText("약 6개월");
+  await click("아이디어 이름 정리 수정");
+  await send("아이디어 이름", "직접 고친 비용 도우미");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  const read = page.waitForResponse("**/ideas/drafts/*/");
+  await page.getByRole("button", { name: /직접 고친 비용 도우미 ·/ }).click();
+  const stored = await (await read).json();
+  expect(
+    stored.inputs.supplemental_inputs.responses["funding.expected_cost"].value,
+  ).toBe(7000000);
+  expect(stored.conversation.input_state.manual_fields).toContain("title");
+  expect(
+    stored.conversation.input_state.raw_answers["funding.expected_cost"],
+  ).toContain("200만원씩 3개월");
+  expect(stored.conversation.input_state.pending_costs).toEqual({});
+  await expect(page.locator(".review")).toContainText("직접 고친 비용 도우미");
+  await click("예상 비용 정리 수정");
+  await send("예상 비용", "모르겠어요");
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await expect(page.locator(".latest")).toContainText("어느 부분");
+  await expect(
+    page.getByRole("textbox", { name: "예상 비용", exact: true }),
+  ).toBeVisible();
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("startfit.refresh"),
+  );
+  const renewed = await page.request.post("/api/v1/accounts/token/refresh/", {
+    data: { refresh: token },
+  });
+  const access = (await renewed.json()).access;
+  const latest = await page.request.get(
+    "/api/v1/ideas/drafts/" + stored.id + "/",
+    { headers: { Authorization: "Bearer " + access } },
+  );
+  const answers = (await latest.json()).inputs.supplemental_inputs.responses;
+  expect(answers["funding.expected_cost"]).toEqual({
+    answer_status: "ANSWERED",
+    value: 7000000,
+  });
+  expect(
+    (await latest.json()).conversation.input_state.interview[
+      "funding.expected_cost"
+    ].intent,
+  ).toBe("UNCERTAIN");
+  expect(answers["funding.available_budget"]).toEqual({
+    answer_status: "ANSWERED",
+    value: 0,
+  });
+});
+
+test("AI 추출 오류가 있어도 화장품 앱 첫 설명은 실제 서버에서 저장하고 다음 질문으로 진행한다", async ({
+  page,
+}) => {
+  const username = "idea_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "입력테스터",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  const session = await signup.json();
+  const headers = { Authorization: "Bearer " + session.access };
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    session.refresh,
+  );
+  await page.goto("/ideas/new");
+  await page
+    .getByLabel("평가할 아이디어", { exact: true })
+    .fill("화장품에 대한 유해약품을 알려주는 앱");
+  await page.getByLabel("평가할 아이디어", { exact: true }).press("Enter");
+  await expect(page.getByLabel("아이디어 이름", { exact: true })).toBeVisible();
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("chat-toast")).toHaveCount(0);
+  const drafts = await page.request.get("/api/v1/ideas/drafts/", { headers });
+  const summary = (await drafts.json()).results[0];
+  const saved = await page.request.get(
+    "/api/v1/ideas/drafts/" + summary.id + "/",
+    { headers },
+  );
+  expect((await saved.json()).inputs.solution_summary).toBe(
+    "화장품에 대한 유해약품을 알려주는 앱",
+  );
+});
+
+test("명확한 없음은 실제 DB에서 NONE으로 보존하고 없는 준비 계획의 추가 질문을 생략한다", async ({
+  page,
+}) => {
+  const username = "none_" + Date.now();
+  const signup = await page.request.post("/api/v1/accounts/signup/", {
+    data: {
+      username,
+      email: username + "@example.org",
+      password1: password,
+      password2: password,
+      nickname: "없음테스터",
+      startup_stage: "EARLY",
+    },
+  });
+  expect(signup.status()).toBe(201);
+  const session = await signup.json();
+  const headers = { Authorization: "Bearer " + session.access };
+  await page.goto("/");
+  await page.evaluate(
+    (token) => sessionStorage.setItem("startfit.refresh", token),
+    session.refresh,
+  );
+  await page.goto("/ideas/new");
+  const send = async (name, value) => {
+    const box = page.getByRole("textbox", { name, exact: true });
+    await box.fill(value);
+    await box.press("Enter");
+  };
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const skip = async () => {
+    await click("건너뛰기");
+    await click("미정으로 남기고 넘어갈게요");
+  };
+  await send("평가할 아이디어", "화장품 성분을 알려주는 앱");
+  await send("아이디어 이름", "성분 도우미");
+  await send("목표 고객", "화장품 성분을 확인하고 싶은 사람");
+  await send("해결하려는 문제", "성분표를 이해하기 어려워요");
+  await send("핵심 기능·기술", "없어 그런거");
+  await send("수익모델", "없음");
+  await click("아이디어 단계");
+  await click("아직 없어요");
+  await click("현재 예산으로 진행할 수 있어요");
+  await skip();
+  await skip();
+  await send(
+    "다음 준비 목표",
+    "지금 별도로 진행할 준비 계획은 전혀 세우지 않았어요.",
+  );
+  await expect(
+    page.getByRole("group", { name: "지원사업 추천" }),
+  ).toBeVisible();
+  await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+  const list = await page.request.get("/api/v1/ideas/drafts/", { headers });
+  const id = (await list.json()).results[0].id;
+  const savedResponse = await page.request.get(
+    "/api/v1/ideas/drafts/" + id + "/",
+    { headers },
+  );
+  const saved = await savedResponse.json();
+  expect(saved.inputs.core_technology).toBeNull();
+  expect(saved.inputs.revenue_model).toBeNull();
+  expect(saved.inputs.supplemental_inputs.responses["funding.step"]).toEqual({
+    answer_status: "NONE",
+    value: null,
+  });
+  expect(
+    saved.inputs.supplemental_inputs.responses["funding.expected_cost"],
+  ).toBeUndefined();
+  expect(saved.conversation.input_state.absent_fields).toContain(
+    "revenue_model",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: /^성분 도우미 ·/ }).click();
+  await expect(
+    page.getByRole("group", { name: "지원사업 추천" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("예산 기간", { exact: true })).toHaveCount(0);
+});
+
+for (const namedInDescription of [false, true]) {
+  test(
+    "이름은 한 번만 받고 실제 초안 저장·재개에서 유지한다: " +
+      (namedInDescription ? "첫 설명에 이름 포함" : "별도로 이름 입력"),
+    async ({ page }) => {
+      const username = "name_" + Date.now();
+      const signup = await page.request.post("/api/v1/accounts/signup/", {
+        data: {
+          username,
+          email: username + "@example.org",
+          password1: password,
+          password2: password,
+          nickname: "이름테스터",
+          startup_stage: "EARLY",
+        },
+      });
+      expect(signup.status()).toBe(201);
+      const session = await signup.json();
+      const headers = { Authorization: "Bearer " + session.access };
+      await page.goto("/");
+      await page.evaluate(
+        (token) => sessionStorage.setItem("startfit.refresh", token),
+        session.refresh,
+      );
+      await page.goto("/ideas/new");
+      const description = namedInDescription
+        ? "서비스 이름은 장바구니 도우미예요. 구매할 물건을 정리하는 앱이에요."
+        : "구매할 물건을 정리하는 앱";
+      await page
+        .getByLabel("평가할 아이디어", { exact: true })
+        .fill(description);
+      await page.getByLabel("평가할 아이디어", { exact: true }).press("Enter");
+      if (!namedInDescription) {
+        const name = page.getByLabel("아이디어 이름", { exact: true });
+        await expect(name).toBeVisible();
+        await name.fill("이름은 장바구니 도우미로 할게요");
+        await name.press("Enter");
+      }
+      await expect(page.getByLabel("목표 고객", { exact: true })).toBeVisible();
+      await expect(
+        page.getByLabel("아이디어 이름", { exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByLabel("정리한 내용", { exact: true })).toHaveCount(
+        0,
+      );
+      await expect(page.getByText("저장 완료", { exact: true })).toBeVisible();
+      const response = await page.request.get("/api/v1/ideas/drafts/", {
+        headers,
+      });
+      const draft = (await response.json()).results[0];
+      expect(draft.title).toBe("장바구니 도우미");
+      const savedResponse = await page.request.get(
+        "/api/v1/ideas/drafts/" + draft.id + "/",
+        { headers },
+      );
+      const saved = await savedResponse.json();
+      expect(saved.inputs.solution_summary).toBe(description);
+      expect(saved.title).toBe("장바구니 도우미");
+      expect(
+        saved.conversation.messages.some((message) =>
+          message.content.includes("이 내용으로 정리해볼까요?"),
+        ),
+      ).toBe(false);
+      await page.reload();
+      await page.getByRole("button", { name: /^장바구니 도우미 ·/ }).click();
+      await expect(page.getByLabel("목표 고객", { exact: true })).toBeVisible();
+      await expect(
+        page.getByLabel("아이디어 이름", { exact: true }),
+      ).toHaveCount(0);
+    },
+  );
+}

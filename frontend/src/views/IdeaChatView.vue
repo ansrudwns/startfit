@@ -6,8 +6,33 @@ import { api, apiError } from "../api/client";
 import { usePreview } from "../composables/usePreview";
 import { blankDraft } from "../data/preview";
 import { interview as basic } from "../data/interview";
+import {
+  needsGuidance,
+  broadCustomer,
+  guidanceStep,
+  restoreGuidance,
+  restoreGuidanceHistory,
+} from "../data/interviewGuidance";
 import { evidenceFields, invalidateEvidence } from "../data/evidence";
 import AppIcon from "../components/common/AppIcon.vue";
+import ChatToast from "../components/common/ChatToast.vue";
+import { useChatToast } from "../composables/useChatToast";
+import {
+  choiceValue,
+  inputHelp,
+  outsideInputScope,
+  reusedEvidence,
+  tidyAnswer,
+} from "../data/conversationInput";
+import { parseCost } from "../data/costInput";
+import { contextualExample } from "../data/interviewExamples";
+import { interviewFailureMessage } from "../data/interviewFeedback";
+import {
+  ABSENT,
+  isExplicitAbsence,
+  chatParagraphs,
+  additionalQuestionHint,
+} from "../data/answerMeaning";
 
 import { useIdeaDraft } from "../composables/useIdeaDraft";
 import { restoreInputs, snapshot, command } from "../data/ideaInputs";
@@ -17,6 +42,9 @@ import { onMounted } from "vue";
 
 import { useAuthStore } from "../stores/auth";
 const auth = useAuthStore();
+const { toast, feedbackRef, dismissToast } = useChatToast(() =>
+  (amountEntry.value ? amountform.value : dock.value)?.getBoundingClientRect(),
+);
 const route = useRoute();
 const isEdit = route.name === "idea-edit";
 const version = ref(null);
@@ -41,15 +69,81 @@ const savedInputs = ref({});
 const step = ref(0);
 const editing = ref(null);
 const current = computed(() => interview.value[editing.value ?? step.value]);
-const initial = computed(() => !answered.size && editing.value === null);
+const guidance = reactive({});
+const guide = ref(null);
+const initial = computed(
+  () =>
+    !answered.size &&
+    editing.value === null &&
+    !guide.value &&
+    !guidance[current.value?.key]?.length,
+);
+const rawAnswers = reactive({});
+const interviewState = reactive({});
+const interpreting = ref(false);
+let turnRequest;
+onBeforeUnmount(() => turnRequest?.abort());
+const manualFields = reactive(new Set());
+const pendingCosts = reactive({});
+const editingReview = ref(false);
+const notice = feedbackRef();
+const costProposal = computed(() => {
+  const saved = pendingCosts[current.value?.key];
+  return saved
+    ? { ...parseCost(saved.raw, draft["funding.period"]), ...saved }
+    : null;
+});
+const activeChoices = computed(() => {
+  if (
+    !interviewState[current.value?.key] &&
+    costProposal.value?.status === "ready" &&
+    !costProposal.value.editing
+  )
+    return { ACCEPT: "이 금액으로 정리할게요", REVISE: "비용을 다시 적을게요" };
+  // A follow-up can ask for text even when the original field was a choice.
+  return guide.value ? guide.value.choices : current.value?.choices;
+});
+const amountTextMode = ref(false);
+const amountEntry = computed(
+  () =>
+    current.value?.key === "funding.available_budget" &&
+    !guide.value &&
+    !activeChoices.value &&
+    !amountTextMode.value,
+);
+const proposalText = computed(() => guide.value?.candidate || "");
+const reviewFields = computed(() =>
+  interview.value.filter(
+    (f) =>
+      !reusedEvidence[f.key] || draft[f.key] !== draft[reusedEvidence[f.key]],
+  ),
+);
+const example = computed(() =>
+  current.value
+    ? contextualExample(
+        { ...current.value, numeric: amountEntry.value },
+        draft,
+        personalizedExamples.value[current.value.key],
+      )
+    : "",
+);
+const questionHint = computed(() =>
+  additionalQuestionHint(current.value, draft),
+);
 const input = ref("");
-const error = ref("");
+const error = feedbackRef();
 const saving = ref(false);
 const thread = ref(null);
 const dock = ref(null);
 const textbox = ref(null);
+const amountbox = ref(null);
+const amountform = ref(null);
 const personalized = ref({});
+const personalizedExamples = ref({});
 const generating = ref(false);
+const generationPending = computed(
+  () => interpreting.value || generating.value,
+);
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 let request;
 onBeforeUnmount(() => request?.abort());
@@ -61,6 +155,7 @@ async function prepareQuestions() {
   request = pending;
   generating.value = true;
   personalized.value = {};
+  personalizedExamples.value = {};
   try {
     const { data } = await api.post(
       "/ideas/draft-questions/",
@@ -69,14 +164,18 @@ async function prepareQuestions() {
     );
     if (pending.signal.aborted || saving.value) return;
     personalized.value = data.questions || {};
+    personalizedExamples.value = data.examples || {};
     if (editing.value !== null || isEdit || initial.value || !auth.user) return;
     summary.value = data.summary || "";
     for (const field of interview.value.slice(1, 6)) {
       const value = data.inputs?.[field.key];
       if (
         !answered.has(field.key) &&
+        !guidance[field.key]?.length &&
         !(current.value?.key === field.key && input.value) &&
         value &&
+        !needsGuidance(value) &&
+        !(field.key === "target_customer" && broadCustomer(value)) &&
         draft.solution_summary.includes(value)
       ) {
         prompts[field.key] = field.label + " · 설명에서 확인했어요";
@@ -91,10 +190,14 @@ async function prepareQuestions() {
       await scrollToLatest();
     }
     persist();
+    await scrollToLatest();
   } catch {
     // 입력은 AI 응답 여부와 무관하게 기본 질문으로 계속할 수 있다.
   } finally {
-    if (!pending.signal.aborted) generating.value = false;
+    if (!pending.signal.aborted) {
+      generating.value = false;
+      await scrollToLatest();
+    }
   }
 }
 
@@ -106,23 +209,64 @@ function body() {
     savedInputs.value,
     summary.value,
     touched,
+    guidance,
+    {
+      raw_answers: { ...rawAnswers },
+      manual_fields: [...manualFields],
+      pending_costs: { ...pendingCosts },
+      interview: { ...interviewState },
+      absent_fields: interview.value
+        .filter((f) => !f.choices && draft[f.key] === ABSENT)
+        .map((f) => f.key),
+    },
   );
 }
 function persist() {
   if (!isPreview.value && !isEdit) flush(body());
 }
+function prepareReview() {
+  for (const field of interview.value) {
+    if (
+      field.choices ||
+      field.amount ||
+      manualFields.has(field.key) ||
+      !draft[field.key] ||
+      ["UNKNOWN", ABSENT].includes(draft[field.key])
+    )
+      continue;
+    const value = tidyAnswer(
+      rawAnswers[field.key] ?? draft[field.key],
+      field.key,
+    );
+    if (draft[field.key] !== value) {
+      draft[field.key] = value;
+      touched.add(field.key);
+    }
+  }
+}
 function advance() {
+  dismissToast();
+  for (const field of interview.value) {
+    const source = reusedEvidence[field.key];
+    if (
+      !source ||
+      answered.has(field.key) ||
+      !draft[source] ||
+      needsGuidance(draft[source])
+    )
+      continue;
+    draft[field.key] = draft[source];
+    rawAnswers[field.key] = rawAnswers[source] ?? draft[source];
+    answered.add(field.key);
+    touched.add(field.key);
+    prompts[field.key] = field.label + " · 앞선 답변을 사용했어요";
+  }
   const index = interview.value.findIndex((f) => !answered.has(f.key));
   step.value = index < 0 ? interview.value.length : index;
+  if (index < 0) prepareReview();
+  notice.value = "";
   ask();
-  if (restorePending()) return;
-  const reuse = {
-    "market_validation.first_customer": "target_customer",
-    "market_validation.problem": "problem_statement",
-    "technical_validation.core_function": "core_technology",
-  };
-  const original = reuse[current.value?.key];
-  if (original && !input.value) input.value = draft[original] || "";
+  restorePending();
 }
 let resumeId;
 const retryable = ref(false);
@@ -155,9 +299,17 @@ async function resume(id) {
       version.value = { ...source, title: data.title };
     } else restore(data);
     savedInputs.value = source.supplemental_inputs || {};
-    Object.assign(draft, restoreInputs(data.title, source));
     const conversation = isEdit ? source.conversation : data.conversation;
+    Object.assign(
+      draft,
+      restoreInputs(data.title, source, conversation?.input_state || {}),
+    );
     const messages = conversation?.messages || [];
+    Object.assign(rawAnswers, conversation?.input_state?.raw_answers || {});
+    for (const key of conversation?.input_state?.manual_fields || [])
+      manualFields.add(key);
+    Object.assign(pendingCosts, conversation?.input_state?.pending_costs || {});
+    Object.assign(interviewState, conversation?.input_state?.interview || {});
     let pos = 0;
     for (const field of interview.value) {
       const key =
@@ -183,6 +335,13 @@ async function resume(id) {
         pos++;
       }
     }
+    const restored = restoreGuidanceHistory(
+      messages,
+      [...basic, ...evidenceFields],
+      answered,
+    );
+    Object.assign(prompts, restored.prompts);
+    Object.assign(guidance, restored.groups);
     const saved = conversation?.summary || "";
     summary.value = saved.includes("아이디어 설명 · ")
       ? saved.split("아이디어 설명 · ")[0].trim()
@@ -203,17 +362,76 @@ onMounted(() => {
 onBeforeRouteLeave(async (to) => {
   if (isPreview.value || to.name === "login" || !auth.user) return;
   request?.abort();
+  turnRequest?.abort();
   generating.value = false;
   if (unsaved()) await flush();
   if (unsaved())
     return confirm("저장되지 않은 답변이 있어요. 이 화면에서 나갈까요?");
 });
+function historyFor(field) {
+  const history = guidance[field.key] || [];
+  const last = history.at(-1);
+  return current.value?.key === field.key &&
+    guide.value &&
+    last?.role === "assistant" &&
+    (last.content === guide.value.question || guide.value.candidate)
+    ? history.slice(0, -1)
+    : history;
+}
 function display(field) {
-  return field.choices?.[draft[field.key]] || draft[field.key] || "건너뜀";
+  return (
+    (rawAnswers[field.key] ??
+      field.choices?.[draft[field.key]] ??
+      draft[field.key]) ||
+    "건너뜀"
+  );
+}
+function reviewDisplay(field) {
+  const value = draft[field.key];
+  if (field.amount && value && !["UNKNOWN", ABSENT].includes(value))
+    return Number(value).toLocaleString("ko-KR") + "원";
+  return (
+    field.choices?.[value] ||
+    (value === ABSENT
+      ? "없음"
+      : value === "UNKNOWN"
+        ? "잘 모르겠어요"
+        : value) ||
+    "미정"
+  );
 }
 const prompts = reactive({});
+const deferQuestion =
+  "이 항목은 미정으로 남겨둘 수 있어요.\n\n지금은 넘어가고 나중에 보완할까요?";
 function ask() {
   const field = current.value;
+  const followup = field && interviewState[field.key];
+  if (followup?.intent === "DEFER" && canDefer(field)) {
+    followup.reply = deferQuestion;
+    followup.confirming = true;
+    followup.defer = true;
+  }
+  guide.value = followup
+    ? {
+        phase: "semantic",
+        question:
+          followup.confirming && !followup.defer
+            ? "이 내용으로 정리해볼까요?"
+            : followup.reply,
+        candidate:
+          followup.confirming && !followup.defer ? followup.value : null,
+        choices: followup.confirming
+          ? {
+              ACCEPT: followup.defer
+                ? "미정으로 남기고 넘어갈게요"
+                : "이 내용으로 정리할게요",
+              REVISE: "다시 답할게요",
+            }
+          : null,
+      }
+    : isPreview.value && field && !answered.has(field.key)
+      ? restoreGuidance(field, guidance[field.key])
+      : null;
   if (field)
     prompts[field.key] = personalized.value[field.key] || field.question;
 }
@@ -222,9 +440,13 @@ async function scrollToLatest() {
   if (!thread.value) return;
   thread.value.scrollTo({
     top: thread.value.scrollHeight,
-    behavior: reduced.matches ? "instant" : "smooth",
+    behavior: "instant",
   });
-  textbox.value?.focus({ preventScroll: true });
+  if (generationPending.value)
+    thread.value
+      .querySelector(".generation-status")
+      ?.focus({ preventScroll: true });
+  else if (!interpreting.value) textbox.value?.focus({ preventScroll: true });
 }
 // Keep unsent text local to its question, even when an edit reopens earlier steps.
 const pendingInputs = new Map();
@@ -238,28 +460,413 @@ function restorePending() {
 function invalidateAnswers(key) {
   for (const affected of invalidateEvidence(key, draft, answered)) {
     pendingInputs.delete(affected);
+    delete guidance[affected];
+    delete pendingCosts[affected];
+    delete interviewState[affected];
+    delete rawAnswers[affected];
+    manualFields.delete(affected);
   }
 }
 function edit(index) {
   if (current.value && !current.value.choices)
     pendingInputs.set(current.value.key, input.value);
+  editingReview.value = !current.value;
   editing.value = index;
-  input.value = current.value.choices ? "" : draft[current.value.key];
+  guide.value = null;
+  input.value = current.value.choices
+    ? ""
+    : draft[current.value.key] === ABSENT
+      ? "없음"
+      : draft[current.value.key];
   error.value = "";
   scrollToLatest();
 }
 function cancelEdit() {
   editing.value = null;
+  editingReview.value = false;
+  ask();
   error.value = "";
   input.value = "";
   restorePending();
   scrollToLatest();
 }
 
-async function answer(value) {
+async function help(value = "모르겠어요", original = null) {
+  const field = current.value;
+  if (!field || saving.value) return;
+  if (!guide.value) guidance[field.key] = [];
+  const old = guide.value;
+  const next = guidanceStep(field, value, old);
+  const label = original ?? old?.choices?.[value] ?? value;
+  guidance[field.key].push(
+    { role: "user", content: label },
+    { role: "assistant", content: next.question },
+  );
+  guide.value = next;
+  input.value = "";
+  error.value = "";
+  persist();
+  await scrollToLatest();
+}
+
+function canDefer(field) {
+  return field.optional || ["mvp_answer", "funding_answer"].includes(field.key);
+}
+function deferredValue(field) {
+  if (field.key === "mvp_answer") return "UNANSWERED";
+  if (field.key === "funding_answer") return "COST_NOT_ESTIMATED";
+  return field.choices ? "SKIP" : "";
+}
+function setFollowup(field, state) {
+  interviewState[field.key] = state;
+  ask();
+  persist();
+}
+async function answer(value, direct = false) {
+  const field = current.value;
+  if (saving.value || interpreting.value) return;
+  value = value.trim();
+  const originalInput = value;
+  let shortcut = false;
+  if (
+    !direct &&
+    field?.optional &&
+    !field.choices &&
+    isExplicitAbsence(value)
+  ) {
+    delete interviewState[field.key];
+    delete pendingCosts[field.key];
+    guide.value = null;
+    return acceptAnswer(ABSENT, originalInput);
+  }
+  if (!direct && activeChoices.value) {
+    const mapped =
+      choiceValue(field, value, activeChoices.value) ||
+      (isExplicitAbsence(value) && field.choices
+        ? choiceValue(field, value, field.choices)
+        : null);
+    if (
+      mapped &&
+      !["UNKNOWN", "SKIP", "UNANSWERED", "COST_NOT_ESTIMATED"].includes(mapped)
+    ) {
+      shortcut = true;
+      direct = true;
+      value = mapped;
+    }
+  }
+  if (isPreview.value)
+    return acceptAnswer(value, shortcut ? originalInput : null);
+  const action = command(value, interview.value);
+  if (
+    !field ||
+    (action?.index >= 0 && answered.has(interview.value[action.index]?.key))
+  )
+    return acceptAnswer(value);
+  const pending = interviewState[field.key];
+  if (direct && pending?.confirming) {
+    if (value === "REVISE") {
+      setFollowup(field, {
+        intent: "CLARIFY",
+        reply: "어느 부분을 바꾸고 싶은지 편하게 말씀해주세요.",
+        confirming: false,
+        defer: false,
+      });
+      input.value = "";
+      await scrollToLatest();
+      return;
+    }
+    if (value === "ACCEPT") {
+      const accepted = pending.defer ? deferredValue(field) : pending.value;
+      const original = pending.original || accepted;
+      delete interviewState[field.key];
+      guide.value = null;
+      return acceptAnswer(accepted, original);
+    }
+  }
+  if (
+    direct &&
+    !interviewState[field.key] &&
+    costProposal.value?.status === "ready" &&
+    !costProposal.value.editing
+  )
+    return acceptAnswer(value);
+  if (
+    (direct && ["SKIP", "UNANSWERED"].includes(value)) ||
+    (!value && field.optional)
+  ) {
+    if (!canDefer(field)) return;
+    setFollowup(field, {
+      intent: "DEFER",
+      reply:
+        "아직 정하지 못한 내용은 미정으로 남겨둘 수 있어요.\n지금은 이 항목을 남겨두고 다음 질문으로 넘어갈까요?",
+      confirming: true,
+      defer: true,
+      original: "지금은 나중에 답할게요",
+    });
+    input.value = "";
+    await scrollToLatest();
+    return;
+  }
+  if (
+    direct &&
+    field.choices &&
+    Object.hasOwn(field.choices, value) &&
+    !["UNKNOWN", "COST_NOT_ESTIMATED"].includes(value)
+  ) {
+    delete interviewState[field.key];
+    guide.value = null;
+    return acceptAnswer(value, shortcut ? originalInput : null);
+  }
+  // Explicit amounts already have a deterministic parser; AI must not block them.
+  if (
+    !direct &&
+    field.amount &&
+    parseCost(value, draft["funding.period"]).status === "ready"
+  ) {
+    delete interviewState[field.key];
+    delete pendingCosts[field.key];
+    guide.value = null;
+    return acceptAnswer(value, originalInput);
+  }
+  if (!direct && field.key === "funding.purpose") {
+    const cost = parseCost(value);
+    if (
+      cost.status === "ready" &&
+      (cost.direct ||
+        (cost.rows.length === 1 && /^비용 \d+$/.test(cost.rows[0].label)))
+    ) {
+      const reply =
+        "말씀하신 " +
+        cost.total.toLocaleString("ko-KR") +
+        "원은 금액으로 기억해둘게요.\n\n그 비용을 어디에 쓸 예정인지, 항목이나 용도만 알려주세요.";
+      pendingCosts["funding.expected_cost"] = { raw: value, editing: false };
+      guidance[field.key] ||= [];
+      guidance[field.key].push(
+        { role: "user", content: value },
+        { role: "assistant", content: reply },
+      );
+      setFollowup(field, {
+        intent: "QUESTION",
+        reply,
+        original: value,
+        confirming: false,
+        defer: false,
+      });
+      input.value = "";
+      await scrollToLatest();
+      return;
+    }
+  }
+  const utterance = direct ? field.choices?.[value] || value : value;
+  if (!utterance) return;
+  const key = field.key;
+  const context = Object.fromEntries(
+    interview.value
+      .filter((f) => answered.has(f.key))
+      .map((f) => [
+        f.key,
+        draft[f.key] === ABSENT ? "없음" : String(draft[f.key] ?? ""),
+      ]),
+  );
+  const history = body().conversation.messages.slice(-20);
+  guidance[key] ||= [];
+  guidance[key].push({ role: "user", content: utterance });
+  input.value = "";
+  error.value = "";
+  notice.value = "";
+  persist();
+  interpreting.value = true;
+  await scrollToLatest();
+  turnRequest = new AbortController();
+  let phase = "request";
+  try {
+    const { data } = await api.post(
+      "/ideas/interview-turn/",
+      { field: key, utterance, context, messages: history },
+      { signal: turnRequest.signal, timeout: 22000 },
+    );
+    if (turnRequest.signal.aborted || current.value?.key !== key) return;
+    phase = "apply_response";
+    if (
+      !data ||
+      ![
+        "ANSWER",
+        "QUESTION",
+        "UNCERTAIN",
+        "CLARIFY",
+        "OUT_OF_SCOPE",
+        "DEFER",
+      ].includes(data.intent) ||
+      (data.intent === "ANSWER" && typeof data.candidate?.value !== "string")
+    )
+      throw Object.assign(new Error("Invalid interview response"), {
+        code: "INTERVIEW_INVALID_RESPONSE",
+      });
+    if (data.intent === "ANSWER" && data.candidate) {
+      const candidate =
+        key === "title"
+          ? {
+              ...data.candidate,
+              value: utterance.includes(data.candidate.value)
+                ? data.candidate.value
+                : utterance,
+              confirmation: false,
+            }
+          : data.candidate;
+      if (
+        candidate.answer_status === "NONE" &&
+        field.optional &&
+        !field.choices
+      ) {
+        delete interviewState[key];
+        guide.value = null;
+        const accepted = await acceptAnswer(ABSENT, utterance);
+        if (accepted && guidance[key]?.at(-1)?.role === "user")
+          guidance[key].pop();
+        persist();
+      } else if (
+        candidate.confirmation &&
+        !(
+          field.optional &&
+          !field.choices &&
+          isExplicitAbsence(candidate.value)
+        )
+      ) {
+        const reply = ["이 내용으로 정리해볼까요?", candidate.value].join(
+          "\n\n",
+        );
+        guidance[key].push({ role: "assistant", content: reply });
+        setFollowup(field, {
+          intent: "ANSWER",
+          reply,
+          value: candidate.value,
+          original: utterance,
+          confirming: true,
+          defer: false,
+        });
+      } else {
+        delete interviewState[key];
+        guide.value = null;
+        const accepted = await acceptAnswer(candidate.value, utterance);
+        if (accepted) {
+          if (guidance[key]?.at(-1)?.role === "user") guidance[key].pop();
+          persist();
+        } else if (error.value) {
+          // Validation belongs to the transient toast, not a permanent chat warning.
+          setFollowup(field, {
+            intent: "CLARIFY",
+            reply: personalized.value[key] || field.question,
+            confirming: false,
+            defer: false,
+          });
+          input.value = utterance;
+        }
+      }
+    } else if (data.intent === "DEFER" && canDefer(field)) {
+      const reply = deferQuestion;
+      guidance[key].push({ role: "assistant", content: reply });
+      setFollowup(field, {
+        intent: "DEFER",
+        reply,
+        original: utterance,
+        confirming: true,
+        defer: true,
+      });
+    } else {
+      const reply = data.reply;
+      if (typeof reply !== "string" || !reply)
+        throw new Error("invalid response");
+      guidance[key].push({ role: "assistant", content: reply });
+      setFollowup(field, {
+        intent: data.intent,
+        reply,
+        confirming: false,
+        defer: false,
+        original: utterance,
+      });
+    }
+  } catch (e) {
+    if (turnRequest.signal.aborted) return;
+    console.warn("StartFit interview failure", {
+      phase,
+      status: e.response?.status,
+      code: e.code,
+      name: e.name,
+      message: e.message,
+    });
+    notice.value = interviewFailureMessage(e);
+    input.value = utterance;
+  } finally {
+    interpreting.value = false;
+    await scrollToLatest();
+  }
+}
+
+async function acceptAnswer(value, original = null) {
   const field = current.value;
   if (saving.value) return;
   value = value.trim();
+  let rawValue = original ?? value;
+  if (field?.optional && !field.choices && isExplicitAbsence(value))
+    value = ABSENT;
+  let acceptedCost = false;
+  const explanation = isPreview.value && inputHelp(field, value);
+  if (explanation) {
+    notice.value = explanation;
+    return;
+  }
+  if (isPreview.value && outsideInputScope(value)) {
+    notice.value =
+      "이 대화는 분석에 필요한 정보를 정리하는 단계예요.\n새 아이디어 제안이나 다른 주제 상담은 진행하지 않아요. 현재 질문에 아는 만큼 답해주세요.";
+    return;
+  }
+  if (activeChoices.value && value) {
+    const mapped = choiceValue(field, value, activeChoices.value);
+    if (!mapped) {
+      notice.value =
+        "어떤 답인지 확인이 필요해요. 선택 버튼을 누르거나 조금 더 설명해주세요.";
+      return;
+    }
+    if (original === null && Object.hasOwn(activeChoices.value, value))
+      rawValue = activeChoices.value[value];
+    value = mapped;
+  }
+  if (costProposal.value && activeChoices.value) {
+    if (value === "REVISE") {
+      pendingCosts[field.key].editing = true;
+      input.value = pendingCosts[field.key].raw;
+      persist();
+      await scrollToLatest();
+      return;
+    }
+    if (value === "ACCEPT") {
+      rawValue = pendingCosts[field.key].raw;
+      value = String(costProposal.value.total);
+      acceptedCost = true;
+    }
+  }
+  if (isPreview.value && guide.value && field?.key === "target_customer") {
+    if (guide.value.phase === "confirm" && value === "ACCEPT") {
+      value = guide.value.candidate;
+      rawValue = value;
+    } else {
+      if (guide.value.choices && !Object.hasOwn(guide.value.choices, value))
+        return;
+      if (!value) return;
+      await help(value, original);
+      return;
+    }
+  } else if (
+    isPreview.value &&
+    field &&
+    !field.choices &&
+    !field.optional &&
+    (needsGuidance(value) ||
+      (field.key === "target_customer" && broadCustomer(value)))
+  ) {
+    await help(value);
+    return;
+  }
   const action =
     !initial.value && editing.value === null && command(value, interview.value);
   if (action) {
@@ -277,6 +884,11 @@ async function answer(value) {
     if (action.remove) {
       if (!confirm(target.label + " 답변을 삭제하고 다시 답할까요?")) return;
       answered.delete(target.key);
+      delete guidance[target.key];
+      delete pendingCosts[target.key];
+      delete interviewState[target.key];
+      delete rawAnswers[target.key];
+      manualFields.delete(target.key);
       touched.add(target.key);
       if (target.evidence) delete draft[target.key];
       else draft[target.key] = blankDraft()[target.key];
@@ -302,15 +914,35 @@ async function answer(value) {
     error.value = "답변을 입력해 주세요.";
     return;
   }
-  if (field.amount && value) {
-    if (
-      !/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(value) ||
-      !Number.isSafeInteger(Number(value.replaceAll(",", "")))
-    ) {
-      error.value = "금액은 0 이상의 원 단위 정수로 입력해 주세요.";
+  if (
+    isPreview.value &&
+    field.evidence &&
+    !field.choices &&
+    /^(?:아직)?(?:잘)?(?:몰라요|모르겠어요|미정)$/.test(
+      value.replace(/\s|[.!?]/g, ""),
+    )
+  )
+    value = "UNKNOWN";
+  if (
+    field.amount &&
+    value &&
+    !["UNKNOWN", ABSENT].includes(value) &&
+    !acceptedCost
+  ) {
+    const parsed = parseCost(value, draft["funding.period"]);
+    if (!parsed.direct) {
+      pendingCosts[field.key] = { raw: value, editing: false };
+      input.value = parsed.status === "ready" ? "" : value;
+      error.value = "";
+      persist();
+      await scrollToLatest();
       return;
     }
-    value = String(Number(value.replaceAll(",", "")));
+    value = String(parsed.total);
+  }
+  if (value.length > (field.amount ? 22 : field.limit || 10000)) {
+    error.value = "답변이 너무 길어요. 핵심 내용만 조금 줄여주세요.";
+    return;
   }
   const firstTop = initial.value
     ? dock.value.getBoundingClientRect().top
@@ -337,7 +969,19 @@ async function answer(value) {
     return;
   }
   const changed = draft[field.key] !== value;
+  rawAnswers[field.key] = rawValue;
+  delete pendingCosts[field.key];
+  if (
+    value === ABSENT &&
+    ["funding.step", "funding.purpose"].includes(field.key)
+  ) {
+    delete pendingCosts["funding.expected_cost"];
+    delete pendingCosts["funding.available_budget"];
+  }
+  if (editingReview.value && !field.choices && !field.amount)
+    manualFields.add(field.key);
   draft[field.key] = value;
+  amountTextMode.value = false;
   touched.add(field.key);
   answered.add(field.key);
   if (changed && editing.value !== null) {
@@ -359,7 +1003,9 @@ async function answer(value) {
   )
     prepareQuestions();
   error.value = "";
+  guide.value = null;
   editing.value = null;
+  editingReview.value = false;
   input.value = "";
   advance();
   persist();
@@ -375,13 +1021,29 @@ async function answer(value) {
     );
   }
   await scrollToLatest();
+  return true;
 }
 
 function onKey(event) {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    answer(input.value);
+    if (amountEntry.value) submitAmount();
+    else answer(input.value);
   }
+}
+function submitAmount() {
+  if (command(input.value, interview.value)) return answer(input.value);
+  const value = input.value.trim();
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value)) {
+    notice.value =
+      "원 단위 숫자로 적어주세요. 예: 500000\n‘50만원’처럼 적으려면 문장으로 답하기를 눌러주세요.";
+    return;
+  }
+  answer(value);
+}
+async function useAmountText() {
+  amountTextMode.value = true;
+  await scrollToLatest();
 }
 async function save() {
   if (saving.value || current.value) return;
@@ -402,6 +1064,7 @@ async function save() {
         );
         id = route.params.id;
       } else {
+        await flush(body());
         const result = await submit();
         if (!result) {
           saving.value = false;
@@ -437,8 +1100,17 @@ async function save() {
   </div>
   <section v-else class="idea-chat" :class="{ initial }">
     <div v-if="initial" class="opening">
+      <p class="question-meta">
+        <span class="speaker">StartFit</span
+        ><span class="requirement">필수</span>
+      </p>
       <h1>{{ current.question }}</h1>
       <p>{{ current.hint }}</p>
+      <p class="example">{{ current.example }}</p>
+      <p v-if="isPreview" class="hint">
+        화면 미리보기예요. 맥락을 읽는 AI 대화는 로그인한 실제 입력 화면에서
+        사용할 수 있어요.
+      </p>
     </div>
     <template v-else>
       <div class="progress">
@@ -461,56 +1133,170 @@ async function save() {
         aria-live="polite"
       >
         <template v-for="(field, index) in interview" :key="field.key">
-          <template v-if="answered.has(field.key)">
-            <div v-if="index" class="guide past">
+          <template
+            v-if="
+              (answered.has(field.key) || guidance[field.key]?.length) &&
+              !prompts[field.key]?.includes('앞선 답변을 사용했어요')
+            "
+          >
+            <div v-if="index || guidance[field.key]?.length" class="guide past">
               <p>{{ prompts[field.key] || field.question }}</p>
             </div>
-            <div class="reply">
+            <div
+              v-for="(message, n) in historyFor(field)"
+              :key="n"
+              :class="message.role === 'user' ? 'reply' : 'guide past'"
+            >
+              <div
+                v-if="message.role === 'assistant'"
+                class="assistant-message"
+              >
+                <p
+                  v-for="(paragraph, i) in chatParagraphs(message.content)"
+                  :key="i"
+                >
+                  {{ paragraph }}
+                </p>
+              </div>
+              <p v-else>{{ message.content }}</p>
+            </div>
+            <div v-if="answered.has(field.key)" class="reply">
               <p>{{ display(field) }}</p>
               <button
                 type="button"
                 :disabled="
                   saving ||
+                  interpreting ||
                   editing !== null ||
                   (isEdit && field.key === 'title')
                 "
                 :aria-label="field.label + ' 수정'"
+                :title="field.label + ' 답변 수정'"
+                class="edit-answer"
                 @click="edit(index)"
               >
-                수정
+                <AppIcon name="edit" :size="16" />
               </button>
-            </div>
-          </template></template
-        >
+            </div> </template
+        ></template>
         <p v-if="isEdit && copiedFrom && version" role="status" class="hint">
           v{{ copiedFrom }}의 답변을 v{{ version.version_no }}에 복사해
           저장했어요. 비용과 자격 정보가 지금도 같은지 확인해 주세요.
         </p>
-        <div v-if="current" class="guide latest" :key="current.key">
+        <div
+          v-if="current"
+          v-show="!(interpreting && current.key === 'title')"
+          class="guide latest"
+          :key="current.key"
+        >
           <div>
-            <span class="speaker">{{
-              editing !== null
-                ? "답변 수정"
-                : personalized[current.key] &&
-                    prompts[current.key] === personalized[current.key]
-                  ? "StartFit AI"
-                  : "StartFit"
-            }}</span>
-            <h2>
-              {{ editing !== null ? current.question : prompts[current.key] }}
-            </h2>
-            <p class="hint">
-              {{
+            <div class="question-meta">
+              <span class="speaker">{{
+                editing !== null
+                  ? "답변 수정"
+                  : personalized[current.key] &&
+                      prompts[current.key] === personalized[current.key]
+                    ? "StartFit AI"
+                    : "StartFit"
+              }}</span><span class="requirement">{{
                 current.optional || current.key === "mvp_answer"
                   ? "선택"
                   : "필수"
+              }}</span>
+            </div>
+            <div v-if="guide && !proposalText" class="assistant-message">
+              <p
+                v-for="(paragraph, i) in chatParagraphs(guide.question)"
+                :key="i"
+              >
+                {{ paragraph }}
+              </p>
+            </div>
+            <h2 v-else>
+              {{
+                guide
+                  ? guide.question
+                  : editing !== null
+                    ? current.question
+                    : prompts[current.key] || current.question
               }}
-              · {{ current.hint }}
+            </h2>
+            <div
+              v-if="proposalText"
+              class="answer-proposal"
+              aria-label="정리한 내용"
+            >
+              <p>{{ proposalText }}</p>
+            </div>
+            <p class="hint question-hint" v-if="!guide">{{ questionHint }}</p>
+            <div
+              v-if="costProposal && !interviewState[current.key]"
+              class="cost-proposal"
+              aria-label="비용 계산 확인"
+            >
+              <p v-for="(row, index) in costProposal.rows" :key="index">
+                {{ row.label }} · {{ row.formula }}
+              </p>
+              <p class="hint">{{ costProposal.question }}</p>
+              <p
+                v-if="
+                  costProposal.status !== 'ready' &&
+                  costProposal.rows.length &&
+                  Number.isSafeInteger(costProposal.total)
+                "
+              >
+                확인된 소계: {{ costProposal.total.toLocaleString("ko-KR") }}원
+                · 전체 금액은 미확정
+              </p>
+            </div>
+            <p v-if="example && !activeChoices" class="example">
+              {{ example }}
             </p>
+            <form
+              v-if="amountEntry"
+              ref="amountform"
+              class="amount-entry"
+              @submit.prevent="submitAmount"
+            >
+              <label for="available-budget">가용 예산</label>
+              <div class="amount-row">
+                <div class="won-input">
+                  <input
+                    id="available-budget"
+                    ref="amountbox"
+                    v-model="input"
+                    type="text"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    aria-label="가용 예산"
+                    aria-describedby="budget-unit"
+                    placeholder="0"
+                    maxlength="22"
+                    @keydown="onKey"
+                  />
+                  <span id="budget-unit">원</span>
+                </div>
+                <button
+                  class="button button-primary"
+                  type="submit"
+                  :disabled="!input.trim()"
+                  aria-label="답변 보내기"
+                >
+                  입력
+                </button>
+              </div>
+              <div class="amount-actions">
+                <button type="button" @click="useAmountText">
+                  문장으로 답하기
+                </button>
+                <button type="button" @click="answer('', true)">
+                  건너뛰기
+                </button>
+              </div>
+            </form>
           </div>
         </div>
         <div v-else class="review">
-          <p v-if="summary" class="hint">{{ summary }}</p>
           <h2>답변을 이렇게 정리했어요.</h2>
           <p
             v-if="
@@ -527,14 +1313,39 @@ async function save() {
           </p>
           <p class="hint">수정할 항목을 누르면 다시 답할 수 있어요.</p>
           <button
-            v-for="(field, index) in interview"
+            v-for="field in reviewFields"
             :key="field.key"
-            :disabled="saving || (isEdit && field.key === 'title')"
-            @click="edit(index)"
+            :disabled="
+              saving || interpreting || (isEdit && field.key === 'title')
+            "
+            :aria-label="field.label + ' 정리 수정'"
+            @click="edit(interview.findIndex((f) => f.key === field.key))"
           >
-            <span>{{ field.label }}</span><strong>{{ display(field) }}</strong
-            ><AppIcon :size="16" />
+            <span>{{ field.label }}</span><span class="review-value">{{
+              reviewDisplay(field)
+            }}</span
+            ><AppIcon name="edit" :size="16" />
           </button>
+        </div>
+        <div
+          v-if="generationPending"
+          class="generation-status"
+          role="status"
+          tabindex="-1"
+          aria-live="polite"
+        >
+          <span>{{
+            interpreting
+              ? "답변을 읽고 있어요…"
+              : "아이디어에 맞는 질문을 준비하고 있어요…"
+          }}</span>
+          <div
+            class="generation-bar"
+            role="progressbar"
+            aria-label="대화 답변 생성 중"
+          >
+            <span></span>
+          </div>
         </div>
       </div>
     </template>
@@ -546,9 +1357,9 @@ async function save() {
         >
         <button v-else-if="failure" @click="flush()">다시 시도</button>
       </div>
-      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+
       <div v-if="editing !== null" class="actions">
-        <span>{{ current.label }} 수정 중</span>
+        <span>{{ current.label }} · 답변 편집 중</span>
         <button type="button" @click="cancelEdit">취소</button>
       </div>
       <div v-if="!current" class="finish">
@@ -570,29 +1381,42 @@ async function save() {
           }}<AppIcon :size="17" />
         </button>
       </div>
+
       <div
-        v-else-if="current.choices"
+        v-if="current && activeChoices"
         class="choices"
         role="group"
         :aria-label="current.label"
       >
         <button
-          v-for="(label, key) in current.choices"
+          v-for="(label, key) in activeChoices"
           :key="key"
           type="button"
           :class="{ selected: editing !== null && draft[current.key] === key }"
-          @click="answer(key)"
+          :disabled="interpreting"
+          @click="answer(key, true)"
         >
           {{ label }}
         </button>
       </div>
-      <form v-else class="idea-composer" @submit.prevent="answer(input)">
+      <form
+        v-if="current && !amountEntry"
+        class="idea-composer"
+        :class="{ 'choice-mode': activeChoices }"
+        :aria-busy="interpreting"
+        @submit.prevent="answer(input)"
+      >
         <textarea
+          :disabled="interpreting"
           ref="textbox"
           v-model="input"
           :aria-label="initial ? '평가할 아이디어' : current.label"
-          :maxlength="current.limit"
-          :placeholder="current.example"
+          :maxlength="current.amount ? 2000 : current.limit || 1000"
+          :placeholder="
+            activeChoices
+              ? '위 버튼에서 답을 골라주세요. 직접 입력해도 돼요.'
+              : example
+          "
           :rows="initial ? 3 : 2"
           @keydown="onKey"
           @input="error = ''"
@@ -603,25 +1427,44 @@ async function save() {
             }}<span class="keyboard-hint"> · Shift + Enter 줄바꿈</span></span
           >
           <button
-            v-if="current.optional"
+            v-if="!current.optional && !current.choices && !guide"
+            :disabled="interpreting"
             class="skip"
             type="button"
-            @click="answer('')"
+            @click="
+              isPreview ? help() : answer('어떻게 적어야 할지 잘 모르겠어요')
+            "
+          >
+            어떻게 적을지 모르겠어요
+          </button>
+          <button
+            v-if="current.optional && !current.choices"
+            :disabled="interpreting"
+            class="skip"
+            type="button"
+            @click="answer('', true)"
           >
             건너뛰기
           </button>
           <button
             class="send-button"
             type="submit"
-            :disabled="!input.trim()"
-            :aria-label="initial ? '아이디어 보내기' : '답변 보내기'"
+            :disabled="interpreting || !input.trim()"
+            :aria-label="
+              initial
+                ? '아이디어 보내기'
+                : editing !== null
+                  ? '답변 저장'
+                  : '답변 보내기'
+            "
           >
-            <AppIcon name="send" :size="22" />
+            <span v-if="editing !== null">저장</span>
+            <AppIcon v-else name="send" :size="22" />
           </button>
         </div>
       </form>
       <form
-        v-if="(!current || current.choices) && !isPreview && editing === null"
+        v-if="!current && !guide && !isPreview && editing === null"
         class="actions"
         @submit.prevent="answer(input)"
       >
@@ -636,12 +1479,15 @@ async function save() {
       </form>
       <p v-if="initial && !isPreview" class="footnote">
         입력 내용은 비공개로 자동저장돼요. 질문 생성 시 첫 설명을, 분석 시
-        아이디어와 평가 근거를 외부 AI에 전달해요. 개인정보는 적지 마세요.
-      </p>
-      <p v-else-if="generating" class="footnote" role="status">
-        아이디어에 맞는 질문을 준비하고 있어요…
+        아이디어와 평가 근거를 외부 AI에 전달해요. 대화 중에는 현재 답변과
+        필요한 이전 대화를 AI가 해석해요.
       </p>
     </div>
+    <ChatToast
+      :message="toast.message"
+      :sequence="toast.sequence"
+      :bottom="toast.bottom"
+    />
     <DraftList
       v-if="initial && !isPreview && showDrafts"
       @start="showDrafts = false"
@@ -731,8 +1577,198 @@ progress::-webkit-progress-value {
   margin: 20px 0;
 }
 .guide h2 {
+  white-space: pre-wrap;
   font-size: 19px;
   margin: 6px 0 8px;
+}
+.guide p,
+.opening p,
+.review > p {
+  white-space: pre-wrap;
+}
+.amount-entry {
+  margin-top: 18px;
+  padding: 18px;
+  background: #17151b;
+  border: 1px solid #494150;
+  border-radius: 8px;
+  max-width: 540px;
+}
+.amount-entry label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.amount-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.won-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #62516f;
+  border-radius: 6px;
+  background: #0d0c0f;
+  padding: 0 14px;
+}
+.won-input:focus-within {
+  border-color: var(--purple);
+}
+.won-input input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 14px 0;
+  font-size: 16px;
+  text-align: right;
+  color: #f3ebff;
+  outline: none;
+}
+.won-input span {
+  flex: none;
+  font-size: 15px;
+}
+.amount-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.amount-actions button {
+  background: none;
+  color: var(--muted);
+  padding: 4px 0;
+  font-size: 12px;
+}
+.assistant-message,
+.answer-proposal {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-message {
+  line-height: 1.95;
+}
+.assistant-message p {
+  margin: 0;
+}
+.assistant-message p + p {
+  margin-top: 14px;
+}
+.guide > div {
+  min-width: 0;
+  width: 100%;
+}
+.answer-proposal {
+  margin-top: 14px;
+  padding: 16px 18px;
+  background: #19171e;
+  border: 1px solid #494150;
+  border-radius: 8px;
+}
+.answer-proposal p {
+  margin: 0;
+}
+.generation-status {
+  margin: 20px 0 8px;
+  max-width: 400px;
+  font-size: 13px;
+  color: var(--lavender);
+  outline: none;
+}
+.generation-bar {
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  background: #29242f;
+  border-radius: 3px;
+}
+.generation-bar span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  background: var(--purple);
+  animation: generating 1.2s ease-in-out infinite alternate;
+}
+@keyframes generating {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(210%);
+  }
+}
+.idea-composer.choice-mode {
+  background: #181818;
+  border-color: #484848;
+}
+.idea-composer.choice-mode textarea {
+  color: #c9c9c9;
+}
+.idea-composer.choice-mode textarea::placeholder {
+  color: #969696;
+}
+@media (prefers-reduced-motion: reduce) {
+  .generation-bar span {
+    animation: none;
+    width: 100%;
+    opacity: 0.65;
+  }
+}
+.question-hint {
+  display: block;
+  line-height: 1.95;
+  margin-top: 12px;
+}
+.example {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 12px;
+}
+.question-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.opening .question-meta {
+  justify-content: center;
+}
+.requirement {
+  color: var(--muted);
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.cost-proposal {
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.cost-proposal {
+  border-left: 2px solid var(--purple);
+  padding: 8px 14px;
+  margin-top: 14px;
+}
+.reply .edit-answer {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+}
+.reply .edit-answer:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
 }
 .speaker {
   font-size: 12px;
@@ -843,12 +1879,18 @@ progress::-webkit-progress-value {
   font-size: 12px;
   color: var(--muted);
 }
-.review button strong {
+.review button .review-value {
   font-weight: 400;
+  font-size: 15px;
+  line-height: 1.8;
+  padding: 12px 16px;
+  background: #19171e;
+  border: 1px solid #36313e;
+  border-radius: 8px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.review button:hover strong {
+.review button:hover .review-value {
   color: var(--lavender);
 }
 .finish {
@@ -921,7 +1963,7 @@ progress::-webkit-progress-value {
   .review button {
     grid-template-columns: 1fr 16px;
   }
-  .review button strong {
+  .review button .review-value {
     grid-column: 1;
   }
   .review svg {
