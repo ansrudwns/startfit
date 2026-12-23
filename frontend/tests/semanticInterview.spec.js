@@ -555,6 +555,8 @@ test("가용 예산은 채팅 안의 숫자 입력칸과 원 표시로 입력하
   await amount.press("Enter");
   await expect(page.getByTestId("chat-toast")).toContainText("원 단위 숫자");
   await expect(amount).toHaveValue("50만원");
+  // Measure the final position after the toast's slide-in transition.
+  await expect(page.getByTestId("chat-toast")).toHaveCSS("transform", "none");
   const toastBounds = await page.getByTestId("chat-toast").boundingBox();
   const formBounds = await page.locator(".amount-entry").boundingBox();
   expect(toastBounds.y + toastBounds.height).toBeLessThanOrEqual(formBounds.y);
@@ -687,10 +689,14 @@ test("비용 용도에 적은 금액은 기억하고 용도만 확인한 뒤 계
   await expect(page.getByLabel("비용 계산 확인")).toContainText("100,000원");
   await click(page, "이 금액으로 정리할게요");
   await expect(page.getByLabel("가용 예산", { exact: true })).toBeVisible();
-  expect(
-    state.saved.inputs.supplemental_inputs.responses["funding.expected_cost"]
-      .value,
-  ).toBe(100000);
+  await expect
+    .poll(
+      () =>
+        state.saved.inputs.supplemental_inputs.responses[
+          "funding.expected_cost"
+        ]?.value,
+    )
+    .toBe(100000);
 });
 
 test("나중 답변 의사는 새 자금 조달 질문 대신 한 번의 보류 확인으로 처리한다", async ({
@@ -721,7 +727,7 @@ test("나중 답변 의사는 새 자금 조달 질문 대신 한 번의 보류 
   old.defer = false;
   old.reply = "투자자와 논의 중인가요?";
   await page.reload();
-  await page.getByRole("button", { name: /^마감 도우미 ·/ }).click();
+  await page.getByRole("button", { name: /^마감 도우미(?:\s|$)/ }).click();
   await expect(page.locator(".latest")).not.toContainText("투자자");
   await click(page, "미정으로 남기고 넘어갈게요");
   await expect(page.getByLabel("가용 예산", { exact: true })).toBeVisible();
