@@ -4,7 +4,7 @@ import { similarity } from "../data/companies.js";
 import { excerpt, programCopy } from "./reading.js";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
 import { renderHighlightedHtml } from "./highlight.js";
-import { scoreHeadline, radarGeometry } from "./scoreVisual.js";
+import { scoreHeadline, radarGeometry, chartLabel } from "./scoreVisual.js";
 import { buildCoverLeafArtSvg } from "./coverArt.js";
 import {
   buildDumbbellSvg,
@@ -484,7 +484,7 @@ function radarSvgHtml(scores) {
     : `<rect x="64" y="80" width="96" height="24" rx="12" fill="#FFFFFF" stroke="#DCE3EE"/>` +
       `<text x="112" y="96" text-anchor="middle" font-size="9.5" font-weight="700" fill="#6E7582">근거 보완 후 표시</text>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 176" style="width:100%;max-width:220px;height:auto;display:block;margin:0 auto;">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 0 256 176" style="width:100%;max-width:220px;height:auto;display:block;margin:0 auto;">
     ${rings}${spokes}${dataLayer}${labels}
   </svg>`;
 }
@@ -522,7 +522,6 @@ function buildOverview(r, m, totalPages = 6) {
 
   const barsHtml = m.scores
     .map((s) => {
-      const short = s.label.replace(" 구체성", "").replace(" 준비도", "");
       const hasVal = Number.isFinite(s.value);
       const pct = hasVal ? Math.max(0, Math.min(100, s.value)) : 0;
       const barCol = !hasVal
@@ -533,8 +532,8 @@ function buildOverview(r, m, totalPages = 6) {
             ? "#3D6CB9"
             : "#FF9270";
       const valCol = !hasVal ? "#6E7582" : s.value < 70 ? "#C94D2C" : "#22252A";
-      return `<div style="display:grid;grid-template-columns:56px 1fr 30px;align-items:center;gap:8px;font-size:10.8px;">
-        <span style="color:#3A3F47;font-weight:600;white-space:nowrap;">${esc(short)}</span>
+      return `<div style="display:grid;grid-template-columns:84px 1fr 30px;align-items:center;gap:8px;font-size:10.8px;">
+        <span style="color:#3A3F47;font-weight:600;white-space:nowrap;">${esc(chartLabel(s.label))}</span>
         <div style="height:8px;border-radius:999px;background:#EBF1FC;overflow:hidden;">
           <div style="width:${pct}%;height:100%;border-radius:999px;background:${barCol};"></div>
         </div>

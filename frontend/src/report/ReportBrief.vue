@@ -3,7 +3,7 @@ import { ref, computed, onBeforeUnmount } from "vue";
 import logo from "./f3.svg";
 import { BENCHMARK_POINTS, BENCHMARK_STATS } from "./startupBenchmark.js";
 import { highlightParts } from "./highlight.js";
-import { scoreHeadline, radarGeometry } from "./scoreVisual.js";
+import { scoreHeadline, radarGeometry, chartLabel } from "./scoreVisual.js";
 import { splitHeadlineTwoLines } from "./versionReview.js";
 const props = defineProps({ report: Object, model: Object });
 const overviewLines = computed(() =>
@@ -81,7 +81,6 @@ const ovRingStyle = computed(() => {
   };
 });
 const radar = computed(() => radarGeometry(props.model.scores, 112, 92, 52));
-const shortLabel = (label) => label.replace(" 구체성", "").replace(" 준비도", "");
 const barColor = (v) =>
   !Number.isFinite(v)
     ? "#E2E8F0"
@@ -235,7 +234,7 @@ async function download() {
             </div>
             <div class="radar-grid">
               <svg
-                viewBox="0 0 224 176"
+                viewBox="-16 0 256 176"
                 class="radar-svg"
                 aria-label="5개 영역 준비 수준 레이더 차트"
               >
@@ -314,7 +313,7 @@ async function download() {
 
               <div class="bar-list">
                 <div class="bar-row" v-for="item in model.scores" :key="item.key">
-                  <span>{{ shortLabel(item.label) }}</span>
+                  <span>{{ chartLabel(item.label) }}</span>
                   <div class="bar-track">
                     <i
                       :style="{
@@ -755,7 +754,7 @@ small {
 }
 .radar-svg {
   width: 100%;
-  max-width: 260px;
+  max-width: 296px;
   margin: 0 auto;
   display: block;
 }
@@ -765,7 +764,7 @@ small {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: 62px 1fr 36px;
+  grid-template-columns: 7.6em 1fr 36px;
   align-items: center;
   gap: 10px;
   font-size: var(--text-body);
