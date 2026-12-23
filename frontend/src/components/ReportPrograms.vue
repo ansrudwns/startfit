@@ -18,7 +18,12 @@ const props = defineProps({
 const headlineLines = computed(() =>
   splitHeadlineTwoLines(props.headline || "추천 지원사업"),
 );
-const conclusionHl = computed(() => highlightParts(props.conclusion));
+const conclusionHl = computed(() =>
+  highlightParts(
+    props.conclusion,
+    props.report?.market_tech_analysis?.highlights?.programs,
+  ),
+);
 const periods = {
   OPEN: "접수 중",
   SCHEDULED: "접수 예정",

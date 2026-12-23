@@ -625,7 +625,7 @@ h1 {
   color: var(--muted);
   margin-top: 12px;
   padding: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .job-stages .now {
   color: var(--lavender);

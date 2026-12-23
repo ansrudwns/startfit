@@ -128,7 +128,7 @@ const topics = [
   text-align: center;
 }
 .community-eyebrow {
-  font-size: 14px;
+  font-size: var(--text-body);
   letter-spacing: 0.07em;
   color: #839082;
 }
@@ -160,7 +160,7 @@ const topics = [
   overflow: hidden;
 }
 .community-ui > p {
-  font-size: 14px;
+  font-size: var(--text-reading);
   color: #66765f;
   line-height: 1.8;
   padding: 18px 20px;
@@ -189,7 +189,7 @@ const topics = [
   color: #637f59;
 }
 .community-topic-label h3 {
-  font-size: 14px;
+  font-size: var(--text-reading);
   line-height: 1.6;
   letter-spacing: -0.02em;
   font-weight: 500;
@@ -200,7 +200,7 @@ const topics = [
   height: 16px;
 }
 .community-topic h4 {
-  font-size: 17px;
+  font-size: var(--text-list-title);
   font-weight: 550;
   letter-spacing: -0.035em;
   line-height: 1.8;
@@ -225,7 +225,7 @@ const topics = [
   border: 1px solid #b1c2a8;
   padding: 10px 21px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   color: #586a50;
   transition:
@@ -277,9 +277,6 @@ const topics = [
   .community-topic {
     padding: 22px 20px;
   }
-  .community-topic h4 {
-    font-size: 17px;
-  }
   .community-topic > p {
     font-size: 16px;
   }
@@ -294,7 +291,7 @@ const topics = [
     padding: 34px 20px 29px;
   }
   .community-eyebrow {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .community-heading h2 {
     font-size: 25px;
@@ -317,11 +314,7 @@ const topics = [
     padding: 21px 20px;
     border-radius: 13px;
   }
-  .community-topic-label h3 {
-    font-size: 14px;
-  }
   .community-topic h4 {
-    font-size: 17px;
     margin-top: 10px;
   }
   .community-topic > p {
@@ -332,7 +325,7 @@ const topics = [
     margin-top: 22px;
   }
   .community-destination > a {
-    font-size: 14px;
+    font-size: var(--text-body);
     min-height: 44px;
     padding: 10px 17px;
   }
@@ -349,9 +342,6 @@ const topics = [
   }
   .community-topic {
     padding: 20px 17px;
-  }
-  .community-topic h4 {
-    font-size: 17px;
   }
   .community-topic > p {
     font-size: 16px;

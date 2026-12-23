@@ -18,7 +18,7 @@ defineProps({ source: Object });
 <style scoped>
 .source {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-body);
   color: var(--muted);
   margin-top: 5px;
 }

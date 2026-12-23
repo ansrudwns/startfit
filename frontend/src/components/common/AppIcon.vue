@@ -59,13 +59,12 @@ defineProps({
     </template>
     <template v-else-if="name === 'chat'">
       <path
-        d="M13 14h3l4 3v-5a5 5 0 0 0-5-5h-2"
+        d="M16 9h1a5 5 0 0 1 3 9v3l-4-2h-2a5 5 0 0 1-4.6-3"
         fill="currentColor"
-        opacity=".25"
+        fill-opacity=".18"
       />
-      <path d="M13 14h3l4 3v-5a5 5 0 0 0-5-5" />
       <path
-        d="M4 17v-4a5 5 0 0 1 0-10h5a5 5 0 0 1 0 10H8Z"
+        d="M7 4h4a5 5 0 0 1 0 10H9l-5 3v-4a5 5 0 0 1 3-9Z"
         fill="currentColor"
         fill-opacity=".12"
       />

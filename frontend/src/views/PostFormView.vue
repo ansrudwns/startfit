@@ -203,7 +203,7 @@ async function save() {
   align-items: center;
   gap: 8px;
   margin-top: 20px;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: #3a3f47;
   cursor: pointer;
 }

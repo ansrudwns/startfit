@@ -156,23 +156,58 @@ import { uiScreens } from "../../landing/uiScreens";
             </p>
           </div>
           <div class="version-ui-captures">
-            <div
-              class="version-ui-scroll"
-              tabindex="0"
-              role="region"
-              aria-label="버전별 변화와 입력 비교 화면, 좌우로 스크롤할 수 있어요"
-            >
-              <div class="version-ui-inner">
-                <UiScreenshot :shot="uiScreens.version" />
-                <UiScreenshot
-                  class="version-input-capture"
-                  :shot="uiScreens.versionInputs"
-                />
-              </div>
-            </div>
-            <p class="version-scroll-hint">
-              좌우로 넘겨, 달라진 영역과 입력을 살펴보세요.
-            </p>
+            <UiScreenshot :shot="uiScreens.version" />
+            <UiScreenshot
+              class="version-input-capture"
+              :shot="uiScreens.versionInputs"
+            />
+            <table class="version-mobile">
+              <caption>
+                영역별 변화 (점)
+              </caption>
+              <thead>
+                <tr>
+                  <th>평가 영역</th>
+                  <th>v1</th>
+                  <th>v2</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">시장성</th>
+                  <td>50</td>
+                  <td>50</td>
+                </tr>
+                <tr>
+                  <th scope="row">차별성</th>
+                  <td>100</td>
+                  <td>100</td>
+                </tr>
+                <tr>
+                  <th scope="row">기술 준비도</th>
+                  <td>50</td>
+                  <td>75</td>
+                </tr>
+                <tr>
+                  <th scope="row">사업모델 구체성</th>
+                  <td>50</td>
+                  <td>100</td>
+                </tr>
+                <tr>
+                  <th scope="row">실행 준비도</th>
+                  <td>75</td>
+                  <td>100</td>
+                </tr>
+              </tbody>
+            </table>
+            <dl class="version-mobile">
+              <dt>시제품</dt>
+              <dd>미보유 → 보유</dd>
+              <dt>기술 검증</dt>
+              <dd>미시험 → 기본 시험 완료, 제한적 점검만 남음</dd>
+              <dt>가격 반응</dt>
+              <dd>미검증 → 가격 검증 완료</dd>
+            </dl>
           </div>
           <p class="version-meaning">
             점수의 변화와 함께, 바꾼 입력과 아직 확인할 부분까지 기록으로
@@ -224,7 +259,7 @@ import { uiScreens } from "../../landing/uiScreens";
   display: flex;
   gap: 9px;
   align-items: center;
-  font-size: 14px;
+  font-size: var(--text-body);
   letter-spacing: 0.12em;
   font-weight: 600;
   color: #839086;
@@ -266,7 +301,7 @@ import { uiScreens } from "../../landing/uiScreens";
   gap: 7px;
   align-items: flex-start;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.8;
   color: #87939f;
   margin-top: 17px;
@@ -288,7 +323,7 @@ import { uiScreens } from "../../landing/uiScreens";
 }
 .report-bottom-note > span {
   color: #778585;
-  font-size: 14px;
+  font-size: var(--text-reading);
   line-height: 1.8;
 }
 .outcome-link {
@@ -298,7 +333,7 @@ import { uiScreens } from "../../landing/uiScreens";
   gap: 25px;
   min-height: 44px;
   border-bottom: 1px solid #98a69a;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.8;
   font-weight: 550;
   color: #526354;
@@ -353,7 +388,7 @@ import { uiScreens } from "../../landing/uiScreens";
 .source-flow-labels {
   padding: 17px 0;
   color: #626f65;
-  font-size: 14px;
+  font-size: var(--text-body);
   border-bottom: 1px solid var(--line);
 }
 .source-flow-row {
@@ -411,13 +446,13 @@ import { uiScreens } from "../../landing/uiScreens";
   flex-shrink: 0;
 }
 .source-identity h3 {
-  font-size: 17px;
+  font-size: var(--text-list-title);
   font-weight: 650;
   letter-spacing: -0.035em;
   line-height: 1.5;
 }
 .source-identity p {
-  font-size: 14px;
+  font-size: var(--text-reading);
   color: #657365;
   line-height: 1.8;
   margin-top: 4px;
@@ -442,7 +477,7 @@ import { uiScreens } from "../../landing/uiScreens";
   color: var(--source-ink);
   background: var(--source-tint);
   padding: 9px 14px;
-  font-size: 14px;
+  font-size: var(--text-reading);
   border-radius: 7px;
   line-height: 1.7;
   min-width: 172px;
@@ -468,20 +503,20 @@ import { uiScreens } from "../../landing/uiScreens";
   border-radius: 6px;
   display: grid;
   place-items: center;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .evidence-principles strong {
-  font-size: 14px;
+  font-size: var(--text-list-title);
   font-weight: 550;
   color: #667763;
 }
 .evidence-principles p > span:last-child {
-  font-size: 14px;
+  font-size: var(--text-reading);
   line-height: 1.7;
   color: #657462;
 }
 .source-footnote {
-  font-size: 14px;
+  font-size: var(--text-reading);
   line-height: 1.9;
   color: #69786b;
   margin-top: 23px;
@@ -503,7 +538,7 @@ import { uiScreens } from "../../landing/uiScreens";
 }
 .version-summary-label {
   color: #64735f;
-  font-size: 15px;
+  font-size: var(--text-reading);
 }
 .version-score-change {
   display: flex;
@@ -517,7 +552,7 @@ import { uiScreens } from "../../landing/uiScreens";
   gap: 4px;
 }
 .version-score-change small {
-  font-size: 14px;
+  font-size: var(--text-body);
   color: #6a7b8d;
   letter-spacing: 0.06em;
 }
@@ -556,21 +591,7 @@ import { uiScreens } from "../../landing/uiScreens";
 .version-input-capture {
   border-top: 1px solid #e6edf5;
 }
-.version-ui-scroll {
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b6c9e4 #eef4fc;
-}
-.version-ui-scroll:focus-visible {
-  outline: 2px solid #6a86aa;
-  outline-offset: -3px;
-}
-.version-ui-inner {
-  display: grid;
-  gap: 20px;
-}
-.version-scroll-hint {
+.version-mobile {
   display: none;
 }
 .version-meaning {
@@ -585,7 +606,7 @@ import { uiScreens } from "../../landing/uiScreens";
   margin-top: 35px;
 }
 .improvement-footer > p {
-  font-size: 14px;
+  font-size: var(--text-reading);
   line-height: 1.8;
   color: #84907f;
   margin-bottom: 13px;
@@ -637,19 +658,12 @@ import { uiScreens } from "../../landing/uiScreens";
   .source-identity {
     gap: 10px;
   }
-  .source-identity h3 {
-    font-size: 15px;
-  }
   .source-result > span:last-child {
     min-width: 0;
     padding: 9px 10px;
-    font-size: 14px;
   }
   .source-evidence {
     font-size: 16px;
-  }
-  .source-identity p {
-    font-size: 14px;
   }
   .evidence-principles {
     gap: 30px;
@@ -668,7 +682,7 @@ import { uiScreens } from "../../landing/uiScreens";
     margin: 15px 0;
   }
   .outcome-eyebrow {
-    font-size: 14px;
+    font-size: var(--text-body);
     letter-spacing: 0.1em;
     gap: 7px;
   }
@@ -691,7 +705,7 @@ import { uiScreens } from "../../landing/uiScreens";
     margin-top: 30px;
   }
   .report-preview-surface figcaption {
-    font-size: 14px;
+    font-size: var(--text-body);
     justify-content: flex-start;
     margin-top: 14px;
   }
@@ -704,11 +718,8 @@ import { uiScreens } from "../../landing/uiScreens";
     gap: 10px;
     margin-top: 20px;
   }
-  .report-bottom-note > span {
-    font-size: 14px;
-  }
   .outcome-link {
-    font-size: 14px;
+    font-size: var(--text-body);
     gap: 30px;
   }
   .sources-heading {
@@ -743,11 +754,7 @@ import { uiScreens } from "../../landing/uiScreens";
     height: 21px;
     margin-top: 3px;
   }
-  .source-identity h3 {
-    font-size: 17px;
-  }
   .source-identity p {
-    font-size: 14px;
     line-height: 1.8;
     margin-top: 3px;
   }
@@ -763,7 +770,6 @@ import { uiScreens } from "../../landing/uiScreens";
     font-size: 16px;
   }
   .source-result > span:last-child {
-    font-size: 14px;
     padding: 7px 9px;
     line-height: 1.8;
   }
@@ -772,14 +778,7 @@ import { uiScreens } from "../../landing/uiScreens";
     gap: 18px;
     margin-top: 25px;
   }
-  .evidence-principles strong {
-    font-size: 14px;
-  }
-  .evidence-principles p > span:last-child {
-    font-size: 14px;
-  }
   .source-footnote {
-    font-size: 14px;
     line-height: 1.9;
     margin-top: 22px;
   }
@@ -797,9 +796,6 @@ import { uiScreens } from "../../landing/uiScreens";
   .improvement-footer {
     margin-top: 28px;
   }
-  .improvement-footer > p {
-    font-size: 14px;
-  }
   .version-ui-captures {
     padding: 12px;
     border-radius: 16px;
@@ -807,16 +803,6 @@ import { uiScreens } from "../../landing/uiScreens";
   }
   .version-summary > p:last-child {
     font-size: 16px;
-  }
-  .version-ui-inner {
-    min-width: 940px;
-    padding-bottom: 10px;
-  }
-  .version-scroll-hint {
-    display: block;
-    font-size: 14px;
-    line-height: 1.8;
-    color: #667763;
   }
   .version-score-change {
     gap: 24px;
@@ -826,6 +812,61 @@ import { uiScreens } from "../../landing/uiScreens";
   }
   .report-section {
     padding-top: 74px;
+  }
+}
+@media (max-width: 767px) {
+  .version-ui-captures .ui-screenshot {
+    display: none;
+  }
+  .version-mobile {
+    font-size: var(--text-body);
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  table.version-mobile {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+    text-align: right;
+  }
+  .version-mobile caption,
+  .version-mobile th,
+  .version-mobile td {
+    padding: 7px 4px;
+  }
+  .version-mobile caption,
+  .version-mobile th:first-child {
+    text-align: left;
+  }
+  .version-mobile caption {
+    font-weight: 700;
+  }
+  .version-mobile thead {
+    background: var(--surface-soft);
+  }
+  .version-mobile th {
+    font-weight: 500;
+  }
+  .version-mobile td:last-child {
+    color: var(--blue-ink);
+    font-weight: 700;
+  }
+  dl.version-mobile {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 14px;
+    margin: 0;
+    padding: 16px 4px 4px;
+    border-top: 1px solid var(--border);
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .version-mobile dt {
+    font-weight: 600;
+  }
+  .version-mobile dd {
+    margin: 0;
   }
 }
 @media (max-width: 359px) {
@@ -846,9 +887,6 @@ import { uiScreens } from "../../landing/uiScreens";
   .source-result {
     justify-content: flex-start;
     padding-left: 15px;
-  }
-  .source-identity h3 {
-    font-size: 16px;
   }
   .source-evidence {
     font-size: 16px;

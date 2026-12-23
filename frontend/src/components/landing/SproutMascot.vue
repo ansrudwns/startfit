@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
   background: #e4f7d9;
   color: #345331;
   border-radius: 12px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .sprout-mascot canvas,
 .mascot-fallback {

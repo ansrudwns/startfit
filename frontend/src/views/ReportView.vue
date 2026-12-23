@@ -26,9 +26,11 @@ const model = computed(
     reportModel(report.value, auth.user?.nickname || auth.user?.username || ""),
 );
 const risksSumHl = computed(() =>
-  highlightParts(model.value?.pageSummaries?.risks),
+  highlightParts(
+    model.value?.pageSummaries?.risks,
+    report.value?.market_tech_analysis?.highlights?.risks,
+  ),
 );
-const pendingHl = computed(() => highlightParts(model.value?.pendingExplain));
 const riskLines = computed(() =>
   splitHeadlineTwoLines(model.value?.pageHeadlines?.risks || "리스크와 실행 계획"),
 );
@@ -299,11 +301,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
                 : model.total + " · 점수 활용 안내"
             }}</strong>
             <p>
-              {{ pendingHl.before
-              }}<mark v-if="pendingHl.match" class="hl-blue">{{
-                pendingHl.match
-              }}</mark
-              >{{ pendingHl.after }}
+              {{ model.pendingExplain }}
             </p>
           </aside>
         </section>
@@ -443,7 +441,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   gap: 6px;
   padding: 3px 10px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .risk-status.high {
   background: #ff9270;
@@ -472,7 +470,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   display: inline-block;
   padding: 2px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--text-body);
   font-weight: 700;
   background: #ffffff;
   line-height: 1.45;
@@ -492,7 +490,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
 .paper .back-link {
   display: inline-block;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: #6e7582;
 }
 .results :deep(.takeaway) {
@@ -529,7 +527,7 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
 }
 .results :deep(.section-eyebrow) {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: #3d6cb9;
   margin-bottom: 6px;
@@ -594,6 +592,11 @@ watch(() => [route.params.id, isPreview.value], load, { immediate: true });
   border: 0;
   border-radius: 999px;
   padding: 3px 9px;
+}
+.results :deep(.quiet-button) {
+  padding: 8px 16px;
+  min-height: 40px;
+  justify-content: center;
 }
 .results :deep(.quiet-button),
 nav .button {

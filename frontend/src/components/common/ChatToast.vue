@@ -60,7 +60,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   background: #fff9ec;
   color: #5c4209;
   box-shadow: 0 8px 24px rgba(34, 37, 42, 0.12);
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.65;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -76,7 +76,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   color: #b7791f;
   text-align: center;
   line-height: 18px;
-  font-size: 12px;
+  font-size: var(--text-badge);
   font-weight: 700;
 }
 .chat-toast button {
@@ -104,7 +104,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     right: 16px;
     width: auto;
     max-width: none;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
 }
 @media (prefers-reduced-motion: reduce) {

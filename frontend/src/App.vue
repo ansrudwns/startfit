@@ -89,7 +89,7 @@ onUnmounted(() => analysis.reset(null));
   border-left: 4px solid #3d6cb9;
 }
 .job-notices p {
-  font-size: 14px;
+  font-size: var(--text-body);
   margin: 6px 0;
 }
 .job-notices button {

@@ -113,11 +113,11 @@ const chapters = [
   padding: 6px 11px;
   border-radius: 999px;
   background: #fcfdfc;
-  font-size: 14px;
+  font-size: var(--text-reading);
   color: #607994;
 }
 .report-contents-kicker {
-  font-size: 14px;
+  font-size: var(--text-reading);
   color: #617a95;
   line-height: 1.8;
 }
@@ -148,15 +148,16 @@ const chapters = [
   background: #eaf3e3;
   color: #69865a;
   border-radius: 7px;
-  font-size: 14px;
+  font-size: var(--text-body);
   margin-top: 3px;
 }
 .report-contents strong {
-  font-size: 16px;
+  font-size: var(--text-list-title);
   font-weight: 650;
 }
 .report-contents li p {
-  font-size: 14px;
+  font-size: var(--text-reading);
+  text-wrap: pretty;
   color: #697986;
   line-height: 1.7;
   margin-top: 3px;
@@ -202,9 +203,6 @@ const chapters = [
   .report-contents ul {
     grid-template-columns: 1fr;
     gap: 17px;
-  }
-  .report-contents strong {
-    font-size: 16px;
   }
 }
 </style>

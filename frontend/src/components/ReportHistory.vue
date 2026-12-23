@@ -90,7 +90,7 @@ watch(() => [open.value, props.refreshKey], load);
 <style scoped>
 .history {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }

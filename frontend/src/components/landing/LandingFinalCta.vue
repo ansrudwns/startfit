@@ -18,17 +18,23 @@ import { uiScreens } from "../../landing/uiScreens";
           아이디어의 가능성,<br />이제 직접 확인해 보세요.
         </h2>
         <p class="final-cta-description">
-          지금 떠오른 생각을 들려주세요.<br />시장과 경쟁사를 살펴보고,<br
-            class="final-small-break"
-          />
-          다음에 할 일까지 함께 정리해요.
+          <span class="wide-copy"
+            >지금 떠오른 생각을 들려주세요.<br />시장과 경쟁사를 살펴보고,
+            다음에 할 일까지 함께 정리해요.</span
+          >
+          <span class="compact-copy"
+            >시장과 경쟁사를 살펴보고<br />다음에 할 일을 정리해요.</span
+          >
         </p>
         <RouterLink to="/ideas/new" class="final-cta-button"
           >내 아이디어 검증 시작하기<AppIcon :size="22"
         /></RouterLink>
         <p class="final-cta-privacy">
-          <AppIcon name="lock" :size="16" />아이디어와 보고서는 기본적으로
-          나에게만 공개돼요.
+          <AppIcon name="lock" :size="16" />
+          <span class="wide-copy"
+            >아이디어와 보고서는 기본적으로 나에게만 공개돼요.</span
+          >
+          <span class="compact-copy">아이디어와 보고서는 기본 비공개예요.</span>
         </p>
       </div>
       <div class="final-cta-art" aria-hidden="true">
@@ -37,9 +43,6 @@ import { uiScreens } from "../../landing/uiScreens";
         <div class="final-ui-front">
           <UiScreenshot :shot="uiScreens.readiness" />
         </div>
-        <span class="final-growth-note"
-          >내 생각에서, 다음 한 걸음으로.<i>↗</i></span
-        >
       </div>
     </div>
   </section>
@@ -72,7 +75,7 @@ import { uiScreens } from "../../landing/uiScreens";
 }
 .final-cta-eyebrow {
   color: #587299;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   line-height: 1.8;
 }
@@ -118,7 +121,7 @@ import { uiScreens } from "../../landing/uiScreens";
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.8;
   color: #65768b;
   margin-top: 18px;
@@ -164,27 +167,7 @@ import { uiScreens } from "../../landing/uiScreens";
   top: 135px;
   transform: rotate(-5deg);
 }
-.final-growth-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-  position: absolute;
-  bottom: -7px;
-  right: 0;
-  background: #fff;
-  border: 1px solid #dfe7d8;
-  border-radius: 13px;
-  padding: 14px 19px;
-  color: #527544;
-  font-size: 14px;
-  box-shadow: 0 5px 20px #63805409;
-}
-.final-growth-note i {
-  font-style: normal;
-  font-size: 23px;
-}
-.final-small-break {
+.compact-copy {
   display: none;
 }
 @media (max-width: 1024px) {
@@ -231,32 +214,40 @@ import { uiScreens } from "../../landing/uiScreens";
     gap: 14px;
     padding-inline: 14px;
   }
+  .wide-copy,
+  .final-cta-eyebrow,
+  .final-ui-back {
+    display: none;
+  }
+  .compact-copy {
+    display: inline;
+  }
+  .final-cta-copy h2 {
+    margin: 0 0 12px;
+  }
+  .final-cta-privacy {
+    margin-top: 12px;
+    text-wrap: balance;
+  }
   .final-cta-art {
-    height: 255px;
+    height: auto;
     width: 100%;
-    max-width: 390px;
+    max-width: 420px;
     margin-inline: auto;
   }
-  .final-ui-back {
-    right: -4%;
-  }
   .final-ui-front {
-    left: -4%;
-    top: 106px;
-    width: 99%;
-  }
-  .final-growth-note {
-    bottom: 0;
-    right: -4px;
-    padding: 10px 12px;
+    position: relative;
+    inset: auto;
+    width: 100%;
+    transform: none;
   }
   .final-cta-orbit {
-    width: 280px;
-    height: 280px;
-    left: 5%;
-  }
-  .final-small-break {
-    display: block;
+    width: 70%;
+    height: auto;
+    aspect-ratio: 1;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
   }
 }
 @media (max-width: 359px) {
@@ -265,9 +256,6 @@ import { uiScreens } from "../../landing/uiScreens";
   }
   .final-cta-copy h2 {
     font-size: 25px;
-  }
-  .final-cta-art {
-    height: 230px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

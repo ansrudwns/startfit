@@ -548,7 +548,7 @@ function buildOverview(r, m, totalPages = 6) {
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:9px;">
           <span class="pill-summary">${esc(m.summaryLabel)}</span>
         </div>
-        <div style="font-size:14px;line-height:1.64;color:#22252A;">${renderHighlightedHtml(r.executive_summary, "blue", esc)}</div>
+        <div style="font-size:14px;line-height:1.64;color:#22252A;">${renderHighlightedHtml(r.executive_summary, "blue", esc, r.market_tech_analysis?.highlights?.executive_summary)}</div>
       </div>`
     : "";
 
@@ -778,7 +778,7 @@ function buildMarket(r, m, totalPages = 6) {
         ${metaLine ? `<div class="sec-note" style="margin-top:6px;">${esc(metaLine)}</div>` : ""}
         <div style="border-top:1px solid #EEF2F7;margin-top:10px;padding-top:9px;">
           <span class="pill-outline pill-blue">사업모델·수요 진단</span>
-          <div style="font-size:11.9px;color:#22252A;line-height:1.55;margin-top:5px;">${renderHighlightedHtml(m.bmSummary, "blue", esc)}</div>
+          <div style="font-size:11.9px;color:#22252A;line-height:1.55;margin-top:5px;">${renderHighlightedHtml(m.bmSummary, "blue", esc, r.market_tech_analysis?.highlights?.bm_summary)}</div>
         </div>
       </div>
 
@@ -793,7 +793,7 @@ function buildMarket(r, m, totalPages = 6) {
 
       <div class="wm-summary green">
         <div class="wm-summary-title">시장과 고객 분석 요약</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.market, "green", esc)}</div>
+        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.market, "green", esc, r.market_tech_analysis?.highlights?.market)}</div>
       </div>
     </div>
     ${footerHtml(2, totalPages)}
@@ -942,7 +942,7 @@ function buildLandscape(r, m, totalPages = 6) {
 
       <div class="wm-summary blue">
         <div class="wm-summary-title">경쟁 환경과 선행 특허 분석 요약</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.landscape, "blue", esc)}</div>
+        <div class="wm-summary-text">${renderHighlightedHtml(m.pageSummaries.landscape, "blue", esc, r.market_tech_analysis?.highlights?.landscape)}</div>
       </div>
     </div>
     ${footerHtml(3, totalPages)}
@@ -1060,7 +1060,7 @@ function buildActions(r, m, totalPages = 6) {
 
       <div class="wm-summary coral" style="margin-bottom:${compact ? "10px" : "14px"};padding-top:${compact ? "11px" : "15px"};">
         <div class="wm-summary-title">리스크와 실행 계획 분석 요약</div>
-        <div class="wm-summary-text" style="font-size:${compact ? "12.8px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.risks, "coral", esc)}</div>
+        <div class="wm-summary-text" style="font-size:${compact ? "12.8px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.risks, "coral", esc, r.market_tech_analysis?.highlights?.risks)}</div>
       </div>
     </div>
     ${footerHtml(4, totalPages)}
@@ -1119,7 +1119,7 @@ function buildResources(r, m, totalPages = 6) {
 
       <div class="wm-summary green" style="margin-bottom:${fiveCards ? "12px" : "22px"};padding-top:${fiveCards ? "12px" : "15px"};">
         <div class="wm-summary-title">추천 지원사업 분석 요약</div>
-        <div class="wm-summary-text" style="font-size:${fiveCards ? "13px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.programs, "green", esc)}</div>
+        <div class="wm-summary-text" style="font-size:${fiveCards ? "13px" : "13.8px"};line-height:1.58;">${renderHighlightedHtml(m.pageSummaries.programs, "green", esc, r.market_tech_analysis?.highlights?.programs)}</div>
       </div>
     </div>
     ${footerHtml(5, totalPages)}
@@ -1266,7 +1266,7 @@ function buildVersionReview(r, m, pageNo = 6, totalPages = 7) {
   const noteBlock = vr.unchanged_note?.body
     ? `<div class="wm-summary blue">
         <div class="wm-summary-title">${esc(vr.unchanged_note.title || "아직 바뀌지 않은 부분")}</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(vr.unchanged_note.body, "blue", esc)}</div>
+        <div class="wm-summary-text">${esc(vr.unchanged_note.body)}</div>
       </div>`
     : "";
 
@@ -1409,7 +1409,7 @@ function buildMethod(r, m, pageNo = 6, totalPages = 6) {
 
       <div class="wm-summary blue">
         <div class="wm-summary-title">${esc(r.overall_score == null ? "종합점수가 보류된 이유와 다음 단계" : m.total + " · 점수 활용 안내")}</div>
-        <div class="wm-summary-text">${renderHighlightedHtml(m.pendingExplain, "blue", esc)}</div>
+        <div class="wm-summary-text">${esc(m.pendingExplain)}</div>
       </div>
     </div>
     ${footerHtml(pageNo, totalPages)}
