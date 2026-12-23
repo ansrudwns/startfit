@@ -103,7 +103,7 @@ async function leave() {
 </template>
 <style scoped>
 .job-count {
-  font-size: 11px;
+  font-size: var(--text-badge);
   color: #3d6cb9;
 }
 .main-nav .selected .job-count {

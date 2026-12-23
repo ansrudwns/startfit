@@ -55,7 +55,12 @@ const starPoints = computed(() => {
 const isFallbackSummary = computed(
   () => props.report.market_tech_analysis?.ai04_status === "fallback",
 );
-const execHl = computed(() => highlightParts(props.report.executive_summary));
+const execHl = computed(() =>
+  highlightParts(
+    props.report.executive_summary,
+    props.report?.market_tech_analysis?.highlights?.executive_summary,
+  ),
+);
 const hasOverall = computed(() => Number.isFinite(props.report.overall_score));
 const ovInfo = computed(() => scoreHeadline(props.report, props.model));
 const ovRingStyle = computed(() => {
@@ -569,7 +574,7 @@ button {
   border-radius: 999px;
   font-weight: 600;
   padding: 10px 20px;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .report-intro {
   display: grid;
@@ -584,7 +589,7 @@ button {
 }
 .eyebrow {
   color: #3d6cb9;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .hl-green {
   background: linear-gradient(transparent 38%, #c8f6b8 38%, #c8f6b8 94%, transparent 94%);
@@ -609,7 +614,7 @@ p {
   line-height: 1.55;
 }
 small {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 .report-intro p + small {
   display: block;
@@ -626,7 +631,7 @@ small {
   border-radius: 14px;
 }
 .archetype-banner span {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: #3d6cb9;
 }
@@ -684,7 +689,7 @@ small {
   font-size: 18px;
 }
 .ov-ring small {
-  font-size: 11px;
+  font-size: var(--text-badge);
   color: #cbd5e1;
   margin-top: 2px;
 }
@@ -693,7 +698,7 @@ small {
 }
 .ov-label small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: #cbd5e1;
 }
 .ov-label strong {
@@ -703,7 +708,7 @@ small {
   margin: 2px 0;
 }
 .ov-label p {
-  font-size: 12px;
+  font-size: var(--text-body);
   color: #9ca3af;
   margin: 4px 0 0;
 }
@@ -721,7 +726,7 @@ small {
   color: #ff9270;
 }
 .ov-insight p {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   line-height: 1.55;
   color: #e5e7eb;
   margin: 6px 0 0;
@@ -734,13 +739,13 @@ small {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12.5px;
+  font-size: var(--text-meta);
   color: #6e7582;
   margin-bottom: 10px;
 }
 .radar-head strong {
   color: #22252a;
-  font-size: 14px;
+  font-size: var(--text-body);
 }
 .radar-grid {
   display: grid;
@@ -763,7 +768,7 @@ small {
   grid-template-columns: 62px 1fr 36px;
   align-items: center;
   gap: 10px;
-  font-size: 13.5px;
+  font-size: var(--text-body);
   color: #3a3f47;
 }
 .bar-track {
@@ -786,7 +791,7 @@ small {
 }
 .bar-row b.pending {
   color: #6e7582;
-  font-size: 12px;
+  font-size: var(--text-badge);
 }
 .fidelity-card {
   background: #ffffff;
@@ -832,12 +837,12 @@ small {
   color: #22252a;
 }
 .ring-compact small {
-  font-size: 10.5px;
+  font-size: var(--text-badge);
   color: #6e7582;
 }
 .legend {
   width: 100%;
-  font-size: 12.5px;
+  font-size: var(--text-meta);
 }
 .legend > div {
   padding: 5px 0;
@@ -855,7 +860,7 @@ small {
 }
 .fid-note {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--text-body);
   color: #6e7582;
 }
 .fid-note.warn {
@@ -872,7 +877,7 @@ h2 {
   margin-bottom: 16px;
 }
 .sub-head {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 500;
   color: #6e7582;
   margin-left: 10px;
@@ -910,7 +915,7 @@ h2 {
   display: block;
 }
 .axis-x {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: #6e7582;
   padding: 6px 8px 0;
 }
@@ -919,7 +924,7 @@ h2 {
   font-weight: 600;
 }
 .pos-caption {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
   color: #22252a;
   margin-top: 6px;
@@ -940,7 +945,7 @@ h2 {
   justify-content: center;
 }
 .d-title {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: #22252a;
 }
@@ -959,13 +964,13 @@ h2 {
   color: #c94d2c;
 }
 .d-val small {
-  font-size: 12.5px;
+  font-size: var(--text-body);
   font-weight: 500;
   color: #6e7582;
   margin-left: 4px;
 }
 .delta-card p {
-  font-size: 13.5px;
+  font-size: var(--text-body);
   line-height: 1.5;
   color: #3a3f47;
   margin: 0;
@@ -1011,7 +1016,7 @@ h2 {
   border-radius: 999px;
 }
 .total-line p {
-  font-size: 12.5px;
+  font-size: var(--text-body);
   color: #6e7582;
   margin-top: 6px;
 }
@@ -1058,7 +1063,7 @@ h2 {
   gap: 6px;
 }
 .caution-label {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: #ff9270;
 }
@@ -1069,7 +1074,7 @@ h2 {
 }
 .caution p {
   color: #e5e7eb;
-  font-size: 14.5px;
+  font-size: var(--text-body);
   line-height: 1.6;
   margin-top: 2px;
 }

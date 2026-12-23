@@ -123,7 +123,7 @@
 }
 .hero-caption {
   display: block;
-  font-size: 14px;
+  font-size: var(--text-reading);
   letter-spacing: -0.02em;
   color: #64717e;
   margin-top: 17px;
@@ -175,7 +175,7 @@
   align-items: center;
   flex-direction: column;
   gap: 9px;
-  font-size: 14px;
+  font-size: var(--text-body);
   letter-spacing: 0.02em;
 }
 .explore-button svg {
@@ -198,7 +198,7 @@
 }
 .section-eyebrow {
   display: block;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   letter-spacing: 0.15em;
   color: #7a847f;
@@ -325,7 +325,7 @@
 .mascot-bubble span {
   color: #52634e;
   white-space: pre-line;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   line-height: 1.6;
   display: block;
@@ -364,7 +364,7 @@
   padding-left: 4px;
 }
 .feature-index {
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 550;
   letter-spacing: -0.02em;
   color: #768078;
@@ -465,7 +465,7 @@
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--text-reading);
   color: #646d65;
 }
 .feature-copy li > span {
@@ -479,7 +479,7 @@
   padding: 9px 16px;
   border: 1px solid #687268;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.5;
   transition:
@@ -508,7 +508,7 @@
 }
 .landing-links .section-eyebrow {
   letter-spacing: 0;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: #879088;
 }
 .quiet-destinations {
@@ -520,7 +520,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  font-size: 14px;
+  font-size: var(--text-body);
   padding: 7px 0;
   color: #576457;
 }
@@ -533,7 +533,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 14px;
+  font-size: var(--text-body);
   color: #848d84;
   margin-top: 8px;
 }
@@ -553,9 +553,6 @@
   }
   .feature-copy > p {
     font-size: 16px;
-  }
-  .feature-copy li {
-    font-size: 14px;
   }
   .feature-link {
     font-size: 15px;
@@ -591,7 +588,7 @@
     min-height: 55px;
   }
   .mascot-bubble span {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .feature-scene {
     grid-template-columns: 1fr;
@@ -615,9 +612,6 @@
   .feature-copy ul {
     margin: 17px 0 21px;
   }
-  .feature-copy li {
-    font-size: 14px;
-  }
   .feature-link {
     font-size: 15px;
   }
@@ -636,7 +630,7 @@
     right: -330px;
   }
   .hero-kicker {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .landing-hero h1 {
     font-size: clamp(42px, 6.8vw, 70px);
@@ -655,7 +649,7 @@
     letter-spacing: -0.06em;
   }
   .hero-kicker {
-    font-size: 14px;
+    font-size: var(--text-body);
     gap: 8px;
     margin-bottom: 24px;
   }
@@ -665,7 +659,7 @@
     box-shadow: 0 0 0 4px #c8f6b844;
   }
   .landing-hero-description {
-    font-size: 14px;
+    font-size: var(--text-reading);
     line-height: 1.8;
     margin: 33px 0 25px;
   }
@@ -679,7 +673,6 @@
     gap: 28px;
   }
   .hero-caption {
-    font-size: 14px;
     margin-top: 14px;
   }
   .landing-hero h1 svg {
@@ -706,14 +699,14 @@
   }
   .explore-button {
     bottom: 24px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .landing-intro {
     padding-top: 75px;
     padding-bottom: 65px;
   }
   .section-eyebrow {
-    font-size: 14px;
+    font-size: var(--text-body);
     letter-spacing: 0.12em;
   }
   .landing-intro h2 {
@@ -779,7 +772,7 @@
     padding-left: 0;
   }
   .feature-index {
-    font-size: 14px;
+    font-size: var(--text-body);
     gap: 6px;
     margin-bottom: 12px;
     letter-spacing: -0.03em;
@@ -828,7 +821,6 @@
     line-height: 1.9;
   }
   .feature-copy li {
-    font-size: 14px;
     line-height: 1.8;
   }
   .feature-copy ul {
@@ -863,11 +855,11 @@
     flex-wrap: wrap;
   }
   .quiet-destinations a {
-    font-size: 14px;
+    font-size: var(--text-body);
     gap: 9px;
   }
   .landing-privacy {
-    font-size: 14px;
+    font-size: var(--text-body);
     align-items: flex-start;
     margin-top: 4px;
   }
@@ -901,7 +893,7 @@
     font-size: 20px;
   }
   .hero-kicker {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .landing-hero h1 {
     font-size: 31px;
@@ -910,7 +902,7 @@
     font-size: 20px;
   }
   .feature-index {
-    font-size: 14px;
+    font-size: var(--text-body);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -955,9 +947,6 @@
     font-size: 16px;
     line-height: 1.9;
   }
-  .feature-copy li {
-    font-size: 14px;
-  }
   .feature-copy h3 {
     font-size: 28px;
   }
@@ -971,9 +960,6 @@
 @media (max-width: 767px) {
   .feature-copy > p {
     font-size: 16px;
-  }
-  .feature-copy li {
-    font-size: 14px;
   }
   .feature-link {
     font-size: 15px;

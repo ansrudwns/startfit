@@ -1,3 +1,4 @@
+import { highlightParts, renderHighlightedHtml } from "../src/report/highlight.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reportModel } from "../src/report/model.js";
@@ -831,4 +832,25 @@ test("조언·주의·실행 팁·추천 이유는 생략하지 않고 외부 �
   assert.match(sheets[5], /공고 안내…|원문 첨부…|지원 한도와…|…/);
   assert.ok(!sheets[2].includes(longNewsTitle), "외부 기사 제목은 발췌되어야 함");
   assert.match(sheets[2], /동네 카페 마감 할인 예약 플랫폼[\s\S]*?…/);
+});
+
+test("강조 구절이 없거나 모호하면 원문을 그대로 둔다", () => {
+  const text = "읽고 만족하는 데서 그치지 않고 다음 분석에도 돈을 내는지 확인하세요.";
+  for (const phrase of [undefined, "", {}, "실제 결제 의향", "분석에도 돈", "음 분석에도 돈을", "돈을 내는지 확인하세요."]) {
+    assert.deepEqual(highlightParts(text, phrase), { before: text, match: "", after: "" });
+  }
+  assert.equal(highlightParts(text + text, "다음 분석에도 돈을 내는지").match, "");
+  assert.equal(highlightParts("실제 결제 의향을 먼저 확인하세요.").match, "");
+});
+
+test("웹과 PDF가 같은 구절만 강조하고 원문과 HTML 이스케이프를 보존한다", () => {
+  const phrase = "다음 분석에도 돈을 내는지";
+  const text = "읽고 만족하는 데서 그치지 않고 " + phrase + " <확인>";
+  const { before, match, after } = highlightParts(text, phrase);
+  assert.equal(match, phrase);
+  assert.equal(before + match + after, text);
+  const escape = (s) => s.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  assert.equal(renderHighlightedHtml(text, "blue", escape, phrase),
+    before + '<span class="hl-blue">' + phrase + "</span> &lt;확인&gt;");
+  assert.equal(renderHighlightedHtml(text, "blue", escape), escape(text));
 });

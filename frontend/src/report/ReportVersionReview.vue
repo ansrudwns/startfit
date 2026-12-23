@@ -12,7 +12,6 @@ import {
   versionChainText,
   versionLegendItems,
 } from "./versionReview.js";
-import { highlightParts } from "./highlight.js";
 
 const props = defineProps({
   review: { type: Object, required: true },
@@ -28,7 +27,6 @@ const geo = computed(() =>
 const kpiTotal = computed(() => overallHeadlineValue(props.review.overall));
 const headlineLines = computed(() => splitHeadlineTwoLines(props.review.headline));
 const contribs = computed(() => props.review.contributions || []);
-const noteHl = computed(() => highlightParts(props.review.unchanged_note?.body || ""));
 
 const metaLine = computed(() => {
   const parts = [];
@@ -286,9 +284,7 @@ const cellStyle = (values, i) => {
     <aside v-if="review.unchanged_note?.body" class="page-summary summary-blue">
       <strong>{{ review.unchanged_note.title || "아직 바뀌지 않은 부분" }}</strong>
       <p>
-        {{ noteHl.before
-        }}<mark v-if="noteHl.match" class="hl-blue">{{ noteHl.match }}</mark
-        >{{ noteHl.after }}
+        {{ review.unchanged_note.body }}
       </p>
     </aside>
   </section>
@@ -301,18 +297,18 @@ const cellStyle = (values, i) => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: #3d6cb9;
   margin-bottom: 10px;
 }
 .vr-meta {
   color: #6e7582;
-  font-size: 12.5px;
+  font-size: var(--text-meta);
   position: relative;
   top: 6px;
 }
 .vr-omit-pill {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 700;
   color: #1f3a66;
   background: #ffffff;
@@ -324,7 +320,7 @@ const cellStyle = (values, i) => {
 }
 .vr-omit-note {
   margin: 8px 2px 0 !important;
-  font-size: 12.5px;
+  font-size: var(--text-body);
   color: #6e7582;
 }
 .vr-headline {
@@ -363,7 +359,7 @@ const cellStyle = (values, i) => {
   flex-wrap: wrap;
   align-items: center;
   gap: 14px;
-  font-size: 12.5px;
+  font-size: var(--text-meta);
   color: #3a3f47;
 }
 .vr-legend span {
@@ -414,7 +410,7 @@ const cellStyle = (values, i) => {
   gap: 8px;
 }
 .vr-kpi-label {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 700;
   color: #22252a;
 }
@@ -422,7 +418,7 @@ const cellStyle = (values, i) => {
   display: inline-block;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: var(--text-badge);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -452,7 +448,7 @@ const cellStyle = (values, i) => {
   color: #6e7582;
 }
 .vr-kpi-meta {
-  font-size: 12.5px;
+  font-size: var(--text-meta);
   color: #6e7582;
 }
 .vr-kpi-dark {
@@ -485,13 +481,13 @@ const cellStyle = (values, i) => {
 .vr-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: var(--text-body);
   min-width: 460px;
 }
 .vr-table th {
   background: #f4f7fc;
   color: #6e7582;
-  font-size: 12.5px;
+  font-size: var(--text-meta);
   font-weight: 700;
   text-align: left;
   padding: 11px 14px;
@@ -528,7 +524,7 @@ const cellStyle = (values, i) => {
 }
 .vr-same-pill {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--text-badge);
   font-weight: 700;
   color: #6e7582;
   background: #f4f7fc;

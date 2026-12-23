@@ -867,6 +867,18 @@ class TrackARecommendationTests(TestCase):
         self.assertEqual(final.status, "COMPLETED")
         self.assertEqual(final.pk, original.pk)
 
+    def test_highlights_require_a_unique_phrase_in_the_matching_summary(self):
+        from analyses.services.report_builder import _summary_highlights
+
+        phrase = "다음 분석에도 돈을 내는지"
+        text = f"읽고 만족하는 데서 그치지 않고 {phrase} 확인하세요."
+        summaries = {"market": text, "risks": text + text}
+        self.assertEqual(_summary_highlights({"market": phrase, "risks": phrase}, summaries),
+                         {"market": phrase})
+        for value in (None, [], {"market": []}, {"market": "분석에도 돈"},
+                      {"market": "다음 구매를 하는지"}, {"market": "확인하세요."}):
+            self.assertEqual(_summary_highlights(value, summaries), {})
+
     def test_ai04_uses_only_server_sources_and_task_titles(self):
         from analyses.services.ai_client import REPORT_MODEL
         from analyses.services.report_builder import finalize_report
@@ -879,6 +891,7 @@ class TrackARecommendationTests(TestCase):
             self.assertEqual(kwargs["model"], REPORT_MODEL)
             ref = next(iter(payload["VERIFIED_FACT"]))
             return {"executive_summary": "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.", "overall_score": 100,
+                    "highlights": {"executive_summary": "반복 문의에 쓰는 시간이 관건입니다", "market": "허위", "other": "허위"},
                     "score_breakdown": {"market": 100},
                     "verified_facts": [{"source_ref": "program:999999", "text": "허위"}],
                     "evaluation_rationale": [
@@ -890,6 +903,9 @@ class TrackARecommendationTests(TestCase):
         with patch("analyses.services.report_builder.chat_json", side_effect=draft):
             final = finalize_report(original, requester_id=self.owner.pk)
         self.assertEqual(final.ai_model_used.split("+").count(REPORT_MODEL), 1)
+        self.assertEqual(final.market_tech_analysis["highlights"], {
+            "executive_summary": "반복 문의에 쓰는 시간이 관건입니다",
+        })
         self.assertEqual(final.executive_summary, "판매자가 반복 문의에 쓰는 시간이 관건입니다. 고객 반응은 아직 확인되지 않았습니다. 판매자에게 가장 최근에 받은 문의를 물어보세요.")
         self.assertIsNone(final.overall_score)
         self.assertNotIn("허위", str([final.evaluation_rationale, final.market_tech_analysis, final.roadmap_summary]))

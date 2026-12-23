@@ -55,11 +55,17 @@ responses는 사용자의 답변이며 검증된 실적이 아닙니다. 이미 
 - bm_metrics: 4개 항목(solution, target_customer, problem, revenue_model)을 명사 나열 대신 친근한 구어체 1문장(110자 이내)으로 작성하세요. 사용자가 입력한 실제 기능·고객·문제·수익모델을 직접 언급하며 "~를 실제 사용자가 번거로움 없이 쓰는지 확인해 봐야 합니다."처럼 작성하세요.
 - page_summaries: market, landscape, risks, programs 각 페이지의 핵심 결론과 다음 행동을 1~2문장(180자 이내)으로 요약하세요.
 
+[highlights 작성 규칙]
+- 각 요약에서 핵심 판단이나 검증할 행동을 담은 구절 하나를 띄어쓰기까지 그대로 복사하세요. 대응하는 요약에 한 번만 등장하는 6~34자의 연속된 어절로, 문장부호는 제외하세요.
+- 예: "다음 분석에도 돈을 내는지". 연결어로 시작하거나 목적어에서 끊지 말고 의미가 완결된 구절을 고르세요.
+- market, landscape, risks, programs는 page_summaries의 동일한 키에서만 고르세요. 적절한 구절이 없으면 빈 문자열을 쓰세요.
+
 다음 형식의 한국어 JSON 객체만 반환하세요.
 {"executive_summary":"핵심 멘토 요약 3문장",
 "bm_summary":"사업모델·수요 진단 요약 2문장",
 "bm_metrics":{"solution":"구어체 확인 지표 1문장","target_customer":"구어체 확인 지표 1문장","problem":"구어체 확인 지표 1문장","revenue_model":"구어체 확인 지표 1문장"},
 "page_summaries":{"market":"시장·고객 페이지 요약","landscape":"경쟁·특허 페이지 요약","risks":"리스크·실행 페이지 요약","programs":"지원사업 페이지 요약"},
+"highlights":{"executive_summary":"","bm_summary":"","market":"","landscape":"","risks":"","programs":""},
 "evaluation_rationale":[{"criterion":"입력 점수 키","source_ref":"company:1","impact":"긍정|중립|주의"}],
 "analytical_hypotheses":["검증할 핵심 가정"],
 "risk_interpretations":[{"risk_type":"입력의 확정 리스크 코드","hypothesis_detail":"현실적 함정과 보완 포인트"}],
@@ -67,6 +73,29 @@ responses는 사용자의 답변이며 검증된 실적이 아닙니다. 이미 
 "roadmap_summary":[{"task_key":"전달된 실행 과제 키","phase":"1~2주|1개월|3개월","method":"실전 수행 팁","observe":"지켜볼 핵심 신호"}]}
 근거가 없는 목록은 빈 배열로 반환하세요."""
 PHASES = ("1~2주", "1개월", "3개월")
+
+
+def _summary_highlights(candidates, summaries):
+    """Only keep unambiguous whole phrases in the sanitized report text."""
+    if not isinstance(candidates, dict):
+        return {}
+    result = {}
+    for key, text in summaries.items():
+        phrase = candidates.get(key)
+        if not text or not isinstance(phrase, str) or not 6 <= len(phrase) <= 34:
+            continue
+        if phrase != phrase.strip() or re.search(r"[.!?。！？,;:\n\r<>]", phrase):
+            continue
+        start = text.find(phrase)
+        if start < 0 or start != text.rfind(phrase):
+            continue
+        end = start + len(phrase)
+        if start and (text[start - 1].isalnum() or text[start - 1] == "_"):
+            continue
+        if end < len(text) and (text[end].isalnum() or text[end] == "_"):
+            continue
+        result[key] = phrase
+    return result
 
 
 def _facts(report, tasks):
@@ -221,6 +250,12 @@ def build_fields(report):
     )
     if page_summaries:
         market["page_summaries"] = page_summaries
+    market.pop("highlights", None)
+    highlights = _summary_highlights(draft.get("highlights"), {
+        "executive_summary": summary, "bm_summary": market.get("bm_summary"), **page_summaries,
+    })
+    if highlights:
+        market["highlights"] = highlights
     market["positioning"] = compute_positioning(
         getattr(report, "idea_version", None), scores, a.get("similar_companies")
     )

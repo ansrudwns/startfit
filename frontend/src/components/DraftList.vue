@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { api, apiError } from "../api/client";
-const emit = defineEmits(["start", "resume"]);
+const emit = defineEmits(["resume"]);
 const rows = ref([]),
   more = ref(false),
   error = ref(""),
@@ -58,8 +58,12 @@ async function remove(row) {
         :disabled="busy"
         @click="emit('resume', row.id)"
       >
-        {{ row.title || "제목 없는 초안" }} ·
-        {{ new Date(row.updated_at).toLocaleString("ko-KR") }}
+        <span>{{ row.title || "제목 없는 초안" }}</span><span class="separator">
+          ·
+        </span>
+        <time :datetime="row.updated_at">{{
+          new Date(row.updated_at).toLocaleString("ko-KR")
+        }}</time>
       </button>
       <button class="quiet-button" :disabled="busy" @click="remove(row)">
         삭제
@@ -68,15 +72,12 @@ async function remove(row) {
     <button v-if="more" class="quiet-button" :disabled="busy" @click="load()">
       더 보기
     </button>
-    <button class="button button-secondary" @click="emit('start')">
-      새로 시작하기
-    </button>
   </div>
 </template>
 <style scoped>
 .drafts {
   margin-top: 18px;
-  font-size: 13px;
+  font-size: var(--text-body);
   max-height: 35vh;
   overflow: auto;
   flex-shrink: 0;
@@ -94,5 +95,20 @@ async function remove(row) {
 }
 .row button:last-child {
   flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .row button:first-child {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+  .separator {
+    display: none;
+  }
+  time {
+    color: var(--muted);
+    font-size: var(--text-meta);
+    text-wrap: balance;
+  }
 }
 </style>

@@ -1152,12 +1152,18 @@ async function save() {
 
 <template>
   <IdeaSkeleton v-if="loading" />
-  <div v-else-if="loadError" class="panel empty-state chat-load-error" role="alert">
+  <div
+    v-else-if="loadError"
+    class="panel empty-state chat-load-error"
+    role="alert"
+  >
     {{ loadError }}
     <button class="quiet-button" v-if="retryable" @click="resume(resumeId)">
       다시 시도
     </button>
-    <RouterLink class="button button-secondary" to="/ideas">목록으로</RouterLink>
+    <RouterLink class="button button-secondary" to="/ideas"
+      >목록으로</RouterLink
+    >
   </div>
   <section v-else class="idea-chat" :class="{ initial }">
     <div v-if="initial" class="opening">
@@ -1167,7 +1173,8 @@ async function save() {
         ><span class="requirement">필수</span>
       </p>
       <h1>{{ current.question }}</h1>
-      <p>{{ current.hint }}</p>
+      <p class="wide-copy">{{ current.hint }}</p>
+      <p class="compact-copy">누구의 어떤 문제를 해결하고 싶나요?</p>
       <p class="example">{{ current.example }}</p>
       <p v-if="isPreview" class="hint">
         화면 미리보기예요. 맥락을 읽는 AI 대화는 로그인한 실제 입력 화면에서
@@ -1490,9 +1497,13 @@ async function save() {
         ></textarea>
         <div class="composer-bottom">
           <span
-            >{{ initial ? "한 문장으로 시작해도 괜찮아요" : current.label
-            }}<span class="input-count">
-              · {{ input.length.toLocaleString("ko-KR") }}/{{
+            ><span :class="{ 'wide-copy': initial }"
+              >{{
+                initial ? "한 문장으로 시작해도 괜찮아요" : current.label
+              }}
+              · </span
+            ><span class="input-count"
+              >{{ input.length.toLocaleString("ko-KR") }}/{{
                 inputLimit.toLocaleString("ko-KR")
               }}자</span
             ><span class="keyboard-hint"> · Shift + Enter 줄바꿈</span></span
@@ -1506,7 +1517,10 @@ async function save() {
               isPreview ? help() : answer('어떻게 적어야 할지 잘 모르겠어요')
             "
           >
-            어떻게 적을지 모르겠어요
+            <span :class="{ 'wide-copy': initial }"
+              >어떻게 적을지 모르겠어요</span
+            >
+            <span v-if="initial" class="compact-copy">작성 도움</span>
           </button>
           <button
             v-if="current.optional && !current.choices"
@@ -1548,22 +1562,27 @@ async function save() {
           보내기
         </button>
       </form>
-      <p v-if="initial && !isPreview" class="footnote">
-        입력 내용은 비공개로 자동저장돼요. 질문 생성 시 첫 설명을, 분석 시
-        아이디어와 평가 근거를 외부 AI에 전달해요. 대화 중에는 현재 답변과
-        필요한 이전 대화를 AI가 해석해요.
-      </p>
+      <div v-if="initial && !isPreview" class="footnote">
+        <p class="wide-copy">
+          입력 내용은 비공개로 자동저장돼요. 질문 생성 시 첫 설명을, 분석 시
+          아이디어와 평가 근거를 외부 AI에 전달해요. 대화 중에는 현재 답변과
+          필요한 이전 대화를 AI가 해석해요.
+        </p>
+        <details class="compact-copy">
+          <summary>비공개 자동저장 · 외부 AI 사용 안내</summary>
+          <p>
+            질문 생성 시 첫 설명을, 분석 시 아이디어와 평가 근거를 외부 AI에
+            전달해요. 대화 중에는 현재 답변과 필요한 이전 대화를 AI가 해석해요.
+          </p>
+        </details>
+      </div>
     </div>
     <ChatToast
       :message="toast.message"
       :sequence="toast.sequence"
       :bottom="toast.bottom"
     />
-    <DraftList
-      v-if="initial && !isPreview && showDrafts"
-      @start="showDrafts = false"
-      @resume="resume"
-    />
+    <DraftList v-if="initial && !isPreview && showDrafts" @resume="resume" />
   </section>
 </template>
 
@@ -1598,11 +1617,11 @@ async function save() {
 .opening p,
 .hint {
   color: #6e7582;
-  font-size: 14px;
+  font-size: var(--text-body);
   line-height: 1.75;
 }
 .footnote {
-  font-size: 12px;
+  font-size: var(--text-body);
   text-align: center;
   color: var(--muted);
   margin-top: 14px;
@@ -1614,7 +1633,7 @@ async function save() {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--text-body);
   color: #6e7582;
 }
 .progress {
@@ -1699,7 +1718,7 @@ progress::-webkit-progress-value {
 .amount-entry label {
   display: block;
   margin-bottom: 10px;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--muted);
 }
 .amount-row {
@@ -1751,7 +1770,7 @@ progress::-webkit-progress-value {
   background: none;
   color: var(--muted);
   padding: 4px 0;
-  font-size: 12px;
+  font-size: var(--text-body);
 }
 .assistant-message,
 .answer-proposal {
@@ -1788,7 +1807,7 @@ progress::-webkit-progress-value {
 .generation-status {
   margin: 20px 0 8px;
   max-width: 400px;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: #3d6cb9;
   font-weight: 500;
   outline: none;
@@ -1840,7 +1859,7 @@ progress::-webkit-progress-value {
 }
 .example {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.8;
   margin-top: 12px;
 }
@@ -1855,7 +1874,7 @@ progress::-webkit-progress-value {
 }
 .requirement {
   color: #555c68;
-  font-size: 11px;
+  font-size: var(--text-body);
   background: #ffffff;
   border: 1px solid #d4dfef;
   border-radius: 5px;
@@ -1888,7 +1907,7 @@ progress::-webkit-progress-value {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
   color: var(--lavender);
 }
@@ -1898,7 +1917,7 @@ progress::-webkit-progress-value {
   display: block;
 }
 .speaker-ai {
-  font-size: 11px;
+  font-size: var(--text-meta);
   font-weight: 700;
   color: #3d6cb9;
   letter-spacing: 0.02em;
@@ -1913,7 +1932,7 @@ progress::-webkit-progress-value {
   background: rgba(255, 255, 255, 0.76);
   border: 1px solid #dfe7f4;
   box-shadow: 0 1px 4px rgba(34, 37, 42, 0.03);
-  font-size: 14.5px;
+  font-size: var(--text-body);
   line-height: 1.7;
   color: #3a3f47;
   align-items: flex-start;
@@ -1944,7 +1963,7 @@ progress::-webkit-progress-value {
 .actions button,
 .skip {
   background: transparent;
-  font-size: 12px;
+  font-size: var(--text-body);
   color: #6e7582;
   padding: 4px 8px;
 }
@@ -1986,7 +2005,7 @@ progress::-webkit-progress-value {
   color: #22252a;
   border-radius: 18px;
   padding: 12px 18px;
-  font-size: 14px;
+  font-size: var(--text-body);
   text-align: left;
   word-break: keep-all;
 }
@@ -2021,7 +2040,7 @@ progress::-webkit-progress-value {
 }
 .review button span,
 .review svg {
-  font-size: 12px;
+  font-size: var(--text-badge);
   color: var(--muted);
 }
 .review button .review-value {
@@ -2065,7 +2084,44 @@ progress::-webkit-progress-value {
     }
   }
 }
+.compact-copy {
+  display: none;
+}
 @media (max-width: 640px) {
+  .initial .wide-copy,
+  .opening .example {
+    display: none;
+  }
+  .initial .compact-copy {
+    display: block;
+  }
+  .opening h1,
+  .opening p,
+  .footnote {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  .initial .composer-bottom {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .initial .skip {
+    white-space: nowrap;
+    padding-inline: 4px;
+  }
+  .initial textarea {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .footnote summary {
+    cursor: pointer;
+    color: var(--blue-ink);
+    padding-block: 5px;
+  }
+  .footnote details p {
+    text-align: left;
+    margin-top: 6px;
+  }
   .idea-chat {
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
@@ -2074,7 +2130,7 @@ progress::-webkit-progress-value {
   }
   .opening p,
   .hint {
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .progress {
     padding: 14px 0;
@@ -2092,7 +2148,7 @@ progress::-webkit-progress-value {
     max-width: 92%;
     padding: 10px 14px;
     border-radius: 16px 16px 16px 4px;
-    font-size: 14px;
+    font-size: var(--text-body);
   }
   .guide.latest h2 {
     font-size: 16px;
@@ -2101,7 +2157,7 @@ progress::-webkit-progress-value {
     font-size: 17px;
   }
   .reply p {
-    font-size: 14px;
+    font-size: var(--text-body);
     padding: 10px 14px;
     max-width: 92%;
   }
@@ -2115,7 +2171,7 @@ progress::-webkit-progress-value {
   }
   .choices button {
     padding: 10px 12px;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .review {
     padding: 16px;

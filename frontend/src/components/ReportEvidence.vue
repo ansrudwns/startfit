@@ -11,12 +11,23 @@ const marketLines = computed(() =>
 const landscapeLines = computed(() =>
   splitHeadlineTwoLines(props.model.pageHeadlines?.landscape || "경쟁 환경과 선행 특허"),
 );
-const bmSummaryHl = computed(() => highlightParts(props.model.bmSummary));
+const bmSummaryHl = computed(() =>
+  highlightParts(
+    props.model.bmSummary,
+    props.report?.market_tech_analysis?.highlights?.bm_summary,
+  ),
+);
 const marketSumHl = computed(() =>
-  highlightParts(props.model.pageSummaries.market),
+  highlightParts(
+    props.model.pageSummaries.market,
+    props.report?.market_tech_analysis?.highlights?.market,
+  ),
 );
 const landscapeSumHl = computed(() =>
-  highlightParts(props.model.pageSummaries.landscape),
+  highlightParts(
+    props.model.pageSummaries.landscape,
+    props.report?.market_tech_analysis?.highlights?.landscape,
+  ),
 );
 const companies = computed(() => reportCompanies(props.report));
 const snapshot = computed(() => props.report.track_a_handoff || {});
@@ -254,7 +265,7 @@ const statusLabels = {
 }
 .bm-metric {
   margin-top: 6px;
-  font-size: 14.5px;
+  font-size: var(--text-body);
   color: #22252a;
   background: #ebf1fc;
   border-radius: 10px;
@@ -289,7 +300,7 @@ const statusLabels = {
   display: flex;
   flex-direction: column-reverse;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--text-body);
   gap: 7px;
 }
 .series span {

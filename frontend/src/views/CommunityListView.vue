@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { useWorkspaceStore } from "../stores/workspace";
 import { usePreview } from "../composables/usePreview";
 import { categories } from "../data/preview";
@@ -12,6 +12,17 @@ const category = ref("");
 const search = ref("");
 const items = ref([]);
 const loading = ref(false);
+const showSkeleton = ref(false);
+const loaded = ref(false);
+let skeletonTimer;
+function clearSkeleton() {
+  clearTimeout(skeletonTimer);
+  showSkeleton.value = false;
+}
+onUnmounted(() => {
+  generation++;
+  clearSkeleton();
+});
 const error = ref("");
 const sort = ref("latest");
 const mine = ref(false);
@@ -33,6 +44,10 @@ async function load() {
   const id = ++generation;
   error.value = "";
   loading.value = true;
+  clearSkeleton();
+  skeletonTimer = setTimeout(() => {
+    if (id === generation) showSkeleton.value = true;
+  }, 350);
   const term = search.value.trim();
   try {
     const { data } = await api.get("/community/posts/", {
@@ -48,12 +63,16 @@ async function load() {
       },
     });
     if (id !== generation) return;
+    loaded.value = true;
     items.value = data.results;
     next.value = Boolean(data.next);
   } catch (e) {
     if (id === generation) error.value = apiError(e);
   } finally {
-    if (id === generation) loading.value = false;
+    if (id === generation) {
+      clearSkeleton();
+      loading.value = false;
+    }
   }
 }
 watch(
@@ -61,7 +80,12 @@ watch(
   (values, previous, onCleanup) => {
     page.value = 1;
     generation++;
-    if (isPreview.value) return;
+    clearSkeleton();
+    error.value = "";
+    if (isPreview.value) {
+      loading.value = false;
+      return;
+    }
     if (previous.length && values[4] !== previous[4]) {
       loading.value = true;
       const timer = setTimeout(load, 300);
@@ -125,14 +149,18 @@ function turn(delta) {
     </div>
     <IdeaSkeleton
       layout="posts"
-      v-if="loading"
+      v-if="showSkeleton"
       label="게시글 목록을 불러오고 있어요"
     />
     <div v-else-if="error" class="panel empty-state" role="alert">
       <p>{{ error }}</p>
       <button class="button button-secondary" @click="load">다시 시도</button>
     </div>
-    <div v-else class="panel post-list">
+    <div
+      v-else-if="isPreview || loaded"
+      class="panel post-list"
+      :aria-busy="loading"
+    >
       <div v-if="!filtered.length" class="empty-state">
         <AppIcon name="search" :size="28" />
         <h2>아직 표시할 이야기가 없어요</h2>
@@ -159,23 +187,27 @@ function turn(delta) {
           </div>
         </div>
         <span class="comment-count"
-          ><AppIcon name="chat" :size="18" /><span class="sr-only">댓글</span
+          ><AppIcon name="chat" :size="20" /><span class="sr-only">댓글</span
           >{{ post.comments ?? post.comment_count }}</span
         ></RouterLink
       >
     </div>
     <nav
-      v-if="!loading && (page > 1 || (!error && next))"
+      v-if="!showSkeleton && (page > 1 || (!error && next))"
       aria-label="게시글 페이지"
       class="form-actions"
     >
-      <button class="quiet-button" :disabled="page === 1" @click="turn(-1)">
+      <button
+        class="quiet-button"
+        :disabled="loading || page === 1"
+        @click="turn(-1)"
+      >
         이전
       </button>
       <span>{{ page }} 페이지</span>
       <button
         class="quiet-button"
-        :disabled="!next || !!error"
+        :disabled="loading || !next || !!error"
         @click="turn(1)"
       >
         다음
@@ -193,7 +225,7 @@ function turn(delta) {
   margin: 0 0 16px;
   align-items: center;
   gap: 16px;
-  font-size: 12.5px;
+  font-size: var(--text-body);
   color: #6e7582;
 }
 .controls label {
@@ -210,7 +242,7 @@ function turn(delta) {
   background: var(--surface, #ffffff);
   border-radius: 8px;
   padding: 6px 12px;
-  font-size: 12.5px;
+  font-size: var(--text-reading);
 }
 .post-content {
   overflow-wrap: anywhere;
