@@ -1,6 +1,6 @@
 # StartFit Django 백엔드
 
-Django 5.2, Django REST Framework, SQLite를 사용합니다. 기본 API 접근 정책은 JWT 인증이며, 기업 데이터셋 목록과 상세 조회는 공개입니다.
+Django 5.2, Django REST Framework, SQLite를 사용합니다. 기본 인증은 JWT입니다. 기업·지원사업 목록과 상세, 공개 사용자 프로필은 로그인 없이 조회할 수 있습니다. 특허 검색과 커뮤니티 조회는 로그인이 필요합니다.
 
 ## GMS 모델 설정
 

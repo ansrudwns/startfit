@@ -1,8 +1,10 @@
 # ERD 설계서 (F1205)
 
+[13회차 모델 요약](../assets/diagrams/erd.png) · [DBML 원본](../source/erd.dbml)
+
 - **프로젝트명**: StartFit (스타트핏) (`AI 기반 IT 스타트업 아이디어 분석 및 사업화 지원 통합 솔루션 서비스`)
 - **관련 요구사항**: `F1205` (ERD — 각 모델의 필드명, 자료형, 제약 조건 및 1:N / M:N 관계 정의, User 모델과의 관계 및 추천·커뮤니티 데이터 포함)
-- **연계 파일**: [erd.dbml](./source/erd.dbml) (`dbdiagram.io` 바로 붙여넣기용 DBML) · [02_프로젝트_구조_설계서.md](./02_프로젝트_구조_설계서.md) · [04_API_명세서.md](./04_API_명세서.md)
+- **연계 파일**: [erd.dbml](../source/erd.dbml) (`dbdiagram.io` 바로 붙여넣기용 DBML) · [02_프로젝트_구조_설계서.md](02_프로젝트_구조_설계서.md) · [04_API_명세서.md](04_API_명세서.md)
 
 ---
 
@@ -22,7 +24,7 @@
 
 ## 2. 전체 ERD 다이어그램
 
-> [PNG 전체 보기](./assets/erd.png) · [SVG 확대 보기](./assets/erd.svg) · [DBML 원본](./source/erd.dbml). 분석 작업은 analyses/0004와 아래 Mermaid·DBML을 기준으로 하며 정적 그림은 작업 테이블 추가 전이다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 ideas/0004에 반영됐으며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
+> [PNG 전체 보기](../archive/12-pjt/erd.png) · [SVG 확대 보기](../archive/12-pjt/erd.svg) · [DBML 원본](../source/erd.dbml). 분석 작업은 analyses/0004와 아래 Mermaid·DBML을 기준으로 하며 정적 그림은 작업 테이블 추가 전이다. 보라색으로 강조한 대화 초안과 분석 전 편집은 ideas/0003에 반영됐다. 개별 버전 삭제와 번호 발급 관리는 ideas/0004에 반영됐으며 공고·Track B 결과·과제는 datasets/0003과 analyses/0003에 반영됐다.
 
 ```mermaid
 %%{init: {'themeVariables': {'fontFamily': 'Malgun Gothic, Apple SD Gothic Neo, sans-serif', 'fontSize': '12px'}, 'er': {'entityPadding': 16, 'minEntityWidth': 120}}}%%
@@ -355,7 +357,9 @@ erDiagram
 
 ---
 
-## 4. 테이블별 상세 명세 (초안 포함 총 19개)
+## 4. 테이블별 상세 명세 (업무 테이블 20개)
+
+계정 2개, 아이디어 3개, 데이터셋 6개, 분석 5개, 커뮤니티 4개다. 초안과 버전별 최근 분석 작업을 포함하며 Django 내부 테이블은 제외한다. 아래 식별자와 [DBML](../source/erd.dbml)은 설계용 이름이다. `db_table`을 따로 지정하지 않은 모델의 실제 테이블명은 앱 이름과 소문자 모델명을 조합한다. 예를 들어 `CommunityPost`는 `community_communitypost`에 대응한다.
 
 ### 4.1 `accounts` 앱
 
@@ -572,9 +576,7 @@ erDiagram
 
 #### ⑩ `analyses_similarcompanymatch` (`SimilarCompanyMatch`)
 
-**D08 저장 설계안 · 미구현** 검증한 외부 기업은 기존 기업과 먼저 대조한다. 신규 기업은 운영사별로 안정적인 식별자를 확보하고 원천 구분, 필수 필드, 모델 선택값 및 전달 스키마가 지원될 때만 등록한다. 검색 순번이나 기사 URL을 기업 ID로 쓰지 않는다. 웹문서·뉴스는 발견 경로이며 실제 출처는 검증한 원문이다.
-
-선정 결과는 기존 보고서별 매칭에 저장하고 서비스명, 운영사, 근거 URL·수집 시점, 비교한 기능을 분석 당시 값으로 보존한다. 검색 상태와 집계는 보고서의 `market_tech_analysis.company_discovery`에 둔다. 기존 보고서에 소급 반영하지 않는다. 신규 원천 코드와 마이그레이션 필요 여부는 구현 전 결정한다.
+보고서별 직접 비교 기업은 `SimilarCompanyMatch`에 저장한다. 참고 사례는 보고서의 `market_tech_analysis.related_examples`에 별도 저장하고 최종 보고서를 만들 때 유지한다. [저장 처리](../../backend/analyses/services/orchestrator.py)와 [최종 보고서 생성](../../backend/analyses/services/report_builder.py)을 따른다.
 
 | 필드명 | Django 필드 / DB 자료형 | 제약 조건 | 설명 |
 | --- | --- | --- | --- |
@@ -658,7 +660,7 @@ erDiagram
 
 ## 대화형 입력 확정 정책 · 초안 이관 및 편집 보호 반영
 
-소유자별 초안과 정식 버전을 구분하고 대화 원문과 AI 정리 내용을 해당 초안 또는 버전에 연결한다. 선택한 버전과 연결 보고서를 함께 삭제하기 전에 범위를 확인받는다. 남은 버전은 번호와 보고서를 유지한다. 삭제된 버전은 비교·목록에서 제외한다. 세부 흐름은 [입력 정책 4절](./policies/19_창업자_아이디어_입력_정책.md)을 따른다.
+소유자별 초안과 정식 버전을 구분하고 대화 원문과 AI 정리 내용을 해당 초안 또는 버전에 연결한다. 선택한 버전과 연결 보고서를 함께 삭제하기 전에 범위를 확인받는다. 남은 버전은 번호와 보고서를 유지한다. 삭제된 버전은 비교·목록에서 제외한다. 세부 흐름은 [입력 정책 4절](../policies/19_창업자_아이디어_입력_정책.md)을 따른다.
 
 | 대상 | 데이터 관리 규칙 |
 | --- | --- |
@@ -671,10 +673,10 @@ erDiagram
 
 1. **초안 전환** — 소유자와 revision을 확인하고 필수값을 검증한다. 아이디어에 제목을, v1에 입력·대화 원문·요약을 저장하고 source_draft_id를 기록한 뒤 같은 트랜잭션에서 해당 초안을 삭제한다. 실패 시 전체 롤백한다. 다른 초안은 유지한다. 분석은 커밋 후 시작하며 분석 실패로 초안을 되살리지 않는다.
 2. **번호 발급** — 최초 등록 시 두 번호는 1이다. 동일 아이디어의 생성·삭제 요청은 직렬화한다. 발급 시 last_issued_version_no + 1을 사용해 버전을 저장하고 두 번호를 함께 갱신한다. (idea_id, version_no) 유일성을 유지한다. 삭제 시 해당 버전과 연결 보고서를 함께 제거하고 latest_version_no만 남은 최댓값으로 갱신한다. 마지막 하나는 전체 삭제 재확인 없이 지우지 않는다.
-3. **실행 경계** — 최초 분석 접수 확정 시 `analysis_started_at`을 기록한다. 비동기 작업은 작업 등록과 같은 트랜잭션에서 기록하며, 접수 거절 시 새로 기록하지 않는다. 외부 호출 실패나 보고서 저장 실패로 이 시각을 지우지 않는다. 편집 시 같은 잠금 안에서 실행 여부와 revision을 검사한다. [입력 정책 4절](policies/19_창업자_아이디어_입력_정책.md#version-boundary)
+3. **실행 경계** — 최초 분석 접수 확정 시 `analysis_started_at`을 기록한다. 비동기 작업은 작업 등록과 같은 트랜잭션에서 기록하며, 접수 거절 시 새로 기록하지 않는다. 외부 호출 실패나 보고서 저장 실패로 이 시각을 지우지 않는다. 편집 시 같은 잠금 안에서 실행 여부와 revision을 검사한다. [입력 정책 4절](../policies/19_창업자_아이디어_입력_정책.md#version-boundary)
 4. **기존 데이터 이관 설계** — 새 필드를 추가한 뒤 현재 최신 번호와 남은 버전 번호 중 최댓값 이상으로 마지막 발급 번호를 초기화한다. 과거 발급 이력이 더 크면 해당 값을 우선한다. 기존 보고서가 있는 버전은 최초 보고서 시각을 실행 시각의 대체값으로 사용한다. 결과 없이 실패한 과거 실행은 확인 가능한 기록을 대조하고 불명확한 이력은 이관 전에 검토한다. 기존 입력과 보고서는 덮어쓰지 않는다.
 
-[초안·버전 API 명세](./04_API_명세서.md#draft-version-contract)에서 요청과 오류 처리를 정의한다.
+[초안·버전 API 명세](04_API_명세서.md#draft-version-contract)에서 요청과 오류 처리를 정의한다.
 
 ## Track B 저장 구현 제약 · 2026-12-19
 
@@ -686,4 +688,4 @@ analyses/0003은 기존 analyses/0002 및 datasets/0003 이후 적용한다. 확
 
 ### 공식 공고 원문 보완 저장 · 2026-12-19
 
-추가 테이블 없이 SupportProgram.source_payload.eligibility_source를 사용한다. source URL/공고 ID·기준 원천 해시·조회 시각·문서 해시·대상/제외 본문·첨부 목록을 보관한다. 원천 raw/normalization과 벡터·collected_at은 유지한다. 원천 변경 시 과거 보완 자료를 검토에 재사용하지 않는다. 상세 계약은 [검수 안내](../backend/README.md#condition-source-review)를 따른다.
+추가 테이블 없이 SupportProgram.source_payload.eligibility_source를 사용한다. source URL/공고 ID·기준 원천 해시·조회 시각·문서 해시·대상/제외 본문·첨부 목록을 보관한다. 원천 raw/normalization과 벡터·collected_at은 유지한다. 원천 변경 시 과거 보완 자료를 검토에 재사용하지 않는다. 상세 계약은 [검수 안내](../../backend/README.md#condition-source-review)를 따른다.

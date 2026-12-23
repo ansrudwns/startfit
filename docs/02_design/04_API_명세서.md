@@ -2,7 +2,7 @@
 
 - **프로젝트명**: StartFit (스타트핏) (`AI 기반 IT 스타트업 아이디어 분석 및 사업화 지원 통합 솔루션 서비스`)
 - **관련 요구사항**: `F1208` (API 설계 — Endpoint별 Method, URL, 설명, 요청/응답 구조, 인증 필요 여부 및 RESTful 원칙 검토)
-- **연계 문서**: [02_프로젝트_구조_설계서.md](./02_프로젝트_구조_설계서.md) · [03_ERD_설계서.md](./03_ERD_설계서.md) · [06_보안_설계서.md](./06_보안_설계서.md)
+- **연계 문서**: [02_프로젝트_구조_설계서.md](02_프로젝트_구조_설계서.md) · [03_ERD_설계서.md](03_ERD_설계서.md) · [06_보안_설계서.md](06_보안_설계서.md)
 
 ---
 
@@ -52,9 +52,9 @@
 
 ---
 
-## 2. 전체 Endpoint 요약표 (Method + URL 기준 52개)
+## 2. 전체 Endpoint 요약표 (Method + URL 기준 53개)
 
-> 기존 43개와 분석 작업 조회 1개, [초안·버전 계약](#draft-version-contract)의 초안 6개 및 버전 PATCH·DELETE를 포함한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
+> 기존 43개와 대화 입력 해석 1개, 분석 작업 조회 1개, [초안·버전 계약](#draft-version-contract)의 초안 6개 및 버전 PATCH·DELETE를 포함한다. Track B 저장·조회와 분석 중 자동 호출·최종 평가는 구분한다.
 
 | 도메인 | # | Method | Endpoint | 설명 | 인증 필요 |
 | --- | --- | --- | --- | --- | :---: |
@@ -68,6 +68,15 @@
 | | 8 | `POST` | `/api/v1/accounts/users/{username}/follow/` | 사용자 팔로우/언팔로우 토글 | 필요 |
 | **Ideas** | 9 | `GET` | `/api/v1/ideas/` | 내 창업 아이디어 목록 조회 | 필요 |
 | | 9a | `POST` | `/api/v1/ideas/draft-questions/` | 등록 전 설명으로 대화형 질문 생성 | 필요 |
+| | 44 | `GET` | `/api/v1/ideas/drafts/` | 내 초안 목록 | 필요(본인) |
+| | 45 | `POST` | `/api/v1/ideas/drafts/` | 초안 생성 | 필요(본인) |
+| | 46 | `GET` | `/api/v1/ideas/drafts/{draft_id}/` | 초안 조회 | 필요(본인) |
+| | 47 | `PATCH` | `/api/v1/ideas/drafts/{draft_id}/` | 초안 수정 | 필요(본인) |
+| | 48 | `DELETE` | `/api/v1/ideas/drafts/{draft_id}/` | 초안 삭제 | 필요(본인) |
+| | 49 | `POST` | `/api/v1/ideas/drafts/{draft_id}/submit/` | v1 등록 | 필요(본인) |
+| | 50 | `PATCH` | `/api/v1/ideas/{idea_id}/versions/{version_no}/` | 분석 전 본문 수정 | 필요(본인) |
+| | 51 | `DELETE` | `/api/v1/ideas/{idea_id}/versions/{version_no}/` | 선택 버전 삭제 | 필요(본인) |
+| | 53 | `POST` | `/api/v1/ideas/interview-turn/` | 대화 맥락 해석 | 필요 |
 | | 10 | `POST` | `/api/v1/ideas/` | 창업 아이디어 최초 등록 (`v1`) | 필요 |
 | | 11 | `GET` | `/api/v1/ideas/{idea_id}/` | 아이디어 상세 및 버전 목록 조회 | 필요(소유자) |
 | | 12 | `PATCH` | `/api/v1/ideas/{idea_id}/` | 아이디어 제목 수정 | 필요(소유자) |
@@ -482,30 +491,11 @@ Response 예시 (`200 OK`):
 - `market_tech_analysis.page_summaries`: 02~05장 하단 페이지별 분석 요약(`market`, `landscape`, `risks`, `programs`)
 - `positioning`/`answer_fidelity`가 없는 과거 보고서는 클라이언트가 저장된 스냅샷으로 동일한 구조의 대체 값을 계산한다.
 
-**D08 목표 응답안 · 아직 제공하지 않는 필드**
+**기업 비교 응답과 점수 해석**
 
-기존 분석 접수와 보고서 상세 조회를 사용한다. 별도 사용자 검색 API는 추가하지 않는다. 다음은 로컬에서 1곳을 선정하고 두 검색 채널을 통해 중복을 제외한 2곳을 추가한 가상 예시다. 필드명은 구현 시 계약 테스트로 확정한다.
-
-```json
-{
-  "market_tech_analysis": {
-    "company_discovery": {
-      "local_count": 1,
-      "status": "ok",
-      "webkr": "ok",
-      "news": "ok",
-      "added_count": 2,
-      "final_count": 3,
-      "limitations": []
-    }
-  }
-}
-```
-
-- `local_count`는 검색 전 직접 선정 수, `added_count`는 최종 목록에 새로 포함된 외부 기업 수, `final_count`는 최종 고유 기업 수다. 재정렬로 기존 기업이 빠질 수 있어 두 수를 단순 합산하지 않는다. 미확인 건수는 `null`이다.
-- `status`는 보완 검색 전체, `webkr`와 `news`는 채널별 상태다. 두 채널 정상 처리 시 결과가 없어도 `ok`, 일부 실패하거나 검증이 중단되면 `partial`, 전부 실패하면 `error`, 검색을 시작하지 않았으면 `not_requested`다. 채널별 시간 초과는 `timeout`으로 표시한다. 미실행·실패 사유는 `limitations`에 남긴다.
-- `final_count=0`이면 `score_breakdown.differentiation`과 `overall_score`는 `null`이다. `evaluation_rationale`에 비교 근거 부족 사유를 담고 다른 영역의 근거를 유지한다. 보고서는 완료될 수 있다.
-- 최종 기업은 기존 `similar_companies`와 `sources`에 연결한다. 검색 결과 원문 목록과 인증 정보는 응답하지 않는다. 과거 보고서에 `company_discovery`가 없으면 기존 값만 표시한다. [선정 규칙과 검증 예시](05_추천_기능_설계서.md#company-discovery)
+- `similar_companies`는 직접 선정된 기업이다. `market_tech_analysis.related_examples`는 별도 참고 사례로, 직접 선정 수와 경쟁 중복 판정에서 제외한다.
+- 외부 기업 보완 검색 결과를 담는 `company_discovery`는 제공하지 않는다. 네이버 뉴스 조회 상태로 기업 선정 성공 여부를 판단하지 않는다.
+- 직접 선정 수가 0이어도 `score_breakdown.differentiation`과 `overall_score`는 숫자일 수 있다. [선정 및 평가 기준](05_추천_기능_설계서.md#company-discovery)에 따라 응답에 저장된 점수와 근거를 사용한다.
 
 
 #### 11. 보고서 하위 리소스 및 실행 과제 완료 체크 API
@@ -668,7 +658,7 @@ result_is_current는 저장 당시의 Track A와 버전 입력 해시 일치 및
 
 Track B 저장은 track_b_status=COMPLETED까지만 갱신한다. status=TRACK_A_COMPLETED와 overall_score는 유지한다. 최종 status=COMPLETED인 보고서는 저장본 조회/캐시 재사용·과제 체크만 가능하며 강제 재계산/선택 변경은 새 분석 보고서가 필요하다. 종합 평가/AI-04/화면 연결 완료를 뜻하지 않는다.
 
-[결과 저장 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
+[결과 저장 검증 기록 · 2026-12-19](../CHANGELOG.md#track-b-validation)
 
 ### 개별 특허 추천·검토 과제 응답 확장 · 2026-12-19
 
@@ -692,7 +682,7 @@ source_coverage_status는 COMPLETE/PARTIAL/UNAVAILABLE/NOT_REQUESTED, relevance_
 
 서버 통합 전용 store_saved_report의 선택 인자 patent_relevance만 기존 검토 객체를 받는다. 원본/버전이 바뀌면 기존 판정 자동 상속을 하지 않으며 최종 보고서는 새 검토 반영을 위해 새 분석이 필요하다. [종합 분석 서버](07_AI_기능_설계서.md#patent-review)가 같은 버전의 수집 후보를 검토한다. 공개 요청 필드 추가 없이 기존 `analysis_limitations`에 검토 범위를 표시한다.
 
-[개별 특허 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
+[개별 특허 검증 기록 · 2026-12-19](../CHANGELOG.md#track-b-validation)
 
 ### 복합 공고 조건과 보완 출처 응답 · 2026-12-19
 
@@ -704,13 +694,13 @@ program_checks.condition_results는 leaf의 field/matched/evidence_quote와 그�
 
 condition_parsing.source_provenance는 공식 문서 URL·조회 시각·해시·누락 본문을 제공한다. 원문/첨부의 추가 검토가 필요한 상태를 자격 일치로 승격하지 않는다. 현재 추천 목록은 아래 관련 공고 우선 추천 절을 따른다. PARTIAL을 MATCHED로 바꾸지는 않는다.
 
-검수 시 실자료 전체 판독 완료 0/134, 추가 확인 134임을 구별한다. 확보한 공식 원문 134건·보완한 제외대상 66건과 자격 확정 건수는 다르다. 기존 저장·권한·완료 API 검증 포함 백엔드 352건 통과. [원문 보완/검수 안내](../backend/README.md#condition-source-review).
+검수 시 실자료 전체 판독 완료 0/134, 추가 확인 134임을 구별한다. 확보한 공식 원문 134건·보완한 제외대상 66건과 자격 확정 건수는 다르다. 기존 저장·권한·완료 API 검증 포함 백엔드 352건 통과. [원문 보완/검수 안내](../../backend/README.md#condition-source-review).
 
 <a id="program-discovery"></a>
 
 ### 관련 공고 추천·선택 상세 응답 · 2026-12-19
 
-발견 순위는 [연동 가이드 22절](policies/17_분석_추천_연동_가이드.md#program-discovery)을 따른다. 기존 POST track-b 요청 본문은 그대로 유지하며 소유자 전용 GET을 추가한다.
+발견 순위는 [연동 가이드 22절](../policies/17_분석_추천_연동_가이드.md#program-discovery)을 따른다. 기존 POST track-b 요청 본문은 그대로 유지하며 소유자 전용 GET을 추가한다.
 
 | Method | Endpoint | 계약 |
 | --- | --- | --- |
@@ -728,17 +718,17 @@ questions 항목은 field/label/why_needed/evidence_quote/input_type/options/ans
 
 공고 조건 결과에 label/op/expected를 추가해 질문 유형과 원문 근거를 연결한다. 조건 미확인 추천의 실행 과제는 ‘지원 내용 살펴보기’이고 MATCHED 과제는 ‘신청 준비’다. 기존 완료 체크·이력/권한·원자적 저장·최종 보고서 불변 계약은 유지한다.
 
-[공고 추천 검증 기록 · 2026-12-19](CHANGELOG.md#track-b-validation)
+[공고 추천 검증 기록 · 2026-12-19](../CHANGELOG.md#track-b-validation)
 
 ## 전화 합의에 따른 대화형 입력 및 버전 관리
 
-사용자 동작은 [화면설계 5.8~5.9절](13_화면설계.md#version-actions), 버전 보존과 수정 범위는 [입력 정책 4절](policies/19_창업자_아이디어_입력_정책.md#version-boundary)을 따른다. 아래는 요청·응답과 오류 처리 계약이다.
+사용자 동작은 [화면설계 5.8~5.9절](13_화면설계.md#version-actions), 버전 보존과 수정 범위는 [입력 정책 4절](../policies/19_창업자_아이디어_입력_정책.md#version-boundary)을 따른다. 아래는 요청·응답과 오류 처리 계약이다.
 
 <a id="draft-version-contract"></a>
 
 ### 초안·버전 API 계약 · SCRUM-22·23에서 8개 메서드 구현
 
-[보완 질문](policies/19_창업자_아이디어_입력_정책.md#evidence-interview)의 답변은 `supplemental_inputs.responses`의 경로별 객체로 저장한다. 예를 들어 `"market_validation.price_validated": {"answer_status":"ANSWERED","value":false}`는 가격 검증을 하지 않았다는 명시적 응답이다. 미응답은 UNANSWERED, 모름은 UNKNOWN으로 구분하고 두 경우 모두 값은 null이다. 직접 확인한 항목은 `confirmed_fields`에 기록한다.
+[보완 질문](../policies/19_창업자_아이디어_입력_정책.md#evidence-interview)의 답변은 `supplemental_inputs.responses`의 경로별 객체로 저장한다. 예를 들어 `"market_validation.price_validated": {"answer_status":"ANSWERED","value":false}`는 가격 검증을 하지 않았다는 명시적 응답이다. 미응답은 UNANSWERED, 모름은 UNKNOWN으로 구분하고 두 경우 모두 값은 null이다. 직접 확인한 항목은 `confirmed_fields`에 기록한다.
 
 아래 표는 초안과 버전 관리의 8개 메서드다. 분석 요청과 제목 수정은 기존 호출과의 호환을 위해 revision 생략을 허용하며 새 화면은 조회한 revision을 보낸다. 모든 경로는 `/api/v1/` 기준이며 JWT와 소유권을 확인한다. 기존 아이디어 등록·버전 생성·분석·전체 삭제 API는 유지한다.
 
@@ -827,4 +817,4 @@ JWT 인증 후 현재 항목 field, 원문 utterance(최대 10,000자), 이미 �
 }
 ```
 
-[ERD](./03_ERD_설계서.md) · [입력 정책 4절](./policies/19_창업자_아이디어_입력_정책.md) · [화면설계 5.8절](./13_화면설계.md)
+[ERD](03_ERD_설계서.md) · [입력 정책 4절](../policies/19_창업자_아이디어_입력_정책.md) · [화면설계 5.8절](13_화면설계.md)
