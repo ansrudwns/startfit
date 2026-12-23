@@ -40,6 +40,10 @@ export function scoreHeadline(r, m) {
   };
 }
 
+export function chartLabel(label) {
+  return label === "실행 준비도" ? "실행준비도" : label;
+}
+
 export function radarGeometry(scores, cx = 112, cy = 94, maxR = 58) {
   const n = scores.length || 5;
   const pt = (i, r) => {
@@ -59,15 +63,15 @@ export function radarGeometry(scores, cx = 112, cy = 94, maxR = 58) {
   const labelOffsets = [
     { dy: -11, anchor: "middle" },
     { dx: 8, dy: 3, anchor: "start" },
-    { dx: 6, dy: 12, anchor: "start" },
-    { dx: -6, dy: 12, anchor: "end" },
+    { dx: 16, dy: 18, anchor: "middle" },
+    { dx: -16, dy: 18, anchor: "middle" },
     { dx: -8, dy: 3, anchor: "end" },
   ];
   const labels = scores.map((s, i) => {
     const [bx, by] = pt(i, maxR + 4);
     const off = labelOffsets[i] || { dx: 0, dy: 0, anchor: "middle" };
     return {
-      text: s.label.replace(" 구체성", "").replace(" 준비도", ""),
+      text: chartLabel(s.label),
       x: (bx + (off.dx || 0)).toFixed(1),
       y: (by + (off.dy || 0)).toFixed(1),
       anchor: off.anchor,
